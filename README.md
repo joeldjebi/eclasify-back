@@ -28,7 +28,8 @@ Documentation interactive de l'API (Swagger) : http://localhost:3000/api/docs (d
 | Public | Méthode | Routes |
 |---|---|---|
 | App mobile (fidèles) | Téléphone + code OTP | `POST /auth/otp/request`, `POST /auth/otp/verify` |
-| Back-office, console Super Admin | E-mail + mot de passe | `POST /auth/login` |
+| Back-office, console Super Admin | E-mail + mot de passe | `POST /auth/register`, `POST /auth/login` |
+| Membres d'équipe ajoutés par numéro | Téléphone + code OTP | mêmes routes que le mobile |
 | Tous | Session | `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` |
 
 - Le numéro est envoyé avec le code pays : `{ "country": "CI", "phone": "07 00 00 00 00" }`. L'API le convertit au format international (`+2250700000000`) et vérifie sa longueur selon la table des pays.
@@ -51,6 +52,25 @@ Le fournisseur SMS n'est pas encore choisi : `SmsService` écrit les messages da
 | `GET, PATCH /admin/countries/:id` | Super Admin | Consulter, modifier, activer / désactiver (`isActive`) |
 | `POST /admin/countries/:id/payment-methods` | Super Admin | Ajouter un moyen de paiement |
 | `PATCH /admin/countries/:id/payment-methods/:methodId` | Super Admin | Modifier un moyen de paiement |
+| `POST /organizations` | Connecté | Inscrire un ministère (crée l'église mère ; le créateur devient ORG_ADMIN) |
+| `GET /organizations/mine` | Connecté | Mes organisations et mes rôles |
+| `GET, PATCH /organizations/:orgId` | Membre / ORG_ADMIN | Consulter / modifier (validation des contenus, mode financier) |
+| `GET, POST /organizations/:orgId/branches` | Membre / ORG_ADMIN | Branches accessibles (à plat, `parentId` donne l'arbre) / créer une branche |
+| `GET, PATCH /branches/:branchId` | Membre / ORG_ADMIN | Consulter / renommer, déplacer, désactiver, réactiver |
+| `GET, POST /branches/:branchId/members` | ORG_ADMIN, BRANCH_ADMIN | Équipe de la branche / ajouter un membre par son numéro |
+| `DELETE /branches/:branchId/members/:roleId` | ORG_ADMIN, BRANCH_ADMIN | Retirer un rôle |
+| `GET /admin/organizations` | Super Admin | Liste filtrable (`status`, `country`, `search`, `page`, `limit`) |
+| `GET /admin/organizations/:id` | Super Admin | Détail : branches, administrateurs, documents |
+| `PATCH /admin/organizations/:id/verification` | Super Admin | Vérifier, refuser ou suspendre (motif obligatoire pour refus et suspension) |
+
+### Règles d'accès par branche
+
+- Un rôle tenu sur une branche s'applique à cette branche **et à toutes ses sous-branches**.
+- `ORG_ADMIN` s'attribue uniquement sur l'église mère : il couvre toute l'organisation. Seul un ORG_ADMIN peut nommer ou retirer un ORG_ADMIN, et le dernier ne peut pas être retiré.
+- Créer, déplacer ou désactiver une branche, et modifier l'organisation : ORG_ADMIN.
+- Gérer l'équipe d'une branche : ORG_ADMIN ou BRANCH_ADMIN de la branche (ou d'une branche parente).
+- L'église mère ne peut être ni déplacée ni désactivée. Une branche ne peut pas être placée sous sa propre sous-branche. Une branche avec des sous-branches actives ne peut pas être désactivée.
+- Le contrôle est centralisé dans `AccessService` (`src/access/`).
 
 Toutes les routes sont préfixées par `/api/v1`. Les montants (`Decimal`) sont renvoyés en chaînes de caractères (`"1000"`) pour ne perdre aucune précision. Les actions du Super Admin sont tracées dans `audit_logs`.
 
@@ -86,6 +106,9 @@ src/
   health/            GET /api/v1/health
   auth/              OTP, connexion e-mail, jetons, garde d'accès
   countries/         Pays et moyens de paiement (public + Super Admin)
+  users/             Numéros de téléphone (format international), création de comptes
+  access/            Contrôle d'accès par branche (requêtes récursives sur l'arbre)
+  organizations/     Organisations, branches, équipes, vérification par le Super Admin
   generated/prisma/  Client Prisma généré (non versionné)
 ```
 

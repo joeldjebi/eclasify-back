@@ -1,5 +1,5 @@
 import {
-  BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   UnauthorizedException,
@@ -9,8 +9,9 @@ import { LoginDto } from './dto/login.dto';
 import { RequestOtpDto } from './dto/request-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { OtpService } from './otp.service';
-import { verifyPassword } from './password';
-import { toE164 } from './phone';
+import { UsersService } from '../users/users.service';
+import { RegisterDto } from './dto/register.dto';
+import { hashPassword, verifyPassword } from './password';
 import { TokenService } from './token.service';
 
 @Injectable()
@@ -19,34 +20,21 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly otp: OtpService,
     private readonly tokens: TokenService,
+    private readonly users: UsersService,
   ) {}
 
-  /** Valide le pays (actif) et le format du numéro. */
-  private async resolvePhone(dto: RequestOtpDto) {
-    const country = await this.prisma.country.findUnique({
-      where: { iso2: dto.country.toUpperCase() },
-    });
-    if (!country || !country.isActive) {
-      throw new BadRequestException("Ce pays n'est pas disponible.");
-    }
-    const phone = toE164(dto.phone, country);
-    if (!phone) {
-      throw new BadRequestException(
-        `Numéro invalide : ${country.phoneLength} chiffres attendus pour ${country.name}.`,
-      );
-    }
-    return { country, phone };
-  }
-
   async requestOtp(dto: RequestOtpDto) {
-    const { phone } = await this.resolvePhone(dto);
+    const { phone } = await this.users.resolvePhone(dto.country, dto.phone);
     await this.otp.send(phone);
     return { phone, message: 'Code envoyé par SMS.' };
   }
 
   /** Connexion mobile : crée le compte du fidèle à la première connexion. */
   async verifyOtp(dto: VerifyOtpDto) {
-    const { country, phone } = await this.resolvePhone(dto);
+    const { country, phone } = await this.users.resolvePhone(
+      dto.country,
+      dto.phone,
+    );
     if (!(await this.otp.verify(phone, dto.code))) {
       throw new UnauthorizedException('Code invalide ou expiré.');
     }
@@ -59,6 +47,23 @@ export class AuthService {
     if (user.status !== 'ACTIVE') {
       throw new ForbiddenException('Ce compte est suspendu.');
     }
+    return this.tokens.issue(user.id);
+  }
+
+  /** Création d'un compte back-office par e-mail (pasteur, responsable d'église). */
+  async register(dto: RegisterDto) {
+    const email = dto.email.toLowerCase();
+    if (await this.prisma.user.findUnique({ where: { email } })) {
+      throw new ConflictException('Un compte existe déjà avec cet e-mail.');
+    }
+    const user = await this.prisma.user.create({
+      data: {
+        email,
+        passwordHash: await hashPassword(dto.password),
+        firstName: dto.firstName,
+        lastName: dto.lastName,
+      },
+    });
     return this.tokens.issue(user.id);
   }
 
@@ -98,7 +103,10 @@ export class AuthService {
               select: {
                 id: true,
                 name: true,
-                organization: { select: { id: true, name: true } },
+                parentId: true,
+                organization: {
+                  select: { id: true, name: true, verificationStatus: true },
+                },
               },
             },
           },

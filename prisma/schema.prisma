@@ -103,6 +103,7 @@ model User {
   withdrawalsApproved  Withdrawal[]   @relation("WithdrawalApprover")
   auditLogs            AuditLog[]
   refreshTokens        RefreshToken[]
+  organizationsCreated Organization[] @relation("OrganizationCreator")
 
   @@map("users")
 }
@@ -161,6 +162,8 @@ model Organization {
   logoUrl                String?            @map("logo_url")
   verificationStatus     VerificationStatus @default(PENDING) @map("verification_status")
   verifiedAt             DateTime?          @map("verified_at")
+  verificationNote       String?            @map("verification_note") // motif de refus ou de suspension
+  createdById            String?            @map("created_by_id") @db.Uuid
   financialMode          FinancialMode      @default(DECENTRALIZED) @map("financial_mode")
   parentSharePercent     Decimal?           @map("parent_share_percent") @db.Decimal(5, 2) // mode SHARED : part de l'église mère
   requireContentApproval Boolean            @default(false) @map("require_content_approval")
@@ -168,10 +171,12 @@ model Organization {
   updatedAt              DateTime           @updatedAt @map("updated_at")
 
   country   Country                @relation(fields: [countryId], references: [id])
+  createdBy User?                  @relation("OrganizationCreator", fields: [createdById], references: [id])
   branches  Branch[]
   documents OrganizationDocument[]
   follows   Follow[]
 
+  @@index([verificationStatus])
   @@map("organizations")
 }
 
