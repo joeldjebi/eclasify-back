@@ -6,6 +6,7 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { OtpService } from './otp.service';
+import { ProfileService } from './profile.service';
 import { SmsService } from './sms/sms.service';
 import { TokenService } from './token.service';
 
@@ -26,6 +27,7 @@ import { TokenService } from './token.service';
   providers: [
     AuthService,
     OtpService,
+    ProfileService,
     TokenService,
     SmsService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },

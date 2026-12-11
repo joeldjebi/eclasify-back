@@ -85,7 +85,7 @@ export class AuthService {
   }
 
   async me(userId: string) {
-    return this.prisma.user.findUniqueOrThrow({
+    const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: {
         id: true,
@@ -95,6 +95,7 @@ export class AuthService {
         lastName: true,
         avatarUrl: true,
         isSuperAdmin: true,
+        passwordHash: true,
         country: { select: { iso2: true, name: true, currencyCode: true } },
         branchRoles: {
           select: {
@@ -113,5 +114,7 @@ export class AuthService {
         },
       },
     });
+    const { passwordHash, ...rest } = user;
+    return { ...rest, hasPassword: passwordHash !== null };
   }
 }

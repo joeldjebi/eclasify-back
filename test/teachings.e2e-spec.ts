@@ -464,6 +464,35 @@ describe('Contenus : médias, enseignements, catalogue (e2e)', () => {
       expect(detail.body.stats).toEqual({ listens: 2, secondsListened: 5 });
     });
 
+    it('alimente le tableau de bord du back-office', async () => {
+      const res = await api()
+        .get(`/api/v1/organizations/${orgId}/dashboard?days=7`)
+        .set(bearer(pastor))
+        .expect(200);
+      // L'enseignement validé + celui programmé
+      expect(res.body.teachings.published).toBe(2);
+      expect(res.body.listens.total).toBe(2);
+      expect(res.body.listens.secondsListened).toBe(5);
+      expect(res.body.listens.perDay).toHaveLength(8);
+      expect(res.body.listens.perDay.at(-1).listens).toBe(2);
+      expect(res.body.topTeachings[0]).toEqual({
+        id: teachingId,
+        title: 'La foi qui déplace les montagnes',
+        listens: 2,
+      });
+      expect(res.body.activeBranches).toBe(2);
+      expect(res.body.teamMembers).toBe(2);
+
+      await api()
+        .get(`/api/v1/organizations/${orgId}/dashboard?days=12`)
+        .set(bearer(pastor))
+        .expect(400);
+      await api()
+        .get(`/api/v1/organizations/${orgId}/dashboard`)
+        .set(bearer(outsider))
+        .expect(403);
+    });
+
     it('retire un enseignement archivé du catalogue', async () => {
       await api()
         .post(`/api/v1/teachings/${teachingId}/archive`)

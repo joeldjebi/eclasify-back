@@ -32,10 +32,12 @@ Documentation interactive de l'API (Swagger) : http://localhost:3000/api/docs (d
 | Back-office, console Super Admin | E-mail + mot de passe | `POST /auth/register`, `POST /auth/login` |
 | Membres d'équipe ajoutés par numéro | Téléphone + code OTP | mêmes routes que le mobile |
 | Tous | Session | `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` |
+| Tous | Mon profil | `PATCH /auth/me` (prénom, nom, e-mail), `POST /auth/me/password`, `POST /auth/me/phone/request` puis `/auth/me/phone/verify` |
 
 - Le numéro est envoyé avec le code pays : `{ "country": "CI", "phone": "07 00 00 00 00" }`. L'API le convertit au format international (`+2250700000000`) et vérifie sa longueur selon la table des pays.
 - Le compte d'un fidèle est créé à sa première connexion.
 - Jeton d'accès JWT (15 min) + refresh token (30 jours), renouvelé et révoqué à chaque usage.
+- Mon profil : un compte créé par téléphone peut ajouter un e-mail et un mot de passe, et inversement. Un nouveau numéro doit être confirmé par code. Changer de mot de passe exige l'actuel et ferme les autres sessions.
 - Toutes les routes exigent un jeton, sauf celles marquées `@Public()`. Les routes `@SuperAdmin()` sont réservées au Super Admin.
 
 **Code OTP universel `2604`** : activé par `OTP_DEFAULT_CODE` pour le développement et les tests. Aucun SMS n'est alors envoyé et ce code fonctionne pour tous les numéros. L'API **refuse de démarrer** si cette variable est définie avec `NODE_ENV=production`.
@@ -72,6 +74,7 @@ Le fournisseur SMS n'est pas encore choisi : `SmsService` écrit les messages da
 | `GET, PATCH /teachings/:id` | Membre / prédicateur, responsables | Détail avec statistiques d'écoute / modifier |
 | `POST /teachings/:id/publish` | Prédicateur, responsables | Publier maintenant ou à une date (`scheduledAt`), ou soumettre à validation |
 | `GET /organizations/:orgId/teachings/pending` | ORG_ADMIN | Enseignements en attente de validation |
+| `GET /organizations/:orgId/dashboard?days=7\|30\|90` | Membre | Tableau de bord : enseignements par statut, écoutes par jour, les plus écoutés, dernières modifications (limité aux branches accessibles) |
 | `POST /teachings/:id/approve`, `/reject`, `/archive` | ORG_ADMIN / prédicateur, responsables | Valider, refuser avec motif, archiver |
 | `GET /catalog/organizations`, `/catalog/organizations/:slug` | Public | Ministères vérifiés, page d'un ministère |
 | `GET /catalog/teachings`, `/catalog/teachings/:id` | Public | Enseignements publiés ; le détail donne le lien d'écoute (`streamUrl`) |

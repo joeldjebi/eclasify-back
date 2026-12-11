@@ -22,6 +22,8 @@ import {
   UpdateTeachingDto,
 } from './dto/teaching.dto';
 import { BranchTeachingsQueryDto } from './dto/teachings-query.dto';
+import { DashboardService } from './dashboard.service';
+import { DashboardQueryDto } from './dto/dashboard-query.dto';
 import { SeriesService } from './series.service';
 import { TeachingsService } from './teachings.service';
 
@@ -33,7 +35,18 @@ export class TeachingsController {
   constructor(
     private readonly teachings: TeachingsService,
     private readonly series: SeriesService,
+    private readonly dashboard: DashboardService,
   ) {}
+
+  /** Tableau de bord : enseignements par statut, écoutes par jour, les plus écoutés. */
+  @Get('organizations/:orgId/dashboard')
+  getDashboard(
+    @CurrentUser() user: AuthUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Query() query: DashboardQueryDto,
+  ) {
+    return this.dashboard.get(user.id, orgId, query.days);
+  }
 
   // ── Séries et podcasts ──────────────────────
 

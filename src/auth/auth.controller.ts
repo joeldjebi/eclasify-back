@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
@@ -8,10 +8,12 @@ import {
 import { Public } from '../common/decorators/public.decorator';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
+import { ChangePasswordDto, UpdateProfileDto } from './dto/profile.dto';
 import { RefreshDto } from './dto/refresh.dto';
 import { RegisterDto } from './dto/register.dto';
 import { RequestOtpDto } from './dto/request-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
+import { ProfileService } from './profile.service';
 import { TokenService } from './token.service';
 
 @ApiTags('Authentification')
@@ -20,6 +22,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly tokens: TokenService,
+    private readonly profile: ProfileService,
   ) {}
 
   /** App mobile : demander un code OTP par SMS. */
@@ -76,5 +79,48 @@ export class AuthController {
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
     return this.auth.me(user.id);
+  }
+
+  // ── Mon profil ──────────────────────────────
+
+  /** Modifier prénom, nom ou e-mail. */
+  @ApiBearerAuth()
+  @Patch('me')
+  async updateMe(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto) {
+    await this.profile.update(user.id, dto);
+    return this.auth.me(user.id);
+  }
+
+  /** Définir ou changer son mot de passe (renvoie une nouvelle session ; les autres sont fermées). */
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('me/password')
+  @HttpCode(200)
+  changePassword(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ChangePasswordDto,
+  ) {
+    return this.profile.changePassword(user.id, dto);
+  }
+
+  /** Changer de numéro, étape 1 : recevoir un code sur le nouveau numéro. */
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('me/phone/request')
+  @HttpCode(200)
+  requestPhoneChange(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: RequestOtpDto,
+  ) {
+    return this.profile.requestPhoneChange(user.id, dto);
+  }
+
+  /** Changer de numéro, étape 2 : confirmer avec le code. */
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('me/phone/verify')
+  @HttpCode(200)
+  confirmPhoneChange(@CurrentUser() user: AuthUser, @Body() dto: VerifyOtpDto) {
+    return this.profile.confirmPhoneChange(user.id, dto);
   }
 }
