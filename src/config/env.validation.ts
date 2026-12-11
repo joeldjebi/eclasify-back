@@ -96,6 +96,11 @@ class EnvironmentVariables {
   @IsString()
   S3_REGION: string = 'auto';
 
+  /** Dossier racine dans le bucket (utile si le bucket est partagé) */
+  @IsOptional()
+  @Matches(/^[a-z0-9][a-z0-9/_-]*$/)
+  S3_KEY_PREFIX?: string;
+
   @ValidateIf((e: EnvironmentVariables) => e.STORAGE_DRIVER === 's3')
   @IsString()
   S3_ACCESS_KEY_ID?: string;

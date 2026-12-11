@@ -92,9 +92,9 @@ Le fournisseur SMS n'est pas encore choisi : `SmsService` écrit les messages da
 | `STORAGE_DRIVER` | Usage | Lecture |
 |---|---|---|
 | `local` | Développement, tests | Fichiers dans `STORAGE_LOCAL_PATH`, servis par l'API via des liens signés qui expirent (`/api/v1/files/...`), avec prise en charge des requêtes partielles (Range) |
-| `s3` | Staging, production (AWS S3, Cloudflare R2, MinIO) | Bucket privé, liens présignés. **Non encore testé contre un vrai bucket.** |
+| `s3` | Développement partagé, staging, production : **Wasabi** (retenu), ou AWS S3, Cloudflare R2, MinIO | Bucket privé, liens présignés, fichiers rangés sous `S3_KEY_PREFIX/`. Testé contre Wasabi (envoi, lecture, lecture partielle, téléchargement, suppression). |
 
-Les liens d'écoute et d'image expirent après `MEDIA_URL_TTL_MINUTES` (6 h par défaut).
+Les liens d'écoute et d'image expirent après `MEDIA_URL_TTL_MINUTES` (6 h par défaut). Les tests e2e utilisent toujours le stockage local.
 
 ### Règles d'accès par branche
 

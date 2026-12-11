@@ -19,6 +19,7 @@ export class StorageService implements StorageDriver {
         endpoint: config.get('S3_ENDPOINT', { infer: true }) || undefined,
         accessKeyId: config.getOrThrow('S3_ACCESS_KEY_ID'),
         secretAccessKey: config.getOrThrow('S3_SECRET_ACCESS_KEY'),
+        keyPrefix: config.get('S3_KEY_PREFIX', { infer: true }),
       });
     } else {
       this.driver = new LocalStorageDriver(

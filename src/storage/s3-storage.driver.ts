@@ -14,6 +14,7 @@ import { StorageDriver } from './storage-driver';
 /** Stockage S3 : AWS S3, Cloudflare R2 ou MinIO (bucket privé, liens présignés). */
 export class S3StorageDriver implements StorageDriver {
   private readonly client: S3Client;
+  private readonly prefix: string;
 
   constructor(
     private readonly bucket: string,
@@ -22,8 +23,13 @@ export class S3StorageDriver implements StorageDriver {
       endpoint?: string;
       accessKeyId: string;
       secretAccessKey: string;
+      /** Dossier racine dans le bucket, ex : "eclesify" (bucket partagé) */
+      keyPrefix?: string;
     },
   ) {
+    this.prefix = options.keyPrefix
+      ? `${options.keyPrefix.replace(/\/+$/, '')}/`
+      : '';
     this.client = new S3Client({
       region: options.region,
       endpoint: options.endpoint,
@@ -40,7 +46,7 @@ export class S3StorageDriver implements StorageDriver {
     await this.client.send(
       new PutObjectCommand({
         Bucket: this.bucket,
-        Key: key,
+        Key: this.prefix + key,
         Body: createReadStream(filePath),
         ContentType: contentType,
         ContentLength: size,
@@ -50,7 +56,7 @@ export class S3StorageDriver implements StorageDriver {
 
   async download(key: string, destPath: string): Promise<void> {
     const res = await this.client.send(
-      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      new GetObjectCommand({ Bucket: this.bucket, Key: this.prefix + key }),
     );
     await pipeline(res.Body as Readable, createWriteStream(destPath));
   }
@@ -58,14 +64,14 @@ export class S3StorageDriver implements StorageDriver {
   signedUrl(key: string, ttlSeconds: number): Promise<string> {
     return getSignedUrl(
       this.client,
-      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      new GetObjectCommand({ Bucket: this.bucket, Key: this.prefix + key }),
       { expiresIn: ttlSeconds },
     );
   }
 
   async delete(key: string): Promise<void> {
     await this.client.send(
-      new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
+      new DeleteObjectCommand({ Bucket: this.bucket, Key: this.prefix + key }),
     );
   }
 }
