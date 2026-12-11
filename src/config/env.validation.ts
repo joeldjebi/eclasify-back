@@ -62,6 +62,17 @@ class EnvironmentVariables {
   @Matches(/^\d{4}$/)
   OTP_DEFAULT_CODE?: string;
 
+  // ── Sécurité HTTP ──
+  /** Origines web autorisées à appeler l'API (back-office), séparées par des virgules */
+  @IsString()
+  CORS_ORIGINS: string = 'http://localhost:5173';
+
+  /** Nombre de proxys de confiance devant l'API (0 en local, 1 derrière un répartiteur de charge) */
+  @IsInt()
+  @Min(0)
+  @Max(5)
+  TRUST_PROXY: number = 0;
+
   // ── Stockage des fichiers ──
   @IsIn(['local', 's3'])
   STORAGE_DRIVER: 'local' | 's3' = 'local';
@@ -113,7 +124,11 @@ class EnvironmentVariables {
 export type Env = EnvironmentVariables;
 
 export function validateEnv(config: Record<string, unknown>): Env {
-  const env = plainToInstance(EnvironmentVariables, config, {
+  // Une variable vide (ex. OTP_DEFAULT_CODE=) compte comme absente
+  const cleaned = Object.fromEntries(
+    Object.entries(config).filter(([, v]) => v !== ''),
+  );
+  const env = plainToInstance(EnvironmentVariables, cleaned, {
     enableImplicitConversion: true,
   });
   const errors = validateSync(env, { skipMissingProperties: false });
@@ -125,6 +140,12 @@ export function validateEnv(config: Record<string, unknown>): Env {
       )
       .join('\n');
     throw new Error(`Configuration invalide :\n${details}`);
+  }
+  if (
+    env.NODE_ENV === NodeEnv.Production &&
+    env.CORS_ORIGINS.split(',').some((o) => o.trim() === '*')
+  ) {
+    throw new Error('CORS_ORIGINS="*" est interdit en production.');
   }
   if (env.NODE_ENV === NodeEnv.Production && env.OTP_DEFAULT_CODE) {
     throw new Error(

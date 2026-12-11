@@ -99,6 +99,14 @@ Le fournisseur SMS n'est pas encore choisi : `SmsService` écrit les messages da
 
 Les liens d'écoute et d'image expirent après `MEDIA_URL_TTL_MINUTES` (6 h par défaut). Les tests e2e utilisent toujours le stockage local.
 
+### Sécurité HTTP
+
+- **CORS** : seules les origines de `CORS_ORIGINS` (le back-office) peuvent appeler l'API depuis un navigateur ; `*` est refusé en production. L'app mobile n'est pas concernée.
+- **En-têtes de sécurité** (helmet) : HSTS, `nosniff`, protection contre l'intégration dans un cadre, `X-Powered-By` retiré.
+- **Identifiant de requête** : chaque réponse porte `X-Request-Id` (repris s'il est fourni par le client) ; une ligne de journal par requête avec méthode, chemin, statut, durée et identifiant.
+- **`TRUST_PROXY`** : à régler derrière un répartiteur de charge pour que la limitation des tentatives voie la vraie adresse IP.
+- Liste de contrôle complète : `docs/09-robustesse-et-securite.md`.
+
 ### Règles d'accès par branche
 
 - Un rôle tenu sur une branche s'applique à cette branche **et à toutes ses sous-branches**.

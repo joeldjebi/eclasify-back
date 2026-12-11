@@ -1,6 +1,11 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import helmet from 'helmet';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
+import { requestIdMiddleware } from './common/http/request-id.middleware';
+import { Env, NodeEnv } from './config/env.validation';
 
 // Les BigInt (tailles de fichiers) ne sont pas sérialisables en JSON par défaut
 declare global {
@@ -14,8 +19,43 @@ BigInt.prototype.toJSON = function (this: bigint) {
 
 // Configuration commune à l'application et aux tests e2e
 export function configureApp(app: INestApplication) {
+  const config = app.get(ConfigService<Env, true>);
+  const isProduction =
+    config.get('NODE_ENV', { infer: true }) === NodeEnv.Production;
+
+  // Derrière un répartiteur de charge : la vraie adresse IP du client
+  // (indispensable pour limiter les tentatives par adresse)
+  const trustProxy = config.get('TRUST_PROXY', { infer: true });
+  if (trustProxy > 0) {
+    (app as NestExpressApplication).set('trust proxy', trustProxy);
+  }
+
+  app.use(requestIdMiddleware);
+
+  // En-têtes de sécurité HTTP
+  app.use(
+    helmet({
+      // La documentation Swagger (hors production) a besoin de scripts en ligne
+      contentSecurityPolicy: isProduction ? undefined : false,
+      // Les fichiers (audio, images) doivent pouvoir être lus par le back-office et l'app
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
+
+  // Seules les origines web listées peuvent appeler l'API depuis un navigateur.
+  // L'app mobile n'est pas concernée (pas de navigateur).
+  const origins = config
+    .get('CORS_ORIGINS', { infer: true })
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  app.enableCors({
+    origin: origins.includes('*') ? true : origins,
+    exposedHeaders: ['X-Request-Id'],
+    maxAge: 600,
+  });
+
   app.setGlobalPrefix('api/v1');
-  app.enableCors();
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
