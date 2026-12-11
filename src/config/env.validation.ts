@@ -1,0 +1,86 @@
+import { plainToInstance } from 'class-transformer';
+import {
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  Min,
+  MinLength,
+  validateSync,
+} from 'class-validator';
+
+export enum NodeEnv {
+  Development = 'development',
+  Test = 'test',
+  Staging = 'staging',
+  Production = 'production',
+}
+
+class EnvironmentVariables {
+  @IsEnum(NodeEnv)
+  NODE_ENV: NodeEnv = NodeEnv.Development;
+
+  @IsInt()
+  @Min(1)
+  PORT: number = 3000;
+
+  @IsString()
+  DATABASE_URL!: string;
+
+  @IsString()
+  @MinLength(32)
+  JWT_ACCESS_SECRET!: string;
+
+  @IsString()
+  JWT_ACCESS_TTL: string = '15m';
+
+  @IsInt()
+  @Min(1)
+  JWT_REFRESH_TTL_DAYS: number = 30;
+
+  @IsString()
+  @MinLength(32)
+  OTP_SECRET!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  OTP_TTL_MINUTES: number = 5;
+
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  OTP_MAX_ATTEMPTS: number = 5;
+
+  // Code OTP universel, pour le développement et les tests uniquement.
+  // Interdit en production (voir validateEnv).
+  @IsOptional()
+  @Matches(/^\d{4}$/)
+  OTP_DEFAULT_CODE?: string;
+}
+
+export type Env = EnvironmentVariables;
+
+export function validateEnv(config: Record<string, unknown>): Env {
+  const env = plainToInstance(EnvironmentVariables, config, {
+    enableImplicitConversion: true,
+  });
+  const errors = validateSync(env, { skipMissingProperties: false });
+  if (errors.length > 0) {
+    const details = errors
+      .map(
+        (e) =>
+          `${e.property}: ${Object.values(e.constraints ?? {}).join(', ')}`,
+      )
+      .join('\n');
+    throw new Error(`Configuration invalide :\n${details}`);
+  }
+  if (env.NODE_ENV === NodeEnv.Production && env.OTP_DEFAULT_CODE) {
+    throw new Error(
+      'OTP_DEFAULT_CODE est interdit en production : retirez-le de la configuration.',
+    );
+  }
+  return env;
+}

@@ -1,0 +1,63 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
+import { AuthenticatedRequest } from '../common/decorators/current-user.decorator';
+import { IS_PUBLIC_KEY } from '../common/decorators/public.decorator';
+import { IS_SUPER_ADMIN_KEY } from '../common/decorators/super-admin.decorator';
+import { PrismaService } from '../prisma/prisma.service';
+import { AccessTokenPayload } from './token.service';
+
+// Garde globale : toute route exige un jeton valide, sauf @Public().
+// @SuperAdmin() réserve en plus la route au Super Admin.
+@Injectable()
+export class JwtAuthGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly jwt: JwtService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const targets = [context.getHandler(), context.getClass()];
+    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, targets)) {
+      return true;
+    }
+
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const [scheme, token] = request.headers.authorization?.split(' ') ?? [];
+    if (scheme !== 'Bearer' || !token) {
+      throw new UnauthorizedException('Authentification requise.');
+    }
+
+    let payload: AccessTokenPayload;
+    try {
+      payload = await this.jwt.verifyAsync<AccessTokenPayload>(token);
+    } catch {
+      throw new UnauthorizedException('Jeton invalide ou expiré.');
+    }
+
+    // Relu en base à chaque requête : une suspension prend effet immédiatement
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, isSuperAdmin: true, status: true },
+    });
+    if (!user || user.status !== 'ACTIVE') {
+      throw new UnauthorizedException('Compte indisponible.');
+    }
+    request.user = { id: user.id, isSuperAdmin: user.isSuperAdmin };
+
+    if (
+      this.reflector.getAllAndOverride<boolean>(IS_SUPER_ADMIN_KEY, targets) &&
+      !user.isSuperAdmin
+    ) {
+      throw new ForbiddenException('Réservé au Super Admin.');
+    }
+    return true;
+  }
+}

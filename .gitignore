@@ -1,0 +1,21 @@
+# Dépendances
+node_modules/
+
+# Build
+dist/
+coverage/
+
+# Variables d'environnement (ne jamais committer)
+.env
+.env.*
+!.env.example
+
+# Client Prisma généré
+/src/generated/prisma
+
+# Divers
+*.log
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json

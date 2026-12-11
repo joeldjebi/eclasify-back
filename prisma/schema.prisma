@@ -1,0 +1,552 @@
+// Schéma de base de données Eclesify — V1
+// Référence fonctionnelle : docs/ (06-architecture-technique.md)
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────
+// Pays (géré par le Super Admin)
+// ─────────────────────────────────────────────
+
+model Country {
+  id               String    @id @default(uuid()) @db.Uuid
+  iso2             String    @unique @db.Char(2)
+  iso3             String    @unique @db.Char(3)
+  name             String
+  phoneCode        String    @map("phone_code") // ex : "+225"
+  phoneLength      Int       @map("phone_length") // nombre de chiffres du numéro national
+  currencyCode     String    @map("currency_code") @db.Char(3) // ex : "XOF"
+  currencySymbol   String    @map("currency_symbol") // ex : "FCFA"
+  currencyDecimals Int       @default(0) @map("currency_decimals")
+  timezone         String // ex : "Africa/Abidjan"
+  defaultLocale    String    @default("fr") @map("default_locale")
+  flag             String?
+  suggestedAmounts Decimal[] @map("suggested_amounts") @db.Decimal(18, 2)
+  minAmount        Decimal   @map("min_amount") @db.Decimal(18, 2)
+  maxAmount        Decimal   @map("max_amount") @db.Decimal(18, 2)
+  commissionRate   Decimal?  @map("commission_rate") @db.Decimal(5, 2) // en %, à définir
+  isActive         Boolean   @default(false) @map("is_active")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  paymentMethods CountryPaymentMethod[]
+  organizations  Organization[]
+  users          User[]
+  payments       Payment[]
+
+  @@map("countries")
+}
+
+enum PaymentMethodType {
+  MOBILE_MONEY
+  CARD
+}
+
+model CountryPaymentMethod {
+  id           String            @id @default(uuid()) @db.Uuid
+  countryId    String            @map("country_id") @db.Uuid
+  code         String // ex : "ORANGE_MONEY"
+  name         String // ex : "Orange Money"
+  type         PaymentMethodType
+  fineopayCode String?           @map("fineopay_code") // code de l'opérateur chez FineoPay, à renseigner
+  feeRate      Decimal?          @map("fee_rate") @db.Decimal(5, 2) // frais de l'agrégateur, en %
+  isActive     Boolean           @default(true) @map("is_active")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+
+  country  Country   @relation(fields: [countryId], references: [id])
+  payments Payment[]
+
+  @@unique([countryId, code])
+  @@map("country_payment_methods")
+}
+
+// ─────────────────────────────────────────────
+// Utilisateurs et authentification
+// ─────────────────────────────────────────────
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  countryId    String?    @map("country_id") @db.Uuid
+  phone        String?    @unique // format international, ex : "+2250700000000"
+  email        String?    @unique
+  passwordHash String?    @map("password_hash") // back-office uniquement
+  firstName    String?    @map("first_name")
+  lastName     String?    @map("last_name")
+  avatarUrl    String?    @map("avatar_url")
+  isSuperAdmin Boolean    @default(false) @map("is_super_admin")
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  country              Country?       @relation(fields: [countryId], references: [id])
+  branchRoles          BranchRole[]
+  teachingsPreached    Teaching[]     @relation("TeachingPreacher")
+  teachingsCreated     Teaching[]     @relation("TeachingCreator")
+  teachingsApproved    Teaching[]     @relation("TeachingApprover")
+  follows              Follow[]
+  listens              Listen[]
+  payments             Payment[]
+  withdrawalsRequested Withdrawal[]   @relation("WithdrawalRequester")
+  withdrawalsApproved  Withdrawal[]   @relation("WithdrawalApprover")
+  auditLogs            AuditLog[]
+  refreshTokens        RefreshToken[]
+
+  @@map("users")
+}
+
+model OtpCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  phone      String
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([phone, createdAt])
+  @@map("otp_codes")
+}
+
+// Jeton de session longue durée (stocké haché, révocable, renouvelé à chaque usage)
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+// ─────────────────────────────────────────────
+// Organisations, branches et rôles
+// ─────────────────────────────────────────────
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  SUSPENDED
+}
+
+enum FinancialMode {
+  CENTRALIZED // tout va à l'église mère
+  DECENTRALIZED // chaque branche garde son argent
+  SHARED // répartition en % (V2)
+}
+
+model Organization {
+  id                     String             @id @default(uuid()) @db.Uuid
+  countryId              String             @map("country_id") @db.Uuid
+  name                   String
+  slug                   String             @unique
+  description            String?
+  logoUrl                String?            @map("logo_url")
+  verificationStatus     VerificationStatus @default(PENDING) @map("verification_status")
+  verifiedAt             DateTime?          @map("verified_at")
+  financialMode          FinancialMode      @default(DECENTRALIZED) @map("financial_mode")
+  parentSharePercent     Decimal?           @map("parent_share_percent") @db.Decimal(5, 2) // mode SHARED : part de l'église mère
+  requireContentApproval Boolean            @default(false) @map("require_content_approval")
+  createdAt              DateTime           @default(now()) @map("created_at")
+  updatedAt              DateTime           @updatedAt @map("updated_at")
+
+  country   Country                @relation(fields: [countryId], references: [id])
+  branches  Branch[]
+  documents OrganizationDocument[]
+  follows   Follow[]
+
+  @@map("organizations")
+}
+
+enum DocumentStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+model OrganizationDocument {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  type           String // ex : "ID_CARD", "RECEIPT", "STATUTES"
+  fileId         String         @map("file_id") @db.Uuid
+  status         DocumentStatus @default(PENDING)
+  note           String?
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  file         MediaFile    @relation(fields: [fileId], references: [id])
+
+  @@map("organization_documents")
+}
+
+model Branch {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  parentId       String?  @map("parent_id") @db.Uuid // vide = église mère
+  name           String
+  city           String?
+  address        String?
+  isActive       Boolean  @default(true) @map("is_active") // ne jamais supprimer une branche qui a reçu de l'argent
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  parent       Branch?      @relation("BranchTree", fields: [parentId], references: [id])
+  children     Branch[]     @relation("BranchTree")
+  roles        BranchRole[]
+  series       Series[]
+  teachings    Teaching[]
+  follows      Follow[]
+  payments     Payment[]
+  wallet       Wallet?
+
+  @@index([organizationId])
+  @@index([parentId])
+  @@map("branches")
+}
+
+enum BranchRoleType {
+  ORG_ADMIN // sur l'église mère : toute l'organisation
+  BRANCH_ADMIN
+  PREACHER
+  TREASURER
+}
+
+model BranchRole {
+  id        String         @id @default(uuid()) @db.Uuid
+  userId    String         @map("user_id") @db.Uuid
+  branchId  String         @map("branch_id") @db.Uuid
+  role      BranchRoleType
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id])
+  branch Branch @relation(fields: [branchId], references: [id])
+
+  @@unique([userId, branchId, role])
+  @@map("branch_roles")
+}
+
+// ─────────────────────────────────────────────
+// Contenus
+// ─────────────────────────────────────────────
+
+enum MediaKind {
+  AUDIO
+  VIDEO
+  IMAGE
+  DOCUMENT
+}
+
+enum MediaStatus {
+  UPLOADED
+  PROCESSING
+  READY
+  FAILED
+}
+
+model MediaFile {
+  id           String      @id @default(uuid()) @db.Uuid
+  kind         MediaKind
+  originalPath String      @map("original_path")
+  streamPath   String?     @map("stream_path") // version compressée pour l'écoute mobile
+  mimeType     String      @map("mime_type")
+  sizeBytes    BigInt      @map("size_bytes")
+  durationSec  Int?        @map("duration_sec")
+  status       MediaStatus @default(UPLOADED)
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  teachingsMedia Teaching[]             @relation("TeachingMedia")
+  teachingsCover Teaching[]             @relation("TeachingCover")
+  seriesCover    Series[]
+  documents      OrganizationDocument[]
+
+  @@map("media_files")
+}
+
+enum SeriesType {
+  SERIES
+  PODCAST
+}
+
+model Series {
+  id          String     @id @default(uuid()) @db.Uuid
+  branchId    String     @map("branch_id") @db.Uuid
+  type        SeriesType @default(SERIES)
+  title       String
+  description String?
+  coverId     String?    @map("cover_id") @db.Uuid
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  branch    Branch     @relation(fields: [branchId], references: [id])
+  cover     MediaFile? @relation(fields: [coverId], references: [id])
+  teachings Teaching[]
+
+  @@map("series")
+}
+
+enum TeachingStatus {
+  DRAFT
+  PENDING_APPROVAL
+  PUBLISHED
+  ARCHIVED
+}
+
+model Teaching {
+  id              String         @id @default(uuid()) @db.Uuid
+  branchId        String         @map("branch_id") @db.Uuid
+  preacherId      String         @map("preacher_id") @db.Uuid
+  createdById     String         @map("created_by_id") @db.Uuid
+  seriesId        String?        @map("series_id") @db.Uuid
+  episodeNumber   Int?           @map("episode_number")
+  title           String
+  description     String?
+  bibleReferences String[]       @map("bible_references")
+  mediaId         String?        @map("media_id") @db.Uuid
+  coverId         String?        @map("cover_id") @db.Uuid
+  status          TeachingStatus @default(DRAFT)
+  scheduledAt     DateTime?      @map("scheduled_at")
+  publishedAt     DateTime?      @map("published_at")
+  approvedById    String?        @map("approved_by_id") @db.Uuid
+  approvedAt      DateTime?      @map("approved_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  branch     Branch     @relation(fields: [branchId], references: [id])
+  preacher   User       @relation("TeachingPreacher", fields: [preacherId], references: [id])
+  createdBy  User       @relation("TeachingCreator", fields: [createdById], references: [id])
+  approvedBy User?      @relation("TeachingApprover", fields: [approvedById], references: [id])
+  series     Series?    @relation(fields: [seriesId], references: [id])
+  media      MediaFile? @relation("TeachingMedia", fields: [mediaId], references: [id])
+  cover      MediaFile? @relation("TeachingCover", fields: [coverId], references: [id])
+  listens    Listen[]
+  payments   Payment[]
+
+  @@index([branchId, status, publishedAt])
+  @@index([preacherId])
+  @@map("teachings")
+}
+
+model Follow {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  organizationId String?  @map("organization_id") @db.Uuid // suivre toute l'organisation
+  branchId       String?  @map("branch_id") @db.Uuid // ou une branche précise
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user         User          @relation(fields: [userId], references: [id])
+  organization Organization? @relation(fields: [organizationId], references: [id])
+  branch       Branch?       @relation(fields: [branchId], references: [id])
+
+  @@unique([userId, organizationId])
+  @@unique([userId, branchId])
+  @@map("follows")
+}
+
+model Listen {
+  id              String   @id @default(uuid()) @db.Uuid
+  teachingId      String   @map("teaching_id") @db.Uuid
+  userId          String?  @map("user_id") @db.Uuid
+  secondsListened Int      @default(0) @map("seconds_listened")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  teaching Teaching @relation(fields: [teachingId], references: [id])
+  user     User?    @relation(fields: [userId], references: [id])
+
+  @@index([teachingId, createdAt])
+  @@map("listens")
+}
+
+// ─────────────────────────────────────────────
+// Paiements, portefeuilles et registre
+// ─────────────────────────────────────────────
+
+enum PaymentType {
+  SEED // semence
+  CAMPAIGN // don de campagne (V2)
+  TICKET // billet d'événement (V2)
+  PURCHASE // achat (V3)
+  SUBSCRIPTION // abonnement Pro (V3)
+}
+
+enum PaymentStatus {
+  INITIATED
+  PENDING
+  SUCCEEDED
+  FAILED
+  EXPIRED
+  REFUNDED
+}
+
+model Payment {
+  id                String        @id @default(uuid()) @db.Uuid
+  reference         String        @unique // référence unique envoyée à FineoPay
+  type              PaymentType
+  status            PaymentStatus @default(INITIATED)
+  amount            Decimal       @db.Decimal(18, 2)
+  currencyCode      String        @map("currency_code") @db.Char(3)
+  countryId         String        @map("country_id") @db.Uuid
+  branchId          String        @map("branch_id") @db.Uuid // branche bénéficiaire
+  payerId           String?       @map("payer_id") @db.Uuid
+  payerPhone        String?       @map("payer_phone")
+  paymentMethodId   String?       @map("payment_method_id") @db.Uuid
+  teachingId        String?       @map("teaching_id") @db.Uuid // type SEED
+  message           String? // message optionnel au prédicateur
+  providerReference String?       @unique @map("provider_reference")
+  providerPayload   Json?         @map("provider_payload")
+  paidAt            DateTime?     @map("paid_at")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  country       Country               @relation(fields: [countryId], references: [id])
+  branch        Branch                @relation(fields: [branchId], references: [id])
+  payer         User?                 @relation(fields: [payerId], references: [id])
+  paymentMethod CountryPaymentMethod? @relation(fields: [paymentMethodId], references: [id])
+  teaching      Teaching?             @relation(fields: [teachingId], references: [id])
+  ledgerEntries LedgerEntry[]
+
+  @@index([branchId, status])
+  @@index([payerId])
+  @@map("payments")
+}
+
+// Chaque notification reçue de FineoPay est enregistrée une seule fois (idempotence)
+model PaymentWebhookEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  provider    String    @default("FINEOPAY")
+  eventId     String    @map("event_id")
+  payload     Json
+  processedAt DateTime? @map("processed_at")
+  error       String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@unique([provider, eventId])
+  @@map("payment_webhook_events")
+}
+
+enum WalletOwnerType {
+  BRANCH
+  PLATFORM // revenus Eclesify (commissions), un par devise
+}
+
+model Wallet {
+  id           String          @id @default(uuid()) @db.Uuid
+  ownerType    WalletOwnerType @default(BRANCH) @map("owner_type")
+  branchId     String?         @unique @map("branch_id") @db.Uuid
+  currencyCode String          @map("currency_code") @db.Char(3)
+  createdAt    DateTime        @default(now()) @map("created_at")
+
+  branch        Branch?       @relation(fields: [branchId], references: [id])
+  ledgerEntries LedgerEntry[]
+  withdrawals   Withdrawal[]
+
+  @@map("wallets")
+}
+
+enum LedgerEntryType {
+  PAYMENT_RECEIVED
+  PLATFORM_COMMISSION
+  PROVIDER_FEE
+  PARENT_SHARE_OUT
+  PARENT_SHARE_IN
+  WITHDRAWAL
+  WITHDRAWAL_REVERSAL
+  REFUND
+  ADJUSTMENT
+}
+
+// Registre en écriture seule : jamais modifié ni supprimé.
+// Le solde d'un portefeuille = somme des montants de ses écritures.
+model LedgerEntry {
+  id           String          @id @default(uuid()) @db.Uuid
+  walletId     String          @map("wallet_id") @db.Uuid
+  type         LedgerEntryType
+  amount       Decimal         @db.Decimal(18, 2) // signé : + crédit, - débit
+  paymentId    String?         @map("payment_id") @db.Uuid
+  withdrawalId String?         @map("withdrawal_id") @db.Uuid
+  description  String?
+  availableAt  DateTime        @default(now()) @map("available_at") // date de disponibilité au retrait
+  createdAt    DateTime        @default(now()) @map("created_at")
+
+  wallet     Wallet      @relation(fields: [walletId], references: [id])
+  payment    Payment?    @relation(fields: [paymentId], references: [id])
+  withdrawal Withdrawal? @relation(fields: [withdrawalId], references: [id])
+
+  @@index([walletId, createdAt])
+  @@map("ledger_entries")
+}
+
+enum WithdrawalStatus {
+  REQUESTED
+  APPROVED
+  PROCESSING
+  PAID
+  REJECTED
+  FAILED
+}
+
+enum PayoutMethod {
+  MOBILE_MONEY
+  BANK_TRANSFER
+}
+
+model Withdrawal {
+  id                String           @id @default(uuid()) @db.Uuid
+  walletId          String           @map("wallet_id") @db.Uuid
+  amount            Decimal          @db.Decimal(18, 2)
+  status            WithdrawalStatus @default(REQUESTED)
+  method            PayoutMethod
+  destination       String // numéro Mobile Money ou coordonnées bancaires
+  requestedById     String           @map("requested_by_id") @db.Uuid
+  approvedById      String?          @map("approved_by_id") @db.Uuid
+  providerReference String?          @map("provider_reference")
+  failureReason     String?          @map("failure_reason")
+  paidAt            DateTime?        @map("paid_at")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+
+  wallet        Wallet        @relation(fields: [walletId], references: [id])
+  requestedBy   User          @relation("WithdrawalRequester", fields: [requestedById], references: [id])
+  approvedBy    User?         @relation("WithdrawalApprover", fields: [approvedById], references: [id])
+  ledgerEntries LedgerEntry[]
+
+  @@map("withdrawals")
+}
+
+// ─────────────────────────────────────────────
+// Journal d'activité (actions sensibles)
+// ─────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String // ex : "withdrawal.approve", "branch_role.create"
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  data       Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}

@@ -1,0 +1,104 @@
+# eclasify-back
+
+API d'Eclesify : NestJS 11 · Prisma 7 · PostgreSQL.
+
+Elle sert l'app mobile des fidèles (`eclasify-mobile`, Flutter), le back-office des églises et la console Super Admin (`eclasify-front`, React).
+
+## Prérequis
+
+- Node.js 22+
+- PostgreSQL 14+
+
+## Installation
+
+```bash
+npm install                 # installe et génère le client Prisma
+cp .env.example .env        # puis renseigner la base, les secrets et le Super Admin
+createdb eclesify_dev       # base de développement
+createdb eclesify_test      # base des tests e2e
+npm run prisma:migrate      # appliquer les migrations
+npm run prisma:seed         # Côte d'Ivoire + compte Super Admin
+npm run start:dev           # http://localhost:3000/api/v1/health
+```
+
+Documentation interactive de l'API (Swagger) : http://localhost:3000/api/docs (désactivée en production).
+
+## Authentification
+
+| Public | Méthode | Routes |
+|---|---|---|
+| App mobile (fidèles) | Téléphone + code OTP | `POST /auth/otp/request`, `POST /auth/otp/verify` |
+| Back-office, console Super Admin | E-mail + mot de passe | `POST /auth/login` |
+| Tous | Session | `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` |
+
+- Le numéro est envoyé avec le code pays : `{ "country": "CI", "phone": "07 00 00 00 00" }`. L'API le convertit au format international (`+2250700000000`) et vérifie sa longueur selon la table des pays.
+- Le compte d'un fidèle est créé à sa première connexion.
+- Jeton d'accès JWT (15 min) + refresh token (30 jours), renouvelé et révoqué à chaque usage.
+- Toutes les routes exigent un jeton, sauf celles marquées `@Public()`. Les routes `@SuperAdmin()` sont réservées au Super Admin.
+
+**Code OTP universel `2604`** : activé par `OTP_DEFAULT_CODE` pour le développement et les tests. Aucun SMS n'est alors envoyé et ce code fonctionne pour tous les numéros. L'API **refuse de démarrer** si cette variable est définie avec `NODE_ENV=production`.
+
+Le fournisseur SMS n'est pas encore choisi : `SmsService` écrit les messages dans les logs.
+
+## Routes disponibles
+
+| Route | Accès | Rôle |
+|---|---|---|
+| `GET /health` | Public | État de l'API et de la base |
+| `GET /countries` | Public | Pays actifs et leurs moyens de paiement actifs |
+| `GET /countries/:iso2` | Public | Un pays actif (ex : `CI`) |
+| `GET, POST /admin/countries` | Super Admin | Lister tous les pays, en créer un |
+| `GET, PATCH /admin/countries/:id` | Super Admin | Consulter, modifier, activer / désactiver (`isActive`) |
+| `POST /admin/countries/:id/payment-methods` | Super Admin | Ajouter un moyen de paiement |
+| `PATCH /admin/countries/:id/payment-methods/:methodId` | Super Admin | Modifier un moyen de paiement |
+
+Toutes les routes sont préfixées par `/api/v1`. Les montants (`Decimal`) sont renvoyés en chaînes de caractères (`"1000"`) pour ne perdre aucune précision. Les actions du Super Admin sont tracées dans `audit_logs`.
+
+## Scripts
+
+| Commande | Rôle |
+|---|---|
+| `npm run start:dev` | Lancer l'API en mode développement (rechargement auto) |
+| `npm run build` | Compiler |
+| `npm run lint` | Vérifier le code |
+| `npm run test` | Tests unitaires |
+| `npm run test:e2e` | Tests de bout en bout, sur la base `eclesify_test` (migrations et seed appliqués automatiquement) |
+| `npm run prisma:migrate` | Créer et appliquer une migration après modification du schéma |
+| `npm run prisma:generate` | Régénérer le client Prisma |
+| `npm run prisma:seed` | Charger les données de départ (rejouable sans doublon) |
+| `npm run prisma:studio` | Explorer la base dans le navigateur |
+| `npm run prisma:deploy` | Appliquer les migrations en staging / production |
+
+## Organisation
+
+```
+prisma/
+  schema.prisma      Modèle de données (V1)
+  migrations/        Migrations SQL versionnées
+  seed.ts            Données de départ : Côte d'Ivoire + moyens de paiement
+prisma.config.ts     Configuration Prisma (connexion, seed)
+src/
+  app.module.ts      Module racine
+  app.setup.ts       Préfixe /api/v1, CORS, validation, erreurs, Swagger
+  config/            Validation des variables d'environnement
+  common/            Décorateurs (@Public, @SuperAdmin, @CurrentUser), filtre d'erreurs Prisma, journal d'activité
+  prisma/            PrismaService global
+  health/            GET /api/v1/health
+  auth/              OTP, connexion e-mail, jetons, garde d'accès
+  countries/         Pays et moyens de paiement (public + Super Admin)
+  generated/prisma/  Client Prisma généré (non versionné)
+```
+
+Chaque module produit (countries, organizations, branches, teachings, payments, wallets…) sera un module NestJS dans `src/`.
+
+## Conventions
+
+- Tables et colonnes en `snake_case` en base, champs en `camelCase` dans le code (`@map` / `@@map`).
+- Identifiants en UUID.
+- Montants en `Decimal(18, 2)`, jamais en `float`.
+- Registre financier (`ledger_entries`) en écriture seule : le solde d'un portefeuille est la somme de ses écritures.
+- Ne jamais modifier une migration déjà appliquée en staging ou production : en créer une nouvelle.
+
+## Documentation fonctionnelle
+
+Voir le dossier `docs/` du projet (vision, rôles, branches, paiements, architecture, étapes).

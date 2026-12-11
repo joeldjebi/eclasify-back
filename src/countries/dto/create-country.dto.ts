@@ -1,0 +1,93 @@
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  Matches,
+  Max,
+  Min,
+  MinLength,
+} from 'class-validator';
+
+export class CreateCountryDto {
+  /** Code ISO à 2 lettres, ex : CI */
+  @Matches(/^[A-Z]{2}$/)
+  iso2!: string;
+
+  /** Code ISO à 3 lettres, ex : CIV */
+  @Matches(/^[A-Z]{3}$/)
+  iso3!: string;
+
+  @IsString()
+  @MinLength(2)
+  name!: string;
+
+  /** Indicatif téléphonique, ex : +225 */
+  @Matches(/^\+\d{1,4}$/)
+  phoneCode!: string;
+
+  /** Nombre de chiffres du numéro national, ex : 10 */
+  @IsInt()
+  @Min(4)
+  @Max(15)
+  phoneLength!: number;
+
+  /** Code devise ISO 4217, ex : XOF */
+  @Matches(/^[A-Z]{3}$/)
+  currencyCode!: string;
+
+  /** Symbole affiché, ex : FCFA */
+  @IsString()
+  @MinLength(1)
+  currencySymbol!: string;
+
+  @IsInt()
+  @Min(0)
+  @Max(3)
+  currencyDecimals!: number;
+
+  /** Fuseau horaire IANA, ex : Africa/Abidjan */
+  @IsString()
+  timezone!: string;
+
+  /** Langue par défaut, ex : fr */
+  @Matches(/^[a-z]{2}(-[A-Z]{2})?$/)
+  defaultLocale!: string;
+
+  @IsOptional()
+  @IsString()
+  flag?: string;
+
+  /** Montants proposés pour une semence */
+  @IsArray()
+  @ArrayMaxSize(8)
+  @IsNumber({}, { each: true })
+  @IsPositive({ each: true })
+  @Type(() => Number)
+  suggestedAmounts!: number[];
+
+  @IsNumber()
+  @IsPositive()
+  minAmount!: number;
+
+  @IsNumber()
+  @IsPositive()
+  maxAmount!: number;
+
+  /** Commission Eclesify en %, ex : 7 */
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  commissionRate?: number;
+
+  /** Pays ouvert aux inscriptions et paiements */
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
