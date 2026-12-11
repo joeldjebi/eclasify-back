@@ -1,0 +1,77 @@
+import { PartialType } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsDate,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
+
+export class CreateTeachingDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  title!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  description?: string;
+
+  /** Prédicateur (par défaut : moi). Le désigner pour quelqu'un d'autre est réservé aux administrateurs. */
+  @IsOptional()
+  @IsUUID()
+  preacherId?: string;
+
+  /** Série ou podcast de la même branche */
+  @IsOptional()
+  @IsUUID()
+  seriesId?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  episodeNumber?: number;
+
+  /** Versets de référence, ex : ["Jean 3:16", "Psaumes 23"] */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(80, { each: true })
+  bibleReferences?: string[];
+
+  /** Audio de l'enseignement (média AUDIO) */
+  @IsOptional()
+  @IsUUID()
+  mediaId?: string;
+
+  /** Image de couverture (média IMAGE) */
+  @IsOptional()
+  @IsUUID()
+  coverId?: string;
+}
+
+export class UpdateTeachingDto extends PartialType(CreateTeachingDto) {}
+
+export class PublishTeachingDto {
+  /** Publication programmée (date future) ; immédiate si absente */
+  @IsOptional()
+  @Type(() => Date)
+  @IsDate()
+  scheduledAt?: Date;
+}
+
+export class RejectTeachingDto {
+  /** Motif transmis au prédicateur */
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  note!: string;
+}

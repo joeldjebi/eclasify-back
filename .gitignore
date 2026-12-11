@@ -19,3 +19,6 @@ coverage/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Fichiers du stockage local (développement)
+/storage

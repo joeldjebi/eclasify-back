@@ -8,8 +8,11 @@ import { AuditModule } from './common/audit/audit.module';
 import { validateEnv } from './config/env.validation';
 import { CountriesModule } from './countries/countries.module';
 import { HealthModule } from './health/health.module';
+import { MediaModule } from './media/media.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { StorageModule } from './storage/storage.module';
+import { TeachingsModule } from './teachings/teachings.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -25,6 +28,9 @@ import { UsersModule } from './users/users.module';
     AuthModule,
     CountriesModule,
     OrganizationsModule,
+    StorageModule,
+    MediaModule,
+    TeachingsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

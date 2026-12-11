@@ -8,6 +8,7 @@ Elle sert l'app mobile des fidèles (`eclasify-mobile`, Flutter), le back-office
 
 - Node.js 22+
 - PostgreSQL 14+
+- ffmpeg (compression des audios) : `brew install ffmpeg`
 
 ## Installation
 
@@ -63,6 +64,38 @@ Le fournisseur SMS n'est pas encore choisi : `SmsService` écrit les messages da
 | `GET /admin/organizations/:id` | Super Admin | Détail : branches, administrateurs, documents |
 | `PATCH /admin/organizations/:id/verification` | Super Admin | Vérifier, refuser ou suspendre (motif obligatoire pour refus et suspension) |
 
+| `POST /branches/:branchId/media` | Prédicateur, responsables | Envoyer un fichier (multipart : `file`, `kind` = AUDIO, IMAGE ou DOCUMENT) |
+| `GET /media/:id` | Membre | Suivre le traitement (PROCESSING, READY, FAILED) |
+| `GET, POST /branches/:branchId/series` | Membre / responsables | Séries et podcasts de la branche |
+| `PATCH /series/:id` | Responsables | Modifier une série |
+| `GET, POST /branches/:branchId/teachings` | Membre / prédicateur, responsables | Enseignements de la branche (filtre `status`) / créer un brouillon |
+| `GET, PATCH /teachings/:id` | Membre / prédicateur, responsables | Détail avec statistiques d'écoute / modifier |
+| `POST /teachings/:id/publish` | Prédicateur, responsables | Publier maintenant ou à une date (`scheduledAt`), ou soumettre à validation |
+| `GET /organizations/:orgId/teachings/pending` | ORG_ADMIN | Enseignements en attente de validation |
+| `POST /teachings/:id/approve`, `/reject`, `/archive` | ORG_ADMIN / prédicateur, responsables | Valider, refuser avec motif, archiver |
+| `GET /catalog/organizations`, `/catalog/organizations/:slug` | Public | Ministères vérifiés, page d'un ministère |
+| `GET /catalog/teachings`, `/catalog/teachings/:id` | Public | Enseignements publiés ; le détail donne le lien d'écoute (`streamUrl`) |
+| `GET /catalog/series/:id` | Public | Une série et ses épisodes |
+| `POST /catalog/teachings/:id/listens` | Public (compte facultatif) | Enregistrer une écoute |
+
+### Contenus
+
+- **Fichiers acceptés** : audio jusqu'à 300 Mo (MP3, M4A, AAC, WAV, OGG, WebM, FLAC), image jusqu'à 5 Mo (JPEG, PNG, WebP), document jusqu'à 10 Mo (PDF, JPEG, PNG). La signature binaire des images et PDF est vérifiée.
+- **Traitement audio** : ffmpeg crée une version mono AAC 64 kbps (`stream.m4a`) pour l'écoute mobile, et ffprobe mesure la durée. La file est en mémoire, un fichier à la fois, et reprend au redémarrage. Elle passera à BullMQ + Redis.
+- **Cycle de vie** : `DRAFT` → `PENDING_APPROVAL` (si l'église mère exige une validation et que l'auteur n'est pas ORG_ADMIN) → `PUBLISHED` → `ARCHIVED`. Un refus renvoie en `DRAFT` avec un motif (`reviewNote`).
+- **Conditions de publication** : ministère vérifié, branche active, audio traité (`READY`).
+- **Visible dans le catalogue** : publié, date de publication passée (programmation possible), branche active, ministère vérifié.
+- Le prédicateur modifie ses propres enseignements ; les responsables de la branche modifient tous ceux de la branche et peuvent publier au nom d'un prédicateur.
+
+### Stockage des fichiers
+
+| `STORAGE_DRIVER` | Usage | Lecture |
+|---|---|---|
+| `local` | Développement, tests | Fichiers dans `STORAGE_LOCAL_PATH`, servis par l'API via des liens signés qui expirent (`/api/v1/files/...`), avec prise en charge des requêtes partielles (Range) |
+| `s3` | Staging, production (AWS S3, Cloudflare R2, MinIO) | Bucket privé, liens présignés. **Non encore testé contre un vrai bucket.** |
+
+Les liens d'écoute et d'image expirent après `MEDIA_URL_TTL_MINUTES` (6 h par défaut).
+
 ### Règles d'accès par branche
 
 - Un rôle tenu sur une branche s'applique à cette branche **et à toutes ses sous-branches**.
@@ -109,6 +142,9 @@ src/
   users/             Numéros de téléphone (format international), création de comptes
   access/            Contrôle d'accès par branche (requêtes récursives sur l'arbre)
   organizations/     Organisations, branches, équipes, vérification par le Super Admin
+  storage/           Stockage des fichiers (local ou S3), liens signés
+  media/             Envoi des fichiers, contrôle des formats, traitement audio (ffmpeg)
+  teachings/         Enseignements, séries, validation, catalogue public
   generated/prisma/  Client Prisma généré (non versionné)
 ```
 

@@ -1,6 +1,7 @@
 import { plainToInstance } from 'class-transformer';
 import {
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -8,6 +9,7 @@ import {
   Max,
   Min,
   MinLength,
+  ValidateIf,
   validateSync,
 } from 'class-validator';
 
@@ -59,6 +61,48 @@ class EnvironmentVariables {
   @IsOptional()
   @Matches(/^\d{4}$/)
   OTP_DEFAULT_CODE?: string;
+
+  // ── Stockage des fichiers ──
+  @IsIn(['local', 's3'])
+  STORAGE_DRIVER: 'local' | 's3' = 'local';
+
+  /** Adresse publique de l'API, utilisée pour les liens de fichiers (mode local) */
+  @IsString()
+  PUBLIC_API_URL: string = 'http://localhost:3000';
+
+  /** Durée de validité des liens de lecture, en minutes */
+  @IsInt()
+  @Min(1)
+  MEDIA_URL_TTL_MINUTES: number = 360;
+
+  // Mode local (développement)
+  @IsString()
+  STORAGE_LOCAL_PATH: string = './storage';
+
+  @ValidateIf((e: EnvironmentVariables) => e.STORAGE_DRIVER === 'local')
+  @IsString()
+  @MinLength(32)
+  STORAGE_SIGNING_SECRET?: string;
+
+  // Mode S3 (AWS S3, Cloudflare R2, MinIO)
+  @ValidateIf((e: EnvironmentVariables) => e.STORAGE_DRIVER === 's3')
+  @IsString()
+  S3_BUCKET?: string;
+
+  @IsOptional()
+  @IsString()
+  S3_ENDPOINT?: string;
+
+  @IsString()
+  S3_REGION: string = 'auto';
+
+  @ValidateIf((e: EnvironmentVariables) => e.STORAGE_DRIVER === 's3')
+  @IsString()
+  S3_ACCESS_KEY_ID?: string;
+
+  @ValidateIf((e: EnvironmentVariables) => e.STORAGE_DRIVER === 's3')
+  @IsString()
+  S3_SECRET_ACCESS_KEY?: string;
 }
 
 export type Env = EnvironmentVariables;

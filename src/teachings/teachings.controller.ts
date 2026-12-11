@@ -1,0 +1,153 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import {
+  AuthUser,
+  CurrentUser,
+} from '../common/decorators/current-user.decorator';
+import { CreateSeriesDto, UpdateSeriesDto } from './dto/series.dto';
+import {
+  CreateTeachingDto,
+  PublishTeachingDto,
+  RejectTeachingDto,
+  UpdateTeachingDto,
+} from './dto/teaching.dto';
+import { BranchTeachingsQueryDto } from './dto/teachings-query.dto';
+import { SeriesService } from './series.service';
+import { TeachingsService } from './teachings.service';
+
+/** Back-office : enseignements, séries et podcasts. */
+@ApiTags('Enseignements (back-office)')
+@ApiBearerAuth()
+@Controller()
+export class TeachingsController {
+  constructor(
+    private readonly teachings: TeachingsService,
+    private readonly series: SeriesService,
+  ) {}
+
+  // ── Séries et podcasts ──────────────────────
+
+  @Get('branches/:branchId/series')
+  listSeries(
+    @CurrentUser() user: AuthUser,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+  ) {
+    return this.series.list(user.id, branchId);
+  }
+
+  /** Créer une série ou un podcast (responsable de la branche). */
+  @Post('branches/:branchId/series')
+  createSeries(
+    @CurrentUser() user: AuthUser,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Body() dto: CreateSeriesDto,
+  ) {
+    return this.series.create(user.id, branchId, dto);
+  }
+
+  @Patch('series/:id')
+  updateSeries(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSeriesDto,
+  ) {
+    return this.series.update(user.id, id, dto);
+  }
+
+  // ── Enseignements ───────────────────────────
+
+  @Get('branches/:branchId/teachings')
+  listForBranch(
+    @CurrentUser() user: AuthUser,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Query() query: BranchTeachingsQueryDto,
+  ) {
+    return this.teachings.listForBranch(user.id, branchId, query);
+  }
+
+  /** Créer un brouillon (prédicateur ou responsable de la branche). */
+  @Post('branches/:branchId/teachings')
+  create(
+    @CurrentUser() user: AuthUser,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Body() dto: CreateTeachingDto,
+  ) {
+    return this.teachings.create(user.id, branchId, dto);
+  }
+
+  /** Enseignements en attente de validation (administrateur de l'organisation). */
+  @Get('organizations/:orgId/teachings/pending')
+  listPending(
+    @CurrentUser() user: AuthUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ) {
+    return this.teachings.listPendingForOrganization(user.id, orgId);
+  }
+
+  /** Détail, avec statistiques d'écoute. */
+  @Get('teachings/:id')
+  findOne(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.teachings.findOne(user.id, id);
+  }
+
+  @Patch('teachings/:id')
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateTeachingDto,
+  ) {
+    return this.teachings.update(user.id, id, dto);
+  }
+
+  /** Publier (ou soumettre à validation si l'église mère l'exige). */
+  @Post('teachings/:id/publish')
+  @HttpCode(200)
+  publish(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PublishTeachingDto,
+  ) {
+    return this.teachings.publish(user.id, id, dto);
+  }
+
+  @Post('teachings/:id/approve')
+  @HttpCode(200)
+  approve(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.teachings.approve(user.id, id);
+  }
+
+  @Post('teachings/:id/reject')
+  @HttpCode(200)
+  reject(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RejectTeachingDto,
+  ) {
+    return this.teachings.reject(user.id, id, dto);
+  }
+
+  @Post('teachings/:id/archive')
+  @HttpCode(200)
+  archive(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.teachings.archive(user.id, id);
+  }
+}

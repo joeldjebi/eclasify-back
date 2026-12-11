@@ -25,16 +25,38 @@ export class JwtAuthGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const targets = [context.getHandler(), context.getClass()];
-    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, targets)) {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(
+      IS_PUBLIC_KEY,
+      targets,
+    );
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const [scheme, token] = request.headers.authorization?.split(' ') ?? [];
+
+    // Route publique : l'utilisateur est reconnu s'il envoie un jeton valide, sans obligation
+    if (isPublic) {
+      if (scheme === 'Bearer' && token) {
+        const user = await this.resolveUser(token).catch(() => null);
+        if (user) request.user = user;
+      }
       return true;
     }
 
-    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const [scheme, token] = request.headers.authorization?.split(' ') ?? [];
     if (scheme !== 'Bearer' || !token) {
       throw new UnauthorizedException('Authentification requise.');
     }
+    const user = await this.resolveUser(token);
+    request.user = user;
 
+    if (
+      this.reflector.getAllAndOverride<boolean>(IS_SUPER_ADMIN_KEY, targets) &&
+      !user.isSuperAdmin
+    ) {
+      throw new ForbiddenException('Réservé au Super Admin.');
+    }
+    return true;
+  }
+
+  private async resolveUser(token: string) {
     let payload: AccessTokenPayload;
     try {
       payload = await this.jwt.verifyAsync<AccessTokenPayload>(token);
@@ -50,14 +72,6 @@ export class JwtAuthGuard implements CanActivate {
     if (!user || user.status !== 'ACTIVE') {
       throw new UnauthorizedException('Compte indisponible.');
     }
-    request.user = { id: user.id, isSuperAdmin: user.isSuperAdmin };
-
-    if (
-      this.reflector.getAllAndOverride<boolean>(IS_SUPER_ADMIN_KEY, targets) &&
-      !user.isSuperAdmin
-    ) {
-      throw new ForbiddenException('Réservé au Super Admin.');
-    }
-    return true;
+    return { id: user.id, isSuperAdmin: user.isSuperAdmin };
   }
 }

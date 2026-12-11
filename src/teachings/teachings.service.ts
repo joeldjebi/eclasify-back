@@ -1,0 +1,429 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
+import { AccessService, ALL_ROLES } from '../access/access.service';
+import { AuditService } from '../common/audit/audit.service';
+import { paginate } from '../common/dto/pagination-query.dto';
+import {
+  BranchRoleType,
+  MediaKind,
+  MediaStatus,
+  Prisma,
+  TeachingStatus,
+  VerificationStatus,
+} from '../generated/prisma/client';
+import { PUBLISHER_ROLES } from '../media/media.service';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  CreateTeachingDto,
+  PublishTeachingDto,
+  RejectTeachingDto,
+  UpdateTeachingDto,
+} from './dto/teaching.dto';
+import { BranchTeachingsQueryDto } from './dto/teachings-query.dto';
+import { isManager } from './teaching-access';
+
+const teachingInclude = {
+  preacher: { select: { id: true, firstName: true, lastName: true } },
+  series: { select: { id: true, title: true, type: true } },
+  media: {
+    select: { id: true, status: true, durationSec: true, error: true },
+  },
+  cover: { select: { id: true, status: true } },
+  branch: { select: { id: true, name: true, organizationId: true } },
+} satisfies Prisma.TeachingInclude;
+
+@Injectable()
+export class TeachingsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: AccessService,
+    private readonly audit: AuditService,
+  ) {}
+
+  // ── Lecture (back-office) ───────────────────
+
+  async listForBranch(
+    userId: string,
+    branchId: string,
+    query: BranchTeachingsQueryDto,
+  ) {
+    await this.access.assertBranchRole(userId, branchId, ALL_ROLES);
+    const where: Prisma.TeachingWhereInput = {
+      branchId,
+      status: query.status,
+    };
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.teaching.findMany({
+        where,
+        include: teachingInclude,
+        orderBy: { createdAt: 'desc' },
+        ...paginate(query),
+      }),
+      this.prisma.teaching.count({ where }),
+    ]);
+    return { items, total, page: query.page, limit: query.limit };
+  }
+
+  /** Enseignements en attente de validation dans toute l'organisation (ORG_ADMIN). */
+  async listPendingForOrganization(userId: string, organizationId: string) {
+    await this.access.assertOrgRole(userId, organizationId, [
+      BranchRoleType.ORG_ADMIN,
+    ]);
+    return this.prisma.teaching.findMany({
+      where: {
+        status: TeachingStatus.PENDING_APPROVAL,
+        branch: { organizationId },
+      },
+      include: teachingInclude,
+      orderBy: { updatedAt: 'asc' },
+    });
+  }
+
+  async findOne(userId: string, teachingId: string) {
+    const teaching = await this.prisma.teaching.findUniqueOrThrow({
+      where: { id: teachingId },
+      include: teachingInclude,
+    });
+    const myRoles = await this.access.assertBranchRole(
+      userId,
+      teaching.branchId,
+      ALL_ROLES,
+    );
+    const stats = await this.prisma.listen.aggregate({
+      where: { teachingId },
+      _count: true,
+      _sum: { secondsListened: true },
+    });
+    return {
+      ...teaching,
+      myRoles,
+      stats: {
+        listens: stats._count,
+        secondsListened: stats._sum.secondsListened ?? 0,
+      },
+    };
+  }
+
+  // ── Écriture ────────────────────────────────
+
+  async create(userId: string, branchId: string, dto: CreateTeachingDto) {
+    const myRoles = await this.access.assertBranchRole(
+      userId,
+      branchId,
+      PUBLISHER_ROLES,
+    );
+    const branch = await this.prisma.branch.findUniqueOrThrow({
+      where: { id: branchId },
+    });
+    if (!branch.isActive) {
+      throw new BadRequestException('Cette branche est désactivée.');
+    }
+    const preacherId = dto.preacherId ?? userId;
+    await this.checkPreacher(userId, myRoles, branchId, preacherId);
+    await this.checkLinks(branchId, branch.organizationId, dto);
+
+    const teaching = await this.prisma.teaching.create({
+      data: {
+        branchId,
+        preacherId,
+        createdById: userId,
+        title: dto.title,
+        description: dto.description,
+        seriesId: dto.seriesId,
+        episodeNumber: dto.episodeNumber,
+        bibleReferences: dto.bibleReferences ?? [],
+        mediaId: dto.mediaId,
+        coverId: dto.coverId,
+      },
+      include: teachingInclude,
+    });
+    await this.audit.log({
+      actorId: userId,
+      action: 'teaching.create',
+      entityType: 'teaching',
+      entityId: teaching.id,
+      data: { title: dto.title, branchId },
+    });
+    return teaching;
+  }
+
+  async update(userId: string, teachingId: string, dto: UpdateTeachingDto) {
+    const { teaching, myRoles } = await this.loadEditable(userId, teachingId);
+    if (teaching.status === TeachingStatus.ARCHIVED) {
+      throw new BadRequestException(
+        'Un enseignement archivé ne peut pas être modifié.',
+      );
+    }
+    if (dto.preacherId && dto.preacherId !== teaching.preacherId) {
+      await this.checkPreacher(
+        userId,
+        myRoles,
+        teaching.branchId,
+        dto.preacherId,
+      );
+    }
+    await this.checkLinks(
+      teaching.branchId,
+      teaching.branch.organizationId,
+      dto,
+    );
+    return this.prisma.teaching.update({
+      where: { id: teachingId },
+      data: dto,
+      include: teachingInclude,
+    });
+  }
+
+  /**
+   * Publier : immédiatement ou à une date programmée.
+   * Si l'église mère exige une validation, la demande d'un non-administrateur
+   * passe en attente (PENDING_APPROVAL).
+   */
+  async publish(userId: string, teachingId: string, dto: PublishTeachingDto) {
+    const { teaching, myRoles } = await this.loadEditable(userId, teachingId);
+    const allowedFrom: TeachingStatus[] = [
+      TeachingStatus.DRAFT,
+      TeachingStatus.ARCHIVED,
+    ];
+    if (!allowedFrom.includes(teaching.status)) {
+      throw new BadRequestException(
+        'Seul un brouillon ou un enseignement archivé peut être publié.',
+      );
+    }
+    if (dto.scheduledAt && dto.scheduledAt <= new Date()) {
+      throw new BadRequestException(
+        'La date de publication programmée doit être dans le futur.',
+      );
+    }
+    const org = await this.checkPublishable(teachingId);
+
+    const needsApproval =
+      org.requireContentApproval && !myRoles.includes(BranchRoleType.ORG_ADMIN);
+
+    const updated = await this.prisma.teaching.update({
+      where: { id: teachingId },
+      data: needsApproval
+        ? {
+            status: TeachingStatus.PENDING_APPROVAL,
+            scheduledAt: dto.scheduledAt ?? null,
+            reviewNote: null,
+          }
+        : {
+            status: TeachingStatus.PUBLISHED,
+            scheduledAt: dto.scheduledAt ?? null,
+            publishedAt: dto.scheduledAt ?? new Date(),
+            reviewNote: null,
+          },
+      include: teachingInclude,
+    });
+    await this.audit.log({
+      actorId: userId,
+      action: needsApproval ? 'teaching.submit' : 'teaching.publish',
+      entityType: 'teaching',
+      entityId: teachingId,
+    });
+    return updated;
+  }
+
+  /** Valider un enseignement en attente (administrateur de l'organisation). */
+  async approve(userId: string, teachingId: string) {
+    const teaching = await this.loadPending(userId, teachingId);
+    await this.checkPublishable(teachingId);
+    const now = new Date();
+    const publishedAt =
+      teaching.scheduledAt && teaching.scheduledAt > now
+        ? teaching.scheduledAt
+        : now;
+    const updated = await this.prisma.teaching.update({
+      where: { id: teachingId },
+      data: {
+        status: TeachingStatus.PUBLISHED,
+        publishedAt,
+        approvedById: userId,
+        approvedAt: now,
+        reviewNote: null,
+      },
+      include: teachingInclude,
+    });
+    await this.audit.log({
+      actorId: userId,
+      action: 'teaching.approve',
+      entityType: 'teaching',
+      entityId: teachingId,
+    });
+    return updated;
+  }
+
+  /** Refuser un enseignement en attente : il revient en brouillon avec un motif. */
+  async reject(userId: string, teachingId: string, dto: RejectTeachingDto) {
+    await this.loadPending(userId, teachingId);
+    const updated = await this.prisma.teaching.update({
+      where: { id: teachingId },
+      data: { status: TeachingStatus.DRAFT, reviewNote: dto.note },
+      include: teachingInclude,
+    });
+    await this.audit.log({
+      actorId: userId,
+      action: 'teaching.reject',
+      entityType: 'teaching',
+      entityId: teachingId,
+      data: { note: dto.note },
+    });
+    return updated;
+  }
+
+  /** Retirer un enseignement de la publication. */
+  async archive(userId: string, teachingId: string) {
+    await this.loadEditable(userId, teachingId);
+    const updated = await this.prisma.teaching.update({
+      where: { id: teachingId },
+      data: { status: TeachingStatus.ARCHIVED },
+      include: teachingInclude,
+    });
+    await this.audit.log({
+      actorId: userId,
+      action: 'teaching.archive',
+      entityType: 'teaching',
+      entityId: teachingId,
+    });
+    return updated;
+  }
+
+  // ── Règles ──────────────────────────────────
+
+  /** Le prédicateur de l'enseignement, ou un responsable de la branche. */
+  private async loadEditable(userId: string, teachingId: string) {
+    const teaching = await this.prisma.teaching.findUniqueOrThrow({
+      where: { id: teachingId },
+      include: { branch: true },
+    });
+    const myRoles = await this.access.assertBranchRole(
+      userId,
+      teaching.branchId,
+      PUBLISHER_ROLES,
+    );
+    if (!isManager(myRoles) && teaching.preacherId !== userId) {
+      throw new ForbiddenException(
+        'Seul le prédicateur ou un responsable de la branche peut modifier cet enseignement.',
+      );
+    }
+    return { teaching, myRoles };
+  }
+
+  private async loadPending(userId: string, teachingId: string) {
+    const teaching = await this.prisma.teaching.findUniqueOrThrow({
+      where: { id: teachingId },
+      include: { branch: true },
+    });
+    await this.access.assertOrgRole(userId, teaching.branch.organizationId, [
+      BranchRoleType.ORG_ADMIN,
+    ]);
+    if (teaching.status !== TeachingStatus.PENDING_APPROVAL) {
+      throw new BadRequestException("Cet enseignement n'est pas en attente.");
+    }
+    return teaching;
+  }
+
+  /** Désigner un autre prédicateur est réservé aux responsables ; il doit servir dans la branche. */
+  private async checkPreacher(
+    userId: string,
+    myRoles: BranchRoleType[],
+    branchId: string,
+    preacherId: string,
+  ) {
+    if (preacherId === userId) return;
+    if (!isManager(myRoles)) {
+      throw new ForbiddenException(
+        'Seul un responsable peut publier au nom d’un autre prédicateur.',
+      );
+    }
+    const roles = await this.access.rolesOnBranch(preacherId, branchId);
+    if (!roles.some((r) => PUBLISHER_ROLES.includes(r))) {
+      throw new BadRequestException(
+        "Ce prédicateur n'a pas de rôle dans cette branche.",
+      );
+    }
+  }
+
+  /** Audio, couverture et série doivent appartenir à la même organisation / branche. */
+  private async checkLinks(
+    branchId: string,
+    organizationId: string,
+    dto: { mediaId?: string; coverId?: string; seriesId?: string },
+  ) {
+    if (dto.mediaId) {
+      const media = await this.prisma.mediaFile.findUnique({
+        where: { id: dto.mediaId },
+      });
+      if (
+        !media ||
+        media.organizationId !== organizationId ||
+        media.kind !== MediaKind.AUDIO
+      ) {
+        throw new BadRequestException('Fichier audio invalide.');
+      }
+    }
+    if (dto.coverId) {
+      const cover = await this.prisma.mediaFile.findUnique({
+        where: { id: dto.coverId },
+      });
+      if (
+        !cover ||
+        cover.organizationId !== organizationId ||
+        cover.kind !== MediaKind.IMAGE
+      ) {
+        throw new BadRequestException('Image de couverture invalide.');
+      }
+    }
+    if (dto.seriesId) {
+      const series = await this.prisma.series.findUnique({
+        where: { id: dto.seriesId },
+      });
+      if (!series || series.branchId !== branchId) {
+        throw new BadRequestException(
+          'La série doit appartenir à la même branche.',
+        );
+      }
+    }
+  }
+
+  /** Ministère vérifié, branche active, audio prêt. */
+  private async checkPublishable(teachingId: string) {
+    const teaching = await this.prisma.teaching.findUniqueOrThrow({
+      where: { id: teachingId },
+      include: {
+        media: true,
+        cover: true,
+        branch: { include: { organization: true } },
+      },
+    });
+    const org = teaching.branch.organization;
+    if (org.verificationStatus !== VerificationStatus.VERIFIED) {
+      throw new ForbiddenException(
+        'Le ministère doit être vérifié par Eclesify avant de publier.',
+      );
+    }
+    if (!teaching.branch.isActive) {
+      throw new BadRequestException('Cette branche est désactivée.');
+    }
+    if (!teaching.media) {
+      throw new BadRequestException(
+        'Ajoutez un fichier audio avant de publier.',
+      );
+    }
+    if (teaching.media.status !== MediaStatus.READY) {
+      throw new BadRequestException(
+        teaching.media.status === MediaStatus.FAILED
+          ? "Le fichier audio n'a pas pu être traité : envoyez-en un autre."
+          : 'Le fichier audio est encore en cours de traitement.',
+      );
+    }
+    if (teaching.cover && teaching.cover.status !== MediaStatus.READY) {
+      throw new BadRequestException("L'image de couverture n'est pas prête.");
+    }
+    return org;
+  }
+}

@@ -104,6 +104,7 @@ model User {
   auditLogs            AuditLog[]
   refreshTokens        RefreshToken[]
   organizationsCreated Organization[] @relation("OrganizationCreator")
+  mediaUploaded        MediaFile[]    @relation("MediaUploader")
 
   @@map("users")
 }
@@ -175,6 +176,7 @@ model Organization {
   branches  Branch[]
   documents OrganizationDocument[]
   follows   Follow[]
+  media     MediaFile[]
 
   @@index([verificationStatus])
   @@map("organizations")
@@ -268,22 +270,29 @@ enum MediaStatus {
 }
 
 model MediaFile {
-  id           String      @id @default(uuid()) @db.Uuid
-  kind         MediaKind
-  originalPath String      @map("original_path")
-  streamPath   String?     @map("stream_path") // version compressée pour l'écoute mobile
-  mimeType     String      @map("mime_type")
-  sizeBytes    BigInt      @map("size_bytes")
-  durationSec  Int?        @map("duration_sec")
-  status       MediaStatus @default(UPLOADED)
-  createdAt    DateTime    @default(now()) @map("created_at")
-  updatedAt    DateTime    @updatedAt @map("updated_at")
+  id             String      @id @default(uuid()) @db.Uuid
+  organizationId String?     @map("organization_id") @db.Uuid // propriétaire du fichier
+  uploadedById   String?     @map("uploaded_by_id") @db.Uuid
+  originalName   String?     @map("original_name")
+  kind           MediaKind
+  originalPath   String      @map("original_path")
+  streamPath     String?     @map("stream_path") // version compressée pour l'écoute mobile
+  mimeType       String      @map("mime_type")
+  sizeBytes      BigInt      @map("size_bytes")
+  durationSec    Int?        @map("duration_sec")
+  status         MediaStatus @default(UPLOADED)
+  error          String? // motif d'échec du traitement
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
 
+  organization   Organization?          @relation(fields: [organizationId], references: [id])
+  uploadedBy     User?                  @relation("MediaUploader", fields: [uploadedById], references: [id])
   teachingsMedia Teaching[]             @relation("TeachingMedia")
   teachingsCover Teaching[]             @relation("TeachingCover")
   seriesCover    Series[]
   documents      OrganizationDocument[]
 
+  @@index([status])
   @@map("media_files")
 }
 
@@ -333,6 +342,7 @@ model Teaching {
   publishedAt     DateTime?      @map("published_at")
   approvedById    String?        @map("approved_by_id") @db.Uuid
   approvedAt      DateTime?      @map("approved_at")
+  reviewNote      String?        @map("review_note") // motif de refus par l'église mère
   createdAt       DateTime       @default(now()) @map("created_at")
   updatedAt       DateTime       @updatedAt @map("updated_at")
 
