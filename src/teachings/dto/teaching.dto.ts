@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsDate,
   IsInt,
   IsOptional,
@@ -65,6 +66,11 @@ export class CreateTeachingDto {
   @ArrayUnique()
   @IsUUID('all', { each: true })
   themeIds?: string[];
+
+  /** Les fidèles peuvent commenter (true par défaut) */
+  @IsOptional()
+  @IsBoolean()
+  commentsEnabled?: boolean;
 }
 
 export class UpdateTeachingDto extends PartialType(CreateTeachingDto) {}

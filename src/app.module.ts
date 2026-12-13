@@ -4,6 +4,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AccessModule } from './access/access.module';
 import { AuthModule } from './auth/auth.module';
+import { CommentsModule } from './comments/comments.module';
 import { AuditModule } from './common/audit/audit.module';
 import { validateEnv } from './config/env.validation';
 import { CountriesModule } from './countries/countries.module';
@@ -37,6 +38,7 @@ import { UsersModule } from './users/users.module';
     PlaybackModule,
     ThemesModule,
     SocialModule,
+    CommentsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

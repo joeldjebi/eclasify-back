@@ -4,6 +4,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { AccessService, ALL_ROLES } from '../access/access.service';
+import { countedComments } from '../comments/comment-rules';
 import { AuditService } from '../common/audit/audit.service';
 import { paginate } from '../common/dto/pagination-query.dto';
 import {
@@ -191,7 +192,7 @@ export class TeachingsService {
       teaching.branchId,
       ALL_ROLES,
     );
-    const [stats, engagement] = await Promise.all([
+    const [stats, engagement, commentCount] = await Promise.all([
       this.prisma.listen.aggregate({
         where: { teachingId },
         _count: true,
@@ -199,10 +200,15 @@ export class TeachingsService {
       }),
       // Depuis la publication, hors équipe de l'église
       this.metrics.totals(new Date(0), teachingScope.teachings([teachingId])),
+      this.prisma.comment.count({
+        where: { AND: [{ teachingId }, countedComments] },
+      }),
     ]);
     return {
       ...(await this.present(teaching)),
       myRoles,
+      /** Commentaires visibles (principaux et réponses), comme dans l'app */
+      commentCount,
       stats: {
         listens: stats._count,
         secondsListened: stats._sum.secondsListened ?? 0,
@@ -211,6 +217,7 @@ export class TeachingsService {
         likes: engagement.likes,
         shares: engagement.shares,
         openedShares: engagement.openedShares,
+        comments: engagement.comments,
         completionRate: engagement.completionRate,
       },
     };
@@ -247,6 +254,7 @@ export class TeachingsService {
         bibleReferences: dto.bibleReferences ?? [],
         mediaId: dto.mediaId,
         coverId: dto.coverId,
+        commentsEnabled: dto.commentsEnabled,
         themes: themeIds?.length
           ? { create: themeIds.map((themeId) => ({ themeId })) }
           : undefined,
@@ -299,6 +307,19 @@ export class TeachingsService {
       },
       include: teachingInclude,
     });
+    if (
+      dto.commentsEnabled !== undefined &&
+      dto.commentsEnabled !== teaching.commentsEnabled
+    ) {
+      await this.audit.log({
+        actorId: userId,
+        action: dto.commentsEnabled
+          ? 'teaching.comments_enable'
+          : 'teaching.comments_disable',
+        entityType: 'teaching',
+        entityId: teachingId,
+      });
+    }
     return this.present(updated);
   }
 

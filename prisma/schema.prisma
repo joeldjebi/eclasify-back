@@ -115,6 +115,9 @@ model User {
   organizationsCreated Organization[]     @relation("OrganizationCreator")
   mediaUploaded        MediaFile[]        @relation("MediaUploader")
   avatar               MediaFile?         @relation("UserAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
+  comments             Comment[]
+  commentLikes         CommentLike[]
+  commentReports       CommentReport[]
 
   @@map("users")
 }
@@ -361,6 +364,7 @@ model Teaching {
   approvedById    String?        @map("approved_by_id") @db.Uuid
   approvedAt      DateTime?      @map("approved_at")
   reviewNote      String?        @map("review_note") // motif de refus par l'église mère
+  commentsEnabled Boolean        @default(true) @map("comments_enabled") // les fidèles peuvent commenter
   createdAt       DateTime       @default(now()) @map("created_at")
   updatedAt       DateTime       @updatedAt @map("updated_at")
 
@@ -378,6 +382,7 @@ model Teaching {
   themes           TeachingTheme[]
   progress         PlaybackProgress[]
   payments         Payment[]
+  comments         Comment[]
 
   @@index([branchId, status, publishedAt])
   @@index([preacherId])
@@ -454,6 +459,86 @@ model Like {
   @@index([teachingId, createdAt])
   @@index([userId, createdAt])
   @@map("likes")
+}
+
+// ─────────────────────────────────────────────
+// Commentaires des fidèles sur les enseignements
+// ─────────────────────────────────────────────
+
+enum CommentStatus {
+  VISIBLE
+  HIDDEN // masqué par la modération (ou automatiquement après 3 signalements)
+  DELETED // supprimé par son auteur ou la modération
+}
+
+enum CommentReportReason {
+  SPAM
+  ABUSE
+  HATE
+  OFF_TOPIC
+  OTHER
+}
+
+// Commentaire d'un fidèle connecté ; un seul niveau de réponses (parentId = commentaire principal)
+model Comment {
+  id           String        @id @default(uuid()) @db.Uuid
+  teachingId   String        @map("teaching_id") @db.Uuid
+  userId       String        @map("user_id") @db.Uuid
+  parentId     String?       @map("parent_id") @db.Uuid
+  body         String        @db.VarChar(1000)
+  status       CommentStatus @default(VISIBLE)
+  likeCount    Int           @default(0) @map("like_count")
+  replyCount   Int           @default(0) @map("reply_count") // réponses visibles
+  isPinned     Boolean       @default(false) @map("is_pinned")
+  hiddenReason String?       @map("hidden_reason") @db.VarChar(500)
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  editedAt     DateTime?     @map("edited_at")
+
+  teaching Teaching        @relation(fields: [teachingId], references: [id], onDelete: Cascade)
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent   Comment?        @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies  Comment[]       @relation("CommentReplies")
+  likes    CommentLike[]
+  reports  CommentReport[]
+
+  @@index([teachingId, parentId, status, createdAt])
+  @@index([parentId, status, createdAt])
+  @@index([userId, createdAt])
+  @@map("comments")
+}
+
+// « J'aime » sur un commentaire (un par fidèle)
+model CommentLike {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  commentId String   @map("comment_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, commentId])
+  @@index([commentId])
+  @@map("comment_likes")
+}
+
+// Signalement d'un commentaire (un par fidèle) ; resolvedAt : traité par la modération
+model CommentReport {
+  id         String              @id @default(uuid()) @db.Uuid
+  userId     String              @map("user_id") @db.Uuid
+  commentId  String              @map("comment_id") @db.Uuid
+  reason     CommentReportReason
+  note       String?             @db.VarChar(500)
+  createdAt  DateTime            @default(now()) @map("created_at")
+  resolvedAt DateTime?           @map("resolved_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, commentId])
+  @@index([commentId, resolvedAt])
+  @@map("comment_reports")
 }
 
 enum ShareChannel {

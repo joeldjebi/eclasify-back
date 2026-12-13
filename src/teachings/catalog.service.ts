@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { countedComments } from '../comments/comment-rules';
 import { paginate } from '../common/dto/pagination-query.dto';
 import { seededPage, seededShuffle } from '../common/utils/seeded-order';
 import {
@@ -76,9 +77,10 @@ export const publicTeachingSelect = {
   bibleReferences: true,
   episodeNumber: true,
   publishedAt: true,
+  commentsEnabled: true,
   preacher: { select: preacherSelect },
   themes: teachingThemesSelect,
-  _count: { select: { likes: true } },
+  _count: { select: { likes: true, comments: { where: countedComments } } },
   series: {
     select: {
       id: true,
@@ -175,6 +177,8 @@ export class CatalogService {
       themes: themes.map((t) => t.theme),
       likeCount: _count.likes,
       likedByMe,
+      /** Commentaires visibles (principaux et réponses) ; 0 si les commentaires sont désactivés */
+      commentCount: rest.commentsEnabled ? _count.comments : 0,
       series: seriesInfo,
       branch: { ...rest.branch, organization },
       mediaKind: media?.kind ?? 'AUDIO',

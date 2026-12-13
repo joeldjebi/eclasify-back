@@ -24,6 +24,8 @@ export type EngagementTotals = {
   shares: number;
   /** Liens ouverts au moins une fois par quelqu'un d'autre que leur auteur */
   openedShares: number;
+  /** Commentaires et réponses des fidèles (hors supprimés) */
+  comments: number;
   /** Fidèles connectés ayant commencé un enseignement sur la période */
   startedPlays: number;
   /** … et l'ayant terminé */
@@ -140,6 +142,7 @@ export class EngagementMetricsService {
         likes: number;
         shares: number;
         opened_shares: number;
+        comments: number;
         started: number;
         completed: number;
       }[]
@@ -169,6 +172,10 @@ export class EngagementMetricsService {
                WHERE o.share_id = s.id AND NOT o.self_open AND o.created_at >= ${since}
                  AND ${staffFree('o.user_id')})
         ) AS opened_shares,
+        (SELECT COUNT(*)::int FROM comments c
+           JOIN teachings t ON t.id = c.teaching_id JOIN branches tb ON tb.id = t.branch_id
+           WHERE c.created_at >= ${since} AND c.status <> 'DELETED' AND ${scope} AND ${staffFree('c.user_id')}
+        ) AS comments,
         (SELECT COUNT(*)::int FROM playback_progress pp
            JOIN teachings t ON t.id = pp.teaching_id JOIN branches tb ON tb.id = t.branch_id
            WHERE pp.updated_at >= ${since} AND ${scope} AND ${staffFree('pp.user_id')}
@@ -183,6 +190,7 @@ export class EngagementMetricsService {
       likes: row.likes,
       shares: row.shares,
       openedShares: row.opened_shares,
+      comments: row.comments,
       startedPlays: row.started,
       completedPlays: row.completed,
       completionRate:
