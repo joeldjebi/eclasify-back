@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -10,9 +10,37 @@ import { StorageService } from '../storage/storage.service';
 
 const run = promisify(execFile);
 
+async function probeDuration(path: string): Promise<number> {
+  const { stdout } = await run('ffprobe', [
+    '-v',
+    'error',
+    '-show_entries',
+    'format=duration',
+    '-of',
+    'default=noprint_wrappers=1:nokey=1',
+    path,
+  ]);
+  return Number(stdout.trim());
+}
+
+async function hasAudioTrack(path: string): Promise<boolean> {
+  const { stdout } = await run('ffprobe', [
+    '-v',
+    'error',
+    '-select_streams',
+    'a',
+    '-show_entries',
+    'stream=index',
+    '-of',
+    'csv=p=0',
+    path,
+  ]);
+  return stdout.trim().length > 0;
+}
+
 /**
- * Traitement des audios en arrière-plan : durée (ffprobe) et version compressée
- * pour l'écoute mobile (ffmpeg : mono, AAC 64 kbps, lecture progressive).
+ * Traitement des audios et vidéos en arrière-plan : durée (ffprobe), audio compressé
+ * pour l'écoute mobile (mono AAC 64 kbps) et, pour une vidéo, MP4 480p (H.264).
  * File simple en mémoire, un fichier à la fois ; à remplacer par BullMQ + Redis.
  */
 @Injectable()
@@ -28,7 +56,10 @@ export class MediaProcessorService implements OnApplicationBootstrap {
   /** Au démarrage, reprend les audios dont le traitement a été interrompu. */
   async onApplicationBootstrap() {
     const pending = await this.prisma.mediaFile.findMany({
-      where: { kind: MediaKind.AUDIO, status: MediaStatus.PROCESSING },
+      where: {
+        kind: { in: [MediaKind.AUDIO, MediaKind.VIDEO] },
+        status: MediaStatus.PROCESSING,
+      },
       select: { id: true },
     });
     pending.forEach(({ id }) => this.enqueue(id));
@@ -48,63 +79,92 @@ export class MediaProcessorService implements OnApplicationBootstrap {
       where: { id: mediaId },
     });
     if (!media || media.status !== MediaStatus.PROCESSING) return;
+    const isVideo = media.kind === MediaKind.VIDEO;
 
     const dir = await mkdtemp(join(tmpdir(), 'eclesify-media-'));
     try {
       const input = join(dir, 'input');
-      const output = join(dir, 'stream.m4a');
       await this.storage.download(media.originalPath, input);
 
-      const probe = await run('ffprobe', [
-        '-v',
-        'error',
-        '-show_entries',
-        'format=duration',
-        '-of',
-        'default=noprint_wrappers=1:nokey=1',
-        input,
-      ]);
-      const duration = Math.round(Number(probe.stdout.trim()));
+      const duration = await probeDuration(input);
       if (!Number.isFinite(duration) || duration <= 0) {
-        throw new Error('Fichier audio illisible.');
+        throw new Error('Fichier illisible.');
+      }
+      const base = media.originalPath.replace(/original[^/]*$/, '');
+
+      // Piste audio (écoute, audio seul, écran verrouillé) : mono AAC 64 kbps
+      let streamPath: string | null = null;
+      if (!isVideo || (await hasAudioTrack(input))) {
+        const audioOut = join(dir, 'stream.m4a');
+        await run('ffmpeg', [
+          '-y',
+          '-v',
+          'error',
+          '-i',
+          input,
+          '-vn',
+          '-ac',
+          '1',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '64k',
+          '-movflags',
+          '+faststart',
+          audioOut,
+        ]);
+        streamPath = `${base}stream.m4a`;
+        await this.storage.put(streamPath, audioOut, 'audio/mp4');
       }
 
-      await run('ffmpeg', [
-        '-y',
-        '-v',
-        'error',
-        '-i',
-        input,
-        '-vn',
-        '-ac',
-        '1',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '64k',
-        '-movflags',
-        '+faststart',
-        output,
-      ]);
-
-      const streamPath = media.originalPath.replace(
-        /original[^/]*$/,
-        'stream.m4a',
-      );
-      await this.storage.put(streamPath, output, 'audio/mp4');
-      const { size } = await stat(output);
+      // Vidéo : MP4 H.264, 480 lignes au plus, lecture progressive
+      let videoPath: string | null = null;
+      if (isVideo) {
+        const videoOut = join(dir, 'video.mp4');
+        await run(
+          'ffmpeg',
+          [
+            '-y',
+            '-v',
+            'error',
+            '-i',
+            input,
+            '-vf',
+            "scale=-2:'min(480,ih)'",
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '28',
+            '-pix_fmt',
+            'yuv420p',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '96k',
+            '-movflags',
+            '+faststart',
+            videoOut,
+          ],
+          { maxBuffer: 10 * 1024 * 1024 },
+        );
+        videoPath = `${base}video.mp4`;
+        await this.storage.put(videoPath, videoOut, 'video/mp4');
+      }
 
       await this.prisma.mediaFile.update({
         where: { id: mediaId },
         data: {
           status: MediaStatus.READY,
-          durationSec: duration,
+          durationSec: Math.round(duration),
           streamPath,
+          videoPath,
           error: null,
         },
       });
       this.logger.log(
-        `Audio prêt : ${mediaId} (${duration} s, ${Math.round(size / 1024)} Ko)`,
+        `${isVideo ? 'Vidéo' : 'Audio'} prêt : ${mediaId} (${Math.round(duration)} s)`,
       );
     } catch (error) {
       const message =
@@ -116,7 +176,7 @@ export class MediaProcessorService implements OnApplicationBootstrap {
         where: { id: mediaId },
         data: {
           status: MediaStatus.FAILED,
-          error: 'Fichier audio illisible ou corrompu.',
+          error: 'Fichier illisible ou corrompu.',
         },
       });
     } finally {

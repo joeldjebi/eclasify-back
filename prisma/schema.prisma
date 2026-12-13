@@ -276,7 +276,8 @@ model MediaFile {
   originalName   String?     @map("original_name")
   kind           MediaKind
   originalPath   String      @map("original_path")
-  streamPath     String?     @map("stream_path") // version compressée pour l'écoute mobile
+  streamPath     String?     @map("stream_path") // audio compressé pour l\'écoute (piste audio seule pour une vidéo)
+  videoPath      String?     @map("video_path") // vidéo compressée (MP4 480p)
   mimeType       String      @map("mime_type")
   sizeBytes      BigInt      @map("size_bytes")
   durationSec    Int?        @map("duration_sec")

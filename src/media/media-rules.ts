@@ -4,9 +4,19 @@ const MB = 1024 * 1024;
 
 /** Types acceptés et taille maximale par nature de fichier. */
 export const MEDIA_RULES: Record<
-  Exclude<MediaKind, 'VIDEO'>,
+  MediaKind,
   { mimeTypes: string[]; maxBytes: number }
 > = {
+  VIDEO: {
+    mimeTypes: [
+      'video/mp4',
+      'video/quicktime',
+      'video/webm',
+      'video/x-matroska',
+      'video/x-m4v',
+    ],
+    maxBytes: 1024 * MB,
+  },
   AUDIO: {
     mimeTypes: [
       'audio/mpeg',

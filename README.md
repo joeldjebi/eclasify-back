@@ -83,8 +83,9 @@ Le fournisseur SMS n'est pas encore choisi : `SmsService` écrit les messages da
 
 ### Contenus
 
-- **Fichiers acceptés** : audio jusqu'à 300 Mo (MP3, M4A, AAC, WAV, OGG, WebM, FLAC), image jusqu'à 5 Mo (JPEG, PNG, WebP), document jusqu'à 10 Mo (PDF, JPEG, PNG). La signature binaire des images et PDF est vérifiée.
-- **Traitement audio** : ffmpeg crée une version mono AAC 64 kbps (`stream.m4a`) pour l'écoute mobile, et ffprobe mesure la durée. La file est en mémoire, un fichier à la fois, et reprend au redémarrage. Elle passera à BullMQ + Redis.
+- **Fichiers acceptés** : audio jusqu'à 300 Mo (MP3, M4A, AAC, WAV, OGG, WebM, FLAC), vidéo jusqu'à 1 Go (MP4, MOV, WebM, MKV), image jusqu'à 5 Mo (JPEG, PNG, WebP), document jusqu'à 10 Mo (PDF, JPEG, PNG). La signature binaire des images et PDF est vérifiée.
+- **Traitement audio** : ffmpeg crée une version mono AAC 64 kbps (`stream.m4a`) pour l'écoute mobile, et ffprobe mesure la durée.
+- **Traitement vidéo** : MP4 H.264, 480 lignes au plus (`video.mp4`, lecture progressive), plus la piste audio seule (`stream.m4a`) pour l'écoute « audio seul » et sur écran verrouillé. Une prédication peut être audio ou vidéo ; le catalogue renvoie `mediaKind`, `videoUrl` et `streamUrl`. La file est en mémoire, un fichier à la fois, et reprend au redémarrage. Elle passera à BullMQ + Redis.
 - **Cycle de vie** : `DRAFT` → `PENDING_APPROVAL` (si l'église mère exige une validation et que l'auteur n'est pas ORG_ADMIN) → `PUBLISHED` → `ARCHIVED`. Un refus renvoie en `DRAFT` avec un motif (`reviewNote`).
 - **Conditions de publication** : ministère vérifié, branche active, audio traité (`READY`).
 - **Visible dans le catalogue** : publié, date de publication passée (programmation possible), branche active, ministère vérifié.
@@ -168,6 +169,16 @@ Chaque module produit (countries, organizations, branches, teachings, payments, 
 - Montants en `Decimal(18, 2)`, jamais en `float`.
 - Registre financier (`ledger_entries`) en écriture seule : le solde d'un portefeuille est la somme de ses écritures.
 - Ne jamais modifier une migration déjà appliquée en staging ou production : en créer une nouvelle.
+
+## Données de démonstration
+
+`scripts/seed-demo.ts` crée, en passant par l'API, 5 églises fictives (pasteurs connectés par code, ministères vérifiés) avec chacune une prédication audio et une vidéo, et des séries :
+
+```bash
+npx tsx scripts/seed-demo.ts <dossier> [http://localhost:3000/api/v1]
+```
+
+Le dossier contient `audio_1.mp3` … `audio_5.mp3` et `video_1.mp4` … `video_5.mp4`. Contenus utilisés pour la démo, tous du domaine public : lectures LibriVox (Bible Louis Segond 1910, L'Imitation de Jésus-Christ) et extraits du film « From the Manger to the Cross » (1912). Rejouable : une église déjà présente est ignorée.
 
 ## Documentation fonctionnelle
 

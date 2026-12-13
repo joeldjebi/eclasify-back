@@ -29,7 +29,13 @@ const teachingInclude = {
   preacher: { select: { id: true, firstName: true, lastName: true } },
   series: { select: { id: true, title: true, type: true } },
   media: {
-    select: { id: true, status: true, durationSec: true, error: true },
+    select: {
+      id: true,
+      kind: true,
+      status: true,
+      durationSec: true,
+      error: true,
+    },
   },
   cover: { select: { id: true, status: true } },
   branch: { select: { id: true, name: true, organizationId: true } },
@@ -361,9 +367,9 @@ export class TeachingsService {
       if (
         !media ||
         media.organizationId !== organizationId ||
-        media.kind !== MediaKind.AUDIO
+        (media.kind !== MediaKind.AUDIO && media.kind !== MediaKind.VIDEO)
       ) {
-        throw new BadRequestException('Fichier audio invalide.');
+        throw new BadRequestException('Fichier audio ou vidéo invalide.');
       }
     }
     if (dto.coverId) {

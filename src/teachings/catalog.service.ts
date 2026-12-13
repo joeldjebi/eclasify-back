@@ -47,7 +47,14 @@ const publicTeachingSelect = {
       },
     },
   },
-  media: { select: { durationSec: true, streamPath: true } },
+  media: {
+    select: {
+      kind: true,
+      durationSec: true,
+      streamPath: true,
+      videoPath: true,
+    },
+  },
   cover: { select: { originalPath: true } },
 } satisfies Prisma.TeachingSelect;
 
@@ -68,10 +75,14 @@ export class CatalogService {
     const { media, cover, ...rest } = row;
     return {
       ...rest,
+      mediaKind: media?.kind ?? 'AUDIO',
       durationSec: media?.durationSec ?? null,
       coverUrl: cover ? await this.storage.signedUrl(cover.originalPath) : null,
       ...(withStream && media?.streamPath
         ? { streamUrl: await this.storage.signedUrl(media.streamPath) }
+        : {}),
+      ...(withStream && media?.videoPath
+        ? { videoUrl: await this.storage.signedUrl(media.videoPath) }
         : {}),
     };
   }

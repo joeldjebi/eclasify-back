@@ -28,7 +28,7 @@ export class MediaController {
 
   /**
    * Envoyer un fichier (multipart : champs `file` et `kind`).
-   * Audio : 300 Mo max, traité en arrière-plan (statut PROCESSING puis READY).
+   * Audio : 300 Mo max, vidéo : 1 Go max, traités en arrière-plan (statut PROCESSING puis READY).
    * Image : 5 Mo max (JPEG, PNG, WebP). Document : 10 Mo max (PDF, JPEG, PNG).
    */
   @Post('branches/:branchId/media')
@@ -38,7 +38,7 @@ export class MediaController {
       type: 'object',
       required: ['kind', 'file'],
       properties: {
-        kind: { type: 'string', enum: ['AUDIO', 'IMAGE', 'DOCUMENT'] },
+        kind: { type: 'string', enum: ['AUDIO', 'VIDEO', 'IMAGE', 'DOCUMENT'] },
         file: { type: 'string', format: 'binary' },
       },
     },

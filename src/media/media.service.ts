@@ -32,6 +32,7 @@ export const mediaSelect = {
   mimeType: true,
   sizeBytes: true,
   durationSec: true,
+  videoPath: true,
   error: true,
   createdAt: true,
 } as const;
@@ -55,7 +56,7 @@ export class MediaService {
     if (!file) throw new BadRequestException('Fichier manquant.');
     try {
       await this.access.assertBranchRole(userId, branchId, PUBLISHER_ROLES);
-      const rules = MEDIA_RULES[kind as keyof typeof MEDIA_RULES];
+      const rules = MEDIA_RULES[kind];
       if (!rules)
         throw new BadRequestException('Type de fichier non pris en charge.');
       if (!rules.mimeTypes.includes(file.mimetype)) {
@@ -95,14 +96,13 @@ export class MediaService {
           originalPath: key,
           mimeType: file.mimetype,
           sizeBytes: file.size,
-          status:
-            kind === MediaKind.AUDIO
-              ? MediaStatus.PROCESSING
-              : MediaStatus.READY,
+          status: needsProcessing(kind)
+            ? MediaStatus.PROCESSING
+            : MediaStatus.READY,
         },
         select: mediaSelect,
       });
-      if (kind === MediaKind.AUDIO) this.processor.enqueue(id);
+      if (needsProcessing(kind)) this.processor.enqueue(id);
       return media;
     } finally {
       await rm(file.path, { force: true });
@@ -125,6 +125,10 @@ export class MediaService {
     return media;
   }
 }
+
+/** L'audio et la vidéo sont compressés en arrière-plan avant d'être publiables. */
+const needsProcessing = (kind: MediaKind) =>
+  kind === MediaKind.AUDIO || kind === MediaKind.VIDEO;
 
 async function readHead(path: string): Promise<Buffer> {
   const handle = await open(path, 'r');
