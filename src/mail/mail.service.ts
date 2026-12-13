@@ -1,0 +1,149 @@
+import {
+  Inject,
+  Injectable,
+  Logger,
+  OnApplicationShutdown,
+} from '@nestjs/common';
+import { createTransport, Transporter } from 'nodemailer';
+import { AuditService } from '../common/audit/audit.service';
+import { maskCodes } from '../sms/sms.types';
+
+export interface MailMessage {
+  to: string;
+  subject: string;
+  text: string;
+}
+
+/** Pilote d'envoi d'e-mails, indépendant du fournisseur. */
+export interface MailSender {
+  readonly name: string;
+  send(message: MailMessage): Promise<void>;
+}
+
+export const MAIL_SENDER = Symbol('MAIL_SENDER');
+
+/** Masque une adresse : a•••@exemple.com. */
+export function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!domain) return '•••';
+  return `${local.slice(0, 1)}•••@${domain}`;
+}
+
+/** Pilote « log » : écrit l'e-mail dans les journaux (codes masqués hors développement/tests). */
+export class LogMailSender implements MailSender {
+  readonly name = 'log';
+  private readonly logger = new Logger('Mail');
+  constructor(private readonly revealContent: boolean) {}
+
+  send({ to, subject, text }: MailMessage): Promise<void> {
+    this.logger.log(
+      this.revealContent
+        ? `[E-mail non envoyé — pilote log] ${to} · ${subject}\n${text}`
+        : `[E-mail non envoyé — pilote log] ${maskEmail(to)} · ${subject}\n${maskCodes(text)}`,
+    );
+    return Promise.resolve();
+  }
+}
+
+export interface SmtpOptions {
+  host: string;
+  port: number;
+  secure?: boolean;
+  user?: string;
+  pass?: string;
+  from: string;
+}
+
+/** Pilote SMTP (nodemailer) : n'importe quel fournisseur (Brevo, Mailjet, SES, Gmail Workspace…). */
+export class SmtpMailSender implements MailSender {
+  readonly name = 'smtp';
+  private readonly transport: Transporter;
+
+  constructor(
+    private readonly options: SmtpOptions,
+    transport?: Transporter,
+  ) {
+    this.transport =
+      transport ??
+      createTransport({
+        host: options.host,
+        port: options.port,
+        secure: options.secure ?? options.port === 465,
+        auth: options.user
+          ? { user: options.user, pass: options.pass ?? '' }
+          : undefined,
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 20_000,
+      });
+  }
+
+  async send({ to, subject, text }: MailMessage): Promise<void> {
+    await this.transport.sendMail({
+      from: this.options.from,
+      to,
+      subject,
+      text,
+    });
+  }
+}
+
+/** Envoi en arrière-plan, avec 2 nouvelles tentatives ; échec journalisé et tracé dans l'audit. */
+@Injectable()
+export class MailService implements OnApplicationShutdown {
+  private readonly logger = new Logger(MailService.name);
+  private readonly pending = new Set<Promise<void>>();
+
+  constructor(
+    @Inject(MAIL_SENDER) private readonly sender: MailSender,
+    private readonly audit: AuditService,
+  ) {}
+
+  queue(message: MailMessage, purpose = 'mail'): void {
+    const task = this.deliver(message, purpose).finally(() =>
+      this.pending.delete(task),
+    );
+    this.pending.add(task);
+  }
+
+  private async deliver(message: MailMessage, purpose: string) {
+    const delays = [1_000, 4_000];
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.sender.send(message);
+        return;
+      } catch (error) {
+        const reason = maskCodes(
+          error instanceof Error ? error.message : String(error),
+        );
+        if (attempt > delays.length) {
+          this.logger.error(
+            `E-mail non envoyé (${this.sender.name}) à ${maskEmail(message.to)} : ${reason}`,
+          );
+          await this.audit
+            .log({
+              action: 'mail.failed',
+              entityType: 'mail',
+              data: {
+                driver: this.sender.name,
+                to: maskEmail(message.to),
+                purpose,
+                error: reason.slice(0, 300),
+              },
+            })
+            .catch(() => undefined);
+          return;
+        }
+        await new Promise((r) => setTimeout(r, delays[attempt - 1]));
+      }
+    }
+  }
+
+  async flush(): Promise<void> {
+    await Promise.allSettled([...this.pending]);
+  }
+
+  async onApplicationShutdown() {
+    await this.flush();
+  }
+}

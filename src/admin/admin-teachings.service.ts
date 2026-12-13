@@ -1,0 +1,307 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { AuditService } from '../common/audit/audit.service';
+import { paginate } from '../common/dto/pagination-query.dto';
+import { searchWords } from '../common/dto/sort-query';
+import {
+  CommentStatus,
+  MediaKind,
+  MediaStatus,
+  Prisma,
+  TeachingStatus,
+  VerificationStatus,
+} from '../generated/prisma/client';
+import {
+  organizationDisplaySelect,
+  presentOrganizationLogo,
+} from '../organizations/organization-logo';
+import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
+import { teachingThemesSelect, withTheme } from '../teachings/catalog.service';
+import {
+  coverImageSelect,
+  resolveCover,
+  videoThumbnailSelect,
+} from '../teachings/cover';
+import { preacherSelect, presentPreacher } from '../users/preacher';
+import { AdminTeachingsQueryDto, ModerateTeachingDto } from './dto/admin.dto';
+
+/** Champs d'un enseignement dans la console (tous statuts, tous ministères). */
+export const adminTeachingSelect = {
+  id: true,
+  title: true,
+  status: true,
+  publishedAt: true,
+  scheduledAt: true,
+  createdAt: true,
+  hiddenByAdmin: true,
+  adminHiddenReason: true,
+  adminHiddenAt: true,
+  preacher: { select: preacherSelect },
+  branch: {
+    select: {
+      id: true,
+      name: true,
+      city: true,
+      isActive: true,
+      organization: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          verificationStatus: true,
+          ...organizationDisplaySelect,
+        },
+      },
+    },
+  },
+  series: {
+    select: { id: true, title: true, cover: { select: coverImageSelect } },
+  },
+  media: {
+    select: { status: true, durationSec: true, ...videoThumbnailSelect },
+  },
+  cover: { select: coverImageSelect },
+  themes: teachingThemesSelect,
+  featured: { select: { position: true } },
+  _count: {
+    select: {
+      likes: true,
+      qualifiedListens: true,
+      comments: { where: { status: { not: CommentStatus.DELETED } } },
+      collectionItems: true,
+    },
+  },
+} satisfies Prisma.TeachingSelect;
+
+type AdminTeachingRow = Prisma.TeachingGetPayload<{
+  select: typeof adminTeachingSelect;
+}>;
+
+/** Raisons pour lesquelles un enseignement n'apparaît pas dans l'app (vide : il est visible). */
+function hiddenReasons(t: AdminTeachingRow): string[] {
+  const reasons: string[] = [];
+  if (t.status !== TeachingStatus.PUBLISHED) reasons.push('NOT_PUBLISHED');
+  else if (!t.publishedAt || t.publishedAt > new Date())
+    reasons.push('SCHEDULED');
+  if (t.hiddenByAdmin) reasons.push('HIDDEN_BY_ADMIN');
+  if (t.media?.status !== MediaStatus.READY) reasons.push('MEDIA_NOT_READY');
+  if (!t.branch.isActive) reasons.push('BRANCH_INACTIVE');
+  if (t.branch.organization.verificationStatus !== VerificationStatus.VERIFIED)
+    reasons.push('ORGANIZATION_NOT_VERIFIED');
+  return reasons;
+}
+
+/** Super Admin : toutes les prédications, modération plateforme. */
+@Injectable()
+export class AdminTeachingsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly storage: StorageService,
+  ) {}
+
+  /** Présentation commune (liste, détail, mise en avant). */
+  async present(t: AdminTeachingRow) {
+    const {
+      media,
+      cover,
+      series,
+      themes,
+      _count,
+      preacher,
+      featured,
+      branch,
+      ...rest
+    } = t;
+    const organization = await presentOrganizationLogo(
+      this.storage,
+      branch.organization,
+    );
+    const reasons = hiddenReasons(t);
+    return {
+      ...rest,
+      preacher: await presentPreacher(this.storage, preacher),
+      branch: {
+        id: branch.id,
+        name: branch.name,
+        city: branch.city,
+        isActive: branch.isActive,
+      },
+      organization,
+      series: series ? { id: series.id, title: series.title } : null,
+      themes: themes.map((x) => x.theme),
+      mediaKind: media?.kind ?? null,
+      mediaStatus: media?.status ?? null,
+      durationSec: media?.durationSec ?? null,
+      ...(await resolveCover(this.storage, {
+        teaching: cover,
+        series: series?.cover,
+        video: media,
+        logoUrl: organization.logoUrl,
+      })),
+      /** Visible dans l'app (catalogue, classements, partages) */
+      isPubliclyVisible: reasons.length === 0,
+      notVisibleReasons: reasons,
+      isHero: Boolean(featured),
+      heroPosition: featured?.position ?? null,
+      collectionsCount: _count.collectionItems,
+      counts: {
+        likes: _count.likes,
+        qualifiedListens: _count.qualifiedListens,
+        comments: _count.comments,
+      },
+    };
+  }
+
+  async list(query: AdminTeachingsQueryDto) {
+    const and: Prisma.TeachingWhereInput[] = [withTheme(query.theme)];
+    for (const word of searchWords(query.search)) {
+      and.push({ title: { contains: word, mode: 'insensitive' } });
+    }
+    if (query.status) and.push({ status: query.status });
+    if (query.organizationId) {
+      and.push({ branch: { organizationId: query.organizationId } });
+    }
+    if (query.preacherId) and.push({ preacherId: query.preacherId });
+    if (query.kind) and.push({ media: { kind: MediaKind[query.kind] } });
+    if (query.hidden !== undefined) {
+      and.push({ hiddenByAdmin: query.hidden });
+    }
+    if (query.featured !== undefined) {
+      const featured: Prisma.TeachingWhereInput = {
+        OR: [{ featured: { isNot: null } }, { collectionItems: { some: {} } }],
+      };
+      and.push(query.featured ? featured : { NOT: featured });
+    }
+    const where: Prisma.TeachingWhereInput = { AND: and };
+    const order = query.order ?? (query.sort === 'title' ? 'asc' : 'desc');
+    const orderBy: Prisma.TeachingOrderByWithRelationInput[] =
+      query.sort === 'title'
+        ? [{ title: order }]
+        : query.sort === 'publishedAt'
+          ? [{ publishedAt: { sort: order, nulls: 'last' } }]
+          : [{ createdAt: order }];
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.teaching.findMany({
+        where,
+        select: adminTeachingSelect,
+        orderBy: [...orderBy, { id: 'asc' }],
+        ...paginate(query),
+      }),
+      this.prisma.teaching.count({ where }),
+    ]);
+    return {
+      items: await Promise.all(rows.map((t) => this.present(t))),
+      total,
+      page: query.page,
+      limit: query.limit,
+    };
+  }
+
+  /** Présente des enseignements dans l'ordre des identifiants donnés (mise en avant). */
+  async presentByIds(ids: string[]) {
+    if (ids.length === 0) return [];
+    const rows = await this.prisma.teaching.findMany({
+      where: { id: { in: ids } },
+      select: adminTeachingSelect,
+    });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return Promise.all(
+      ids.flatMap((id) => (byId.has(id) ? [this.present(byId.get(id)!)] : [])),
+    );
+  }
+
+  /** Détail : aperçu (liens de lecture), statistiques, mise en avant. */
+  async findOne(id: string) {
+    const row = await this.prisma.teaching.findUnique({
+      where: { id },
+      select: {
+        ...adminTeachingSelect,
+        description: true,
+        bibleReferences: true,
+        reviewNote: true,
+        commentsEnabled: true,
+        createdBy: { select: { id: true, firstName: true, lastName: true } },
+        media: {
+          select: {
+            status: true,
+            durationSec: true,
+            streamPath: true,
+            videoPath: true,
+            error: true,
+            ...videoThumbnailSelect,
+          },
+        },
+        collectionItems: {
+          select: { collection: { select: { id: true, title: true } } },
+        },
+      },
+    });
+    if (!row) throw new NotFoundException('Enseignement introuvable.');
+    const [listeners, openedShares, startedPlaybacks, completedPlaybacks] =
+      await Promise.all([
+        this.prisma.$queryRaw<{ n: number }[]>`
+          SELECT COUNT(DISTINCT listener_key)::int AS n FROM qualified_listens
+          WHERE teaching_id = ${id}::uuid`,
+        this.prisma.shareOpen.count({
+          where: { selfOpen: false, share: { teachingId: id } },
+        }),
+        this.prisma.playbackProgress.count({ where: { teachingId: id } }),
+        this.prisma.playbackProgress.count({
+          where: { teachingId: id, completed: true },
+        }),
+      ]);
+    const { collectionItems, description, bibleReferences, reviewNote } = row;
+    const presented = await this.present(row);
+    const sign = (path: string | null | undefined) =>
+      path ? this.storage.signedUrl(path) : Promise.resolve(null);
+    return {
+      ...presented,
+      description,
+      bibleReferences,
+      reviewNote,
+      commentsEnabled: row.commentsEnabled,
+      createdBy: row.createdBy,
+      mediaError: row.media?.error ?? null,
+      streamUrl: await sign(row.media?.streamPath),
+      videoUrl: await sign(row.media?.videoPath),
+      collections: collectionItems.map((c) => c.collection),
+      counts: {
+        ...presented.counts,
+        uniqueListeners: listeners[0]?.n ?? 0,
+        openedShares,
+        startedPlaybacks,
+        completedPlaybacks,
+      },
+    };
+  }
+
+  /** Masquer (retirer de l'app) ou rétablir un enseignement. */
+  async moderate(adminId: string, id: string, dto: ModerateTeachingDto) {
+    const teaching = await this.prisma.teaching.findUnique({
+      where: { id },
+      select: { id: true, branch: { select: { organizationId: true } } },
+    });
+    if (!teaching) throw new NotFoundException('Enseignement introuvable.');
+    const hide = dto.action === 'hide';
+    await this.prisma.teaching.update({
+      where: { id },
+      data: {
+        hiddenByAdmin: hide,
+        adminHiddenReason: hide ? dto.reason : null,
+        adminHiddenAt: hide ? new Date() : null,
+      },
+    });
+    await this.audit.log({
+      actorId: adminId,
+      action: hide ? 'teaching.admin_hide' : 'teaching.admin_unhide',
+      entityType: 'teaching',
+      entityId: id,
+      data: {
+        reason: dto.reason ?? null,
+        organizationId: teaching.branch.organizationId,
+      },
+    });
+    return this.findOne(id);
+  }
+}

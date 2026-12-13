@@ -7,6 +7,7 @@ import { AccessService, ALL_ROLES } from '../access/access.service';
 import { countedComments } from '../comments/comment-rules';
 import { AuditService } from '../common/audit/audit.service';
 import { paginate } from '../common/dto/pagination-query.dto';
+import { searchWords } from '../common/dto/sort-query';
 import {
   BranchRoleType,
   MediaKind,
@@ -35,7 +36,10 @@ import {
   RejectTeachingDto,
   UpdateTeachingDto,
 } from './dto/teaching.dto';
-import { BranchTeachingsQueryDto } from './dto/teachings-query.dto';
+import {
+  BranchTeachingsQueryDto,
+  OrganizationTeachingsQueryDto,
+} from './dto/teachings-query.dto';
 import { isManager } from './teaching-access';
 
 const teachingInclude = {
@@ -81,6 +85,71 @@ const teachingInclude = {
 type TeachingRow = Prisma.TeachingGetPayload<{
   include: typeof teachingInclude;
 }>;
+
+/** Filtres communs (hors statut) des listes d'enseignements du back-office. */
+function teachingFilters(
+  branchIds: string[],
+  query: BranchTeachingsQueryDto,
+): Prisma.TeachingWhereInput {
+  const and: Prisma.TeachingWhereInput[] = [{ branchId: { in: branchIds } }];
+  for (const word of searchWords(query.search)) {
+    const contains = { contains: word, mode: 'insensitive' as const };
+    and.push({
+      OR: [
+        { title: contains },
+        { description: contains },
+        { preacher: { firstName: contains } },
+        { preacher: { lastName: contains } },
+        { series: { title: contains } },
+      ],
+    });
+  }
+  if (query.seriesId) and.push({ seriesId: query.seriesId });
+  if (query.noSeries) and.push({ seriesId: null });
+  if (query.themeId) and.push({ themes: { some: { themeId: query.themeId } } });
+  if (query.preacherId) and.push({ preacherId: query.preacherId });
+  if (query.kind === 'NONE') and.push({ mediaId: null });
+  else if (query.kind) and.push({ media: { kind: query.kind } });
+  return { AND: and };
+}
+
+/**
+ * Statut demandé ; « programmé » = publié à une date future (scheduled=true),
+ * scheduled=false écarte les publications programmées.
+ */
+function statusFilter(
+  status: TeachingStatus | undefined,
+  scheduled: boolean | undefined,
+  now: Date,
+): Prisma.TeachingWhereInput {
+  const future = {
+    status: TeachingStatus.PUBLISHED,
+    publishedAt: { gt: now },
+  };
+  if (scheduled === true) {
+    return status && status !== TeachingStatus.PUBLISHED
+      ? { id: { in: [] } }
+      : future;
+  }
+  return {
+    status,
+    ...(scheduled === false ? { NOT: future } : {}),
+  };
+}
+
+function teachingOrder(
+  query: BranchTeachingsQueryDto,
+): Prisma.TeachingOrderByWithRelationInput[] {
+  const sort = query.sort ?? 'createdAt';
+  const order =
+    query.order ??
+    (sort === 'title' || sort === 'episodeNumber' ? 'asc' : 'desc');
+  const field: Prisma.TeachingOrderByWithRelationInput =
+    sort === 'publishedAt' || sort === 'episodeNumber'
+      ? { [sort]: { sort: order, nulls: 'last' } }
+      : { [sort]: order };
+  return [field, { createdAt: 'desc' }, { id: 'asc' }];
+}
 
 @Injectable()
 export class TeachingsService {
@@ -145,24 +214,87 @@ export class TeachingsService {
     query: BranchTeachingsQueryDto,
   ) {
     await this.access.assertBranchRole(userId, branchId, ALL_ROLES);
+    return this.listIn([branchId], query);
+  }
+
+  /**
+   * Enseignements des branches accessibles de l'organisation (toutes, ou une branche
+   * précise avec ou sans ses sous-branches), avec les mêmes filtres que la liste par branche.
+   */
+  async listForOrganization(
+    userId: string,
+    organizationId: string,
+    query: OrganizationTeachingsQueryDto,
+  ) {
+    const accessible = await this.access.accessibleBranchIds(
+      userId,
+      organizationId,
+    );
+    if (accessible.length === 0) {
+      throw new ForbiddenException(
+        "Vous n'avez pas accès à cette organisation.",
+      );
+    }
+    let branchIds = accessible;
+    if (query.branchId) {
+      if (!accessible.includes(query.branchId)) {
+        throw new ForbiddenException(
+          "Vous n'avez pas les droits sur cette branche.",
+        );
+      }
+      branchIds = query.includeDescendants
+        ? (await this.access.descendantIds([query.branchId])).filter((id) =>
+            accessible.includes(id),
+          )
+        : [query.branchId];
+    }
+    return this.listIn(branchIds, query);
+  }
+
+  /** Liste paginée, filtrée et triée, avec les effectifs par statut (mêmes autres filtres). */
+  private async listIn(branchIds: string[], query: BranchTeachingsQueryDto) {
+    const now = new Date();
+    const base = teachingFilters(branchIds, query);
     const where: Prisma.TeachingWhereInput = {
-      branchId,
-      status: query.status,
+      AND: [base, statusFilter(query.status, query.scheduled, now)],
     };
-    const [items, total] = await this.prisma.$transaction([
+    const [items, total, byStatus, scheduled] = await Promise.all([
       this.prisma.teaching.findMany({
         where,
         include: teachingInclude,
-        orderBy: { createdAt: 'desc' },
+        orderBy: teachingOrder(query),
         ...paginate(query),
       }),
       this.prisma.teaching.count({ where }),
+      this.prisma.teaching.groupBy({
+        by: ['status'],
+        where: base,
+        _count: true,
+      }),
+      this.prisma.teaching.count({
+        where: {
+          AND: [base, statusFilter(TeachingStatus.PUBLISHED, true, now)],
+        },
+      }),
     ]);
+    const count = (status: TeachingStatus) =>
+      byStatus.find((s) => s.status === status)?._count ?? 0;
     return {
       items: await this.presentAll(items),
       total,
       page: query.page,
       limit: query.limit,
+      /** Effectifs par onglet, avec les autres filtres (recherche, série, thème…) */
+      counts: {
+        ALL: byStatus.reduce((sum, s) => sum + s._count, 0),
+        DRAFT: count(TeachingStatus.DRAFT),
+        PENDING_APPROVAL: count(TeachingStatus.PENDING_APPROVAL),
+        /** Publiés et déjà visibles dans l'app */
+        PUBLISHED: count(TeachingStatus.PUBLISHED) - scheduled,
+        /** Publiés à une date future */
+        SCHEDULED: scheduled,
+        ARCHIVED: count(TeachingStatus.ARCHIVED),
+      },
     };
   }
 

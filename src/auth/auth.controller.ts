@@ -20,7 +20,15 @@ import {
 } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { MEDIA_RULES } from '../media/media-rules';
+import { AccountDeletionService } from './account-deletion.service';
 import { AuthService } from './auth.service';
+import {
+  DeleteAccountDto,
+  RecoveryCheckDto,
+  RecoveryRequestDto,
+  RecoveryVerifyDto,
+} from './dto/account.dto';
+import { RecoveryService } from './recovery.service';
 import { AvatarService } from './avatar.service';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto, UpdateProfileDto } from './dto/profile.dto';
@@ -39,11 +47,17 @@ export class AuthController {
     private readonly tokens: TokenService,
     private readonly profile: ProfileService,
     private readonly avatar: AvatarService,
+    private readonly deletion: AccountDeletionService,
+    private readonly recovery: RecoveryService,
   ) {}
 
-  /** App mobile : demander un code OTP par SMS. */
+  /**
+   * App mobile : demander un code OTP par SMS. Réponse : `{ phone, message, retryAfterSec }`.
+   * Limites : 20 demandes par heure et par adresse IP ; par numéro, un code par minute et
+   * 5 par heure (429 avec `retryAfterSec`).
+   */
   @Public()
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Throttle({ default: { limit: 20, ttl: 3_600_000 } })
   @Post('otp/request')
   @HttpCode(200)
   requestOtp(@Body() dto: RequestOtpDto) {
@@ -119,9 +133,9 @@ export class AuthController {
     return this.profile.changePassword(user.id, dto);
   }
 
-  /** Changer de numéro, étape 1 : recevoir un code sur le nouveau numéro. */
+  /** Changer de numéro, étape 1 : recevoir un code sur le nouveau numéro (`retryAfterSec` : délai avant renvoi). */
   @ApiBearerAuth()
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Throttle({ default: { limit: 20, ttl: 3_600_000 } })
   @Post('me/phone/request')
   @HttpCode(200)
   requestPhoneChange(
@@ -176,5 +190,75 @@ export class AuthController {
   async removeAvatar(@CurrentUser() user: AuthUser) {
     await this.avatar.remove(user.id);
     return this.auth.me(user.id);
+  }
+
+  // ── Suppression du compte ───────────────────
+
+  /**
+   * Suppression, étape 1 : vérifie que le compte peut être supprimé et envoie un code par SMS
+   * (`method: "code"`), ou demande le mot de passe pour un compte sans numéro (`method: "password"`).
+   * 409 `code: "SOLE_ORG_ADMIN"` (avec `organizations`) si l'utilisateur est le seul administrateur
+   * d'une organisation : il doit d'abord en nommer un autre.
+   */
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('me/deletion/request')
+  @HttpCode(200)
+  requestDeletion(@CurrentUser() user: AuthUser) {
+    return this.deletion.request(user.id);
+  }
+
+  /**
+   * Suppression, étape 2 : `{ code | password, reason?, immediate? }`.
+   * Par défaut programmée dans 30 jours (`status: "scheduled"`, toutes les sessions fermées,
+   * se reconnecter annule) ; `immediate: true` anonymise tout de suite (`status: "deleted"`).
+   */
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Delete('me')
+  @HttpCode(200)
+  deleteMe(@CurrentUser() user: AuthUser, @Body() dto: DeleteAccountDto) {
+    return this.deletion.confirm(user.id, dto);
+  }
+
+  /** Annuler une suppression programmée (depuis une session encore ouverte). */
+  @ApiBearerAuth()
+  @Post('me/deletion/cancel')
+  @HttpCode(200)
+  async cancelDeletion(@CurrentUser() user: AuthUser) {
+    await this.deletion.cancel(user.id, 'cancel');
+    return this.auth.me(user.id);
+  }
+
+  // ── Récupération du compte (numéro perdu) ───
+
+  /** Recevoir un code par e-mail (réponse identique que l'adresse soit connue ou non). */
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 3_600_000 } })
+  @Post('recovery/request')
+  @HttpCode(200)
+  requestRecovery(@Body() dto: RecoveryRequestDto) {
+    return this.recovery.request(dto);
+  }
+
+  /** Vérifier le code reçu par e-mail avant de saisir le nouveau numéro (ne le consomme pas). */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
+  @Post('recovery/check')
+  @HttpCode(200)
+  checkRecovery(@Body() dto: RecoveryCheckDto) {
+    return this.recovery.check(dto);
+  }
+
+  /**
+   * Remplacer le numéro : code e-mail + code SMS reçu sur le nouveau numéro
+   * (demandé avec POST /auth/otp/request). Ouvre une session ; les autres sont fermées.
+   */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
+  @Post('recovery/verify')
+  @HttpCode(200)
+  verifyRecovery(@Body() dto: RecoveryVerifyDto) {
+    return this.recovery.verify(dto);
   }
 }

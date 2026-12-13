@@ -45,9 +45,13 @@ export const teachingThemesSelect = {
 export const withTheme = (slug?: string): Prisma.TeachingWhereInput =>
   slug ? { themes: { some: { theme: { slug, isActive: true } } } } : {};
 
-/** Un enseignement est visible s'il est publié, daté du passé, dans une branche active d'un ministère vérifié, avec un audio prêt. */
+/**
+ * Un enseignement est visible s'il est publié, daté du passé, dans une branche active d'un ministère vérifié,
+ * avec un audio prêt, et s'il n'a pas été masqué par le Super Admin (modération plateforme).
+ */
 export const visibleTeaching = (): Prisma.TeachingWhereInput => ({
   status: TeachingStatus.PUBLISHED,
+  hiddenByAdmin: false,
   publishedAt: { lte: new Date() },
   media: { status: MediaStatus.READY },
   branch: {

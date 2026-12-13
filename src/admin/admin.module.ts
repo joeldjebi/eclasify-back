@@ -1,0 +1,40 @@
+import { Module } from '@nestjs/common';
+import { MediaModule } from '../media/media.module';
+import { TeachingsModule } from '../teachings/teachings.module';
+import { AdminAuditLogsService } from './admin-audit-logs.service';
+import { AdminStatsService } from './admin-stats.service';
+import { AdminTeachingsService } from './admin-teachings.service';
+import { AdminUsersService } from './admin-users.service';
+import {
+  AdminAuditLogsController,
+  AdminFeaturedController,
+  AdminStatsController,
+  AdminTeachingsController,
+  AdminUsersController,
+  CatalogFeaturedController,
+} from './admin.controller';
+import { FeaturedService } from './featured.service';
+
+/**
+ * Console Super Admin : tableau de bord global, utilisateurs, prédications (modération),
+ * mise en avant éditoriale, journal d'activité ; et l'accueil éditorial de l'app (/catalog/featured).
+ */
+@Module({
+  imports: [TeachingsModule, MediaModule],
+  controllers: [
+    AdminStatsController,
+    AdminUsersController,
+    AdminTeachingsController,
+    AdminFeaturedController,
+    AdminAuditLogsController,
+    CatalogFeaturedController,
+  ],
+  providers: [
+    AdminStatsService,
+    AdminUsersService,
+    AdminTeachingsService,
+    FeaturedService,
+    AdminAuditLogsService,
+  ],
+})
+export class AdminModule {}

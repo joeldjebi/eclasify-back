@@ -39,7 +39,12 @@ export class AdminOrganizationsService {
           _count: { select: { branches: true } },
           logo: { select: { originalPath: true } },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [
+          query.sort === 'name'
+            ? { name: query.order ?? 'asc' }
+            : { createdAt: query.order ?? 'desc' },
+          { id: 'asc' },
+        ],
         ...paginate(query),
       }),
       this.prisma.organization.count({ where }),

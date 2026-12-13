@@ -119,6 +119,17 @@ export class ModerationQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID()
   teachingId?: string;
+
+  /** Commentaires des enseignements d'une branche */
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+
+  /** Recherche dans le texte du commentaire et le titre de l'enseignement */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  search?: string;
 }
 
 export class AdminModerationQueryDto extends ModerationQueryDto {

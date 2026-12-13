@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -14,15 +15,25 @@ import {
   AuthUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
-import { CreateSeriesDto, UpdateSeriesDto } from './dto/series.dto';
+import {
+  CreateSeriesDto,
+  ReorderEpisodesDto,
+  SeriesQueryDto,
+  UpdateSeriesDto,
+} from './dto/series.dto';
 import {
   CreateTeachingDto,
   PublishTeachingDto,
   RejectTeachingDto,
   UpdateTeachingDto,
 } from './dto/teaching.dto';
-import { BranchTeachingsQueryDto } from './dto/teachings-query.dto';
+import {
+  BranchTeachingsQueryDto,
+  OrganizationTeachingsQueryDto,
+} from './dto/teachings-query.dto';
+import { AudienceService } from './audience.service';
 import { DashboardService } from './dashboard.service';
+import { AudienceQueryDto } from './dto/audience-query.dto';
 import { DashboardQueryDto } from './dto/dashboard-query.dto';
 import { SeriesService } from './series.service';
 import { TeachingsService } from './teachings.service';
@@ -36,6 +47,7 @@ export class TeachingsController {
     private readonly teachings: TeachingsService,
     private readonly series: SeriesService,
     private readonly dashboard: DashboardService,
+    private readonly audience: AudienceService,
   ) {}
 
   /** Tableau de bord : enseignements par statut, écoutes par jour, les plus écoutés. */
@@ -48,14 +60,29 @@ export class TeachingsController {
     return this.dashboard.get(user.id, orgId, query.days);
   }
 
+  /**
+   * Audience par enseignement sur 7, 30 ou 90 jours (hors équipe) : écoutes, auditeurs uniques,
+   * J'aime, partages ouverts, commentaires, taux d'écoute complète. Tri serveur sur toutes les colonnes.
+   */
+  @Get('organizations/:orgId/audience')
+  getAudience(
+    @CurrentUser() user: AuthUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Query() query: AudienceQueryDto,
+  ) {
+    return this.audience.list(user.id, orgId, query);
+  }
+
   // ── Séries et podcasts ──────────────────────
 
+  /** Séries de la branche (tableau) ; filtres facultatifs search, type, sort, order. */
   @Get('branches/:branchId/series')
   listSeries(
     @CurrentUser() user: AuthUser,
     @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Query() query: SeriesQueryDto,
   ) {
-    return this.series.list(user.id, branchId);
+    return this.series.list(user.id, branchId, query);
   }
 
   /** Créer une série ou un podcast (responsable de la branche). */
@@ -77,6 +104,26 @@ export class TeachingsController {
     return this.series.update(user.id, id, dto);
   }
 
+  /** Supprimer une série vide (responsable de la branche). */
+  @Delete('series/:id')
+  @HttpCode(204)
+  async removeSeries(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    await this.series.remove(user.id, id);
+  }
+
+  /** Réordonner les épisodes : `teachingIds` dans l'ordre voulu (numéros 1, 2, 3…). */
+  @Patch('series/:id/episodes')
+  reorderEpisodes(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReorderEpisodesDto,
+  ) {
+    return this.series.reorderEpisodes(user.id, id, dto);
+  }
+
   // ── Enseignements ───────────────────────────
 
   @Get('branches/:branchId/teachings')
@@ -86,6 +133,20 @@ export class TeachingsController {
     @Query() query: BranchTeachingsQueryDto,
   ) {
     return this.teachings.listForBranch(user.id, branchId, query);
+  }
+
+  /**
+   * Enseignements de toutes les branches accessibles de l'organisation.
+   * Filtres : status, scheduled, search, branchId (+ includeDescendants), seriesId, noSeries,
+   * themeId, preacherId, kind (AUDIO, VIDEO, NONE) ; tri : sort + order ; réponse avec `counts`.
+   */
+  @Get('organizations/:orgId/teachings')
+  listForOrganization(
+    @CurrentUser() user: AuthUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Query() query: OrganizationTeachingsQueryDto,
+  ) {
+    return this.teachings.listForOrganization(user.id, orgId, query);
   }
 
   /** Créer un brouillon (prédicateur ou responsable de la branche). */

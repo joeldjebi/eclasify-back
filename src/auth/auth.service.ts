@@ -15,6 +15,7 @@ import { UsersService } from '../users/users.service';
 import { RegisterDto } from './dto/register.dto';
 import { hashPassword, verifyPassword } from './password';
 import { TokenService } from './token.service';
+import { AccountDeletionService } from './account-deletion.service';
 
 @Injectable()
 export class AuthService {
@@ -24,12 +25,29 @@ export class AuthService {
     private readonly tokens: TokenService,
     private readonly users: UsersService,
     private readonly storage: StorageService,
+    private readonly deletion: AccountDeletionService,
   ) {}
 
+  /**
+   * Réponse identique que le numéro ait un compte ou non, et que l'envoi réussisse ou non
+   * (le SMS part en arrière-plan). `retryAfterSec` : délai avant de pouvoir redemander un code ; `codeLength` : 4 ou 6 chiffres.
+   */
   async requestOtp(dto: RequestOtpDto) {
     const { phone } = await this.users.resolvePhone(dto.country, dto.phone);
-    await this.otp.send(phone);
-    return { phone, message: 'Code envoyé par SMS.' };
+    const { retryAfterSec, codeLength } = await this.otp.send(phone, 'login');
+    return {
+      phone,
+      message: 'Code envoyé par SMS.',
+      retryAfterSec,
+      codeLength,
+    };
+  }
+
+  /** Ouvre une session ; annule une suppression programmée (signalé par `deletionCancelled`). */
+  private async openSession(userId: string, via: string) {
+    const deletionCancelled = await this.deletion.cancel(userId, via);
+    const tokens = await this.tokens.issue(userId);
+    return deletionCancelled ? { ...tokens, deletionCancelled } : tokens;
   }
 
   /** Connexion mobile : crée le compte du fidèle à la première connexion. */
@@ -50,7 +68,7 @@ export class AuthService {
     if (user.status !== 'ACTIVE') {
       throw new ForbiddenException('Ce compte est suspendu.');
     }
-    return this.tokens.issue(user.id);
+    return this.openSession(user.id, 'otp');
   }
 
   /** Création d'un compte back-office par e-mail (pasteur, responsable d'église). */
@@ -84,7 +102,7 @@ export class AuthService {
     if (user.status !== 'ACTIVE') {
       throw new ForbiddenException('Ce compte est suspendu.');
     }
-    return this.tokens.issue(user.id);
+    return this.openSession(user.id, 'password');
   }
 
   async me(userId: string) {
@@ -101,6 +119,8 @@ export class AuthService {
         ...userAvatarSelect,
         isSuperAdmin: true,
         passwordHash: true,
+        // Suppression programmée (null sinon) : la reconnexion l'annule
+        deletionScheduledAt: true,
         country: { select: { iso2: true, name: true, currencyCode: true } },
         branchRoles: {
           select: {

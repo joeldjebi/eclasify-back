@@ -1,12 +1,18 @@
 import { PartialType } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
   IsEnum,
+  IsIn,
   IsOptional,
   IsString,
   IsUUID,
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { SORT_ORDERS, type SortOrder } from '../../common/dto/sort-query';
 import { SeriesType } from '../../generated/prisma/client';
 
 export class CreateSeriesDto {
@@ -32,3 +38,39 @@ export class CreateSeriesDto {
 }
 
 export class UpdateSeriesDto extends PartialType(CreateSeriesDto) {}
+
+/** Colonnes de tri de la liste des séries. */
+export const SERIES_SORTS = ['createdAt', 'title', 'teachings'] as const;
+export type SeriesSort = (typeof SERIES_SORTS)[number];
+
+/** Filtres facultatifs de la liste des séries d'une branche (réponse : tableau, comme avant). */
+export class SeriesQueryDto {
+  /** Recherche dans le titre et la description */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  search?: string;
+
+  @IsOptional()
+  @IsEnum(SeriesType)
+  type?: SeriesType;
+
+  /** createdAt (par défaut), title, teachings (nombre d'épisodes) */
+  @IsOptional()
+  @IsIn(SERIES_SORTS)
+  sort?: SeriesSort;
+
+  @IsOptional()
+  @IsIn(SORT_ORDERS)
+  order?: SortOrder;
+}
+
+/** Nouvel ordre des épisodes : identifiants des enseignements de la série, du 1er au dernier. */
+export class ReorderEpisodesDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  teachingIds!: string[];
+}

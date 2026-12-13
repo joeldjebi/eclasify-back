@@ -30,6 +30,8 @@ const PROFILE_TEACHINGS = 20;
 export const publicPreacher = (
   extra: Prisma.TeachingWhereInput = {},
 ): Prisma.UserWhereInput => ({
+  // Compte supprimé : plus de page Pasteur (ses enseignements restent au ministère)
+  deletedAt: null,
   teachingsPreached: { some: { AND: [visibleTeaching(), extra] } },
 });
 

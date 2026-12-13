@@ -45,8 +45,55 @@ bash /home/eclesify/app/api/deploy/scripts/deploy.sh && systemctl restart eclesi
 | Sauvegardes | `ls /home/eclesify/app/backups` |
 | Pochettes manquantes (après la mise à jour qui les introduit) | `cd /home/eclesify/app/api && sudo -u eclesify env PATH=/home/eclesify/app/node/bin:$PATH npm run media:thumbnails` |
 
+## Envoi des SMS (codes de connexion)
+
+L'API choisit son fournisseur avec `SMS_DRIVER` ; les SMS partent en arrière-plan (la réponse de
+`/auth/otp/request` ne dépend pas du fournisseur), avec 2 nouvelles tentatives (1 s puis 4 s) et un
+délai maximal de `SMS_TIMEOUT_MS` par appel. Un échec définitif est écrit dans les journaux
+(`journalctl -u eclesify-api`) et dans le journal d'activité (`audit_logs`, action `sms.failed`),
+sans le code ni le numéro complet.
+
+| `SMS_DRIVER` | Variables à renseigner | Remarques |
+|---|---|---|
+| `log` | — | Développement/staging : le SMS est seulement écrit dans les journaux. **Refusé en production.** |
+| `orange` | `ORANGE_SMS_CLIENT_ID`, `ORANGE_SMS_CLIENT_SECRET`, `ORANGE_SMS_SENDER` (`tel:+2250000`), `ORANGE_SMS_SENDER_NAME` (facultatif) | Orange SMS API Côte d'Ivoire (developer.orange.com → MyApps). Le nom d'expéditeur doit être validé par Orange. Jeton OAuth mis en cache 1 h. |
+| `twilio` | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, et `TWILIO_FROM` **ou** `TWILIO_MESSAGING_SERVICE_SID` | Vérifier que la Côte d'Ivoire (+225) est autorisée dans « Messaging Geo Permissions ». |
+| `http` | `SMS_HTTP_URL` (https en production), `SMS_HTTP_TOKEN` (facultatif) | Autre agrégateur : l'API envoie `POST {"to","message"}` avec `Authorization: Bearer …`. |
+
+Limites : 20 demandes de code par heure et par adresse IP ; par numéro, un code par minute et 5 par
+heure (`OTP_RESEND_COOLDOWN_SEC`, `OTP_MAX_PER_HOUR`) — l'app affiche le compte à rebours `retryAfterSec`.
+
+Longueur des codes : `OTP_LENGTH=4` (par défaut). Passer à 6 renforce la sécurité, mais seulement
+une fois publiée une version de l'app qui affiche 6 cases.
+
+### Passer le serveur de `staging` à `production`
+
+1. Tester le fournisseur en staging : dans `/home/eclesify/app/api/.env`, renseigner `SMS_DRIVER` et
+   ses variables, **retirer** `OTP_DEFAULT_CODE` (sinon aucun SMS ne part), redémarrer
+   (`systemctl restart eclesify-api`), puis se connecter depuis l'app avec un vrai numéro.
+   En cas d'échec : `journalctl -u eclesify-api | grep -i sms`.
+2. (Recommandé) Brancher les e-mails : `MAIL_DRIVER=smtp` et `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`,
+   `MAIL_PASS`, `MAIL_FROM` — nécessaire à la récupération de compte par e-mail de secours.
+3. Dans `.env` : `NODE_ENV=production`, vérifier que `OTP_DEFAULT_CODE` est absent et que
+   `SMS_DRIVER` n'est pas `log` (l'API refuse sinon de démarrer, avec un message explicite).
+4. `systemctl restart eclesify-api && systemctl status eclesify-api` ; en cas de refus de démarrage,
+   le motif est en tête de `journalctl -u eclesify-api -n 50`.
+5. Vérifier : `curl -s https://api.3virgules.online/api/v1/health`, puis une connexion réelle depuis l'app.
+   En production, la documentation Swagger et le code universel sont désactivés.
+
+Retour arrière : remettre `NODE_ENV=staging` (et `OTP_DEFAULT_CODE=2604` si besoin), redémarrer.
+
+## Suppression et récupération de compte
+
+- Suppression (App Store 5.1.1(v)) : `POST /auth/me/deletion/request` puis `DELETE /auth/me`.
+  Par défaut l'anonymisation a lieu après `ACCOUNT_DELETION_GRACE_DAYS` jours (30) ; se reconnecter
+  l'annule. Une tâche horaire de l'API anonymise les comptes arrivés à échéance (rien à planifier).
+- Récupération (numéro perdu) : `POST /auth/recovery/request|check|verify`, par l'e-mail de secours
+  (nécessite `MAIL_DRIVER=smtp` pour que les e-mails partent vraiment).
+
 ## Avant la vraie production
 
-- Fournisseur SMS branché, puis `NODE_ENV=production` et suppression de `OTP_DEFAULT_CODE`.
+- Fournisseur SMS branché, puis `NODE_ENV=production` et suppression de `OTP_DEFAULT_CODE` (voir ci-dessus).
+- Fournisseur d'e-mails (SMTP) pour la récupération de compte.
 - Nouvelles clés Wasabi (les clés actuelles sont provisoires).
 - Mot de passe personnel pour le Super Admin.

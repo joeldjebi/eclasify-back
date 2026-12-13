@@ -93,8 +93,11 @@ export class ProfileService {
   async requestPhoneChange(userId: string, dto: RequestOtpDto) {
     const { phone } = await this.users.resolvePhone(dto.country, dto.phone);
     await this.assertPhoneFree(userId, phone);
-    await this.otp.send(phone);
-    return { phone };
+    const { retryAfterSec, codeLength } = await this.otp.send(
+      phone,
+      'phone_change',
+    );
+    return { phone, retryAfterSec, codeLength };
   }
 
   /** Enregistre le nouveau numéro une fois le code confirmé. */

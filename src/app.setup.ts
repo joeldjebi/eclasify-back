@@ -7,7 +7,8 @@ import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
-import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
+import { validationExceptionFactory } from './common/errors/friendly-validation';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { requestIdMiddleware } from './common/http/request-id.middleware';
 import { Env, NodeEnv } from './config/env.validation';
 
@@ -68,9 +69,12 @@ export function configureApp(app: INestApplication) {
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
+      // Phrases françaises lisibles plutôt que les messages techniques de class-validator
+      exceptionFactory: validationExceptionFactory,
     }),
   );
-  app.useGlobalFilters(new PrismaExceptionFilter());
+  // Réponses d'erreur rassurantes, sans détail technique (Prisma, pile d'appels…)
+  app.useGlobalFilters(new AllExceptionsFilter());
 }
 
 // Documentation interactive de l'API : /api/docs

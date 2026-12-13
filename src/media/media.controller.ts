@@ -1,10 +1,13 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -16,7 +19,9 @@ import {
   AuthUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
+import { MediaLibraryQueryDto } from './dto/media-library-query.dto';
 import { UploadMediaDto } from './dto/upload-media.dto';
+import { MediaLibraryService } from './media-library.service';
 import { MAX_UPLOAD_BYTES } from './media-rules';
 import { MediaService } from './media.service';
 
@@ -24,7 +29,10 @@ import { MediaService } from './media.service';
 @ApiBearerAuth()
 @Controller()
 export class MediaController {
-  constructor(private readonly media: MediaService) {}
+  constructor(
+    private readonly media: MediaService,
+    private readonly library: MediaLibraryService,
+  ) {}
 
   /**
    * Envoyer un fichier (multipart : champs `file` et `kind`).
@@ -65,5 +73,36 @@ export class MediaController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.media.findOne(user.id, id);
+  }
+
+  /**
+   * Médiathèque : audios, vidéos et images du ministère, avec leur utilisation.
+   * Filtres kind, status, inUse, search ; tri sort (createdAt, sizeBytes, durationSec, originalName) + order.
+   * L'administrateur voit tout ; les autres membres qui publient voient leurs fichiers et ceux de leurs branches.
+   */
+  @Get('organizations/:orgId/media')
+  listLibrary(
+    @CurrentUser() user: AuthUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Query() query: MediaLibraryQueryDto,
+  ) {
+    return this.library.list(user.id, orgId, query);
+  }
+
+  /** Relancer le traitement d'un audio ou d'une vidéo en échec (administrateur ou auteur de l'envoi). */
+  @Post('media/:id/retry')
+  @HttpCode(200)
+  retry(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.library.retry(user.id, id);
+  }
+
+  /** Supprimer un fichier inutilisé (administrateur ou auteur de l'envoi). */
+  @Delete('media/:id')
+  @HttpCode(204)
+  async remove(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    await this.library.remove(user.id, id);
   }
 }

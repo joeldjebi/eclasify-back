@@ -2,13 +2,14 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtModuleOptions, JwtSignOptions } from '@nestjs/jwt';
+import { AccountDeletionService } from './account-deletion.service';
 import { AuthController } from './auth.controller';
+import { RecoveryService } from './recovery.service';
 import { AuthService } from './auth.service';
 import { AvatarService } from './avatar.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { OtpService } from './otp.service';
 import { ProfileService } from './profile.service';
-import { SmsService } from './sms/sms.service';
 import { TokenService } from './token.service';
 
 @Module({
@@ -31,7 +32,8 @@ import { TokenService } from './token.service';
     OtpService,
     ProfileService,
     TokenService,
-    SmsService,
+    AccountDeletionService,
+    RecoveryService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
   ],
 })

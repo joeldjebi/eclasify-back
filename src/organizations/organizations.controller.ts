@@ -8,13 +8,16 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   AuthUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
+import { ActivityService } from './activity.service';
 import { BranchesService } from './branches.service';
+import { AuditLogsQueryDto } from './dto/audit-logs-query.dto';
 import { AddMemberDto } from './dto/add-member.dto';
 import { CreateBranchDto } from './dto/create-branch.dto';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
@@ -32,6 +35,7 @@ export class OrganizationsController {
     private readonly organizations: OrganizationsService,
     private readonly branches: BranchesService,
     private readonly members: MembersService,
+    private readonly activity: ActivityService,
   ) {}
 
   // ── Organisations ───────────────────────────
@@ -64,6 +68,19 @@ export class OrganizationsController {
     @Body() dto: UpdateOrganizationDto,
   ) {
     return this.organizations.update(user.id, orgId, dto);
+  }
+
+  /**
+   * Journal d'activité (lecture seule, administrateur de l'organisation), du plus récent au plus ancien.
+   * Filtres : entityType, action (préfixe, ex : « teaching »), actorId ; paginé (page, limit).
+   */
+  @Get('organizations/:orgId/audit-logs')
+  listAuditLogs(
+    @CurrentUser() user: AuthUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Query() query: AuditLogsQueryDto,
+  ) {
+    return this.activity.list(user.id, orgId, query);
   }
 
   // ── Branches ────────────────────────────────

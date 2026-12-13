@@ -75,24 +75,28 @@ model CountryPaymentMethod {
 enum UserStatus {
   ACTIVE
   SUSPENDED
+  DELETED // compte supprimé à la demande de son titulaire : données personnelles effacées
 }
 
 model User {
-  id            String     @id @default(uuid()) @db.Uuid
-  countryId     String?    @map("country_id") @db.Uuid
-  phone         String?    @unique // format international, ex : "+2250700000000"
-  email         String?    @unique
-  passwordHash  String?    @map("password_hash") // back-office uniquement
-  firstName     String?    @map("first_name")
-  lastName      String?    @map("last_name")
-  avatarUrl     String?    @map("avatar_url") // ancien lien externe (remplacé par avatarMediaId)
-  avatarMediaId String?    @unique @map("avatar_media_id") @db.Uuid // photo de profil (MediaFile IMAGE, carrée 512 px)
-  preacherTitle String?    @map("preacher_title") @db.VarChar(80) // titre public du prédicateur, ex : « Pasteur principal »
-  bio           String?    @db.VarChar(1000) // présentation publique du prédicateur
-  isSuperAdmin  Boolean    @default(false) @map("is_super_admin")
-  status        UserStatus @default(ACTIVE)
-  createdAt     DateTime   @default(now()) @map("created_at")
-  updatedAt     DateTime   @updatedAt @map("updated_at")
+  id                  String     @id @default(uuid()) @db.Uuid
+  countryId           String?    @map("country_id") @db.Uuid
+  phone               String?    @unique // format international, ex : "+2250700000000"
+  email               String?    @unique
+  passwordHash        String?    @map("password_hash") // back-office uniquement
+  firstName           String?    @map("first_name")
+  lastName            String?    @map("last_name")
+  avatarUrl           String?    @map("avatar_url") // ancien lien externe (remplacé par avatarMediaId)
+  avatarMediaId       String?    @unique @map("avatar_media_id") @db.Uuid // photo de profil (MediaFile IMAGE, carrée 512 px)
+  preacherTitle       String?    @map("preacher_title") @db.VarChar(80) // titre public du prédicateur, ex : « Pasteur principal »
+  bio                 String?    @db.VarChar(1000) // présentation publique du prédicateur
+  isSuperAdmin        Boolean    @default(false) @map("is_super_admin")
+  status              UserStatus @default(ACTIVE)
+  // Suppression demandée : le compte sera anonymisé à cette date (annulée par une reconnexion)
+  deletionScheduledAt DateTime?  @map("deletion_scheduled_at")
+  deletedAt           DateTime?  @map("deleted_at") // anonymisation effectuée
+  createdAt           DateTime   @default(now()) @map("created_at")
+  updatedAt           DateTime   @updatedAt @map("updated_at")
 
   country              Country?           @relation(fields: [countryId], references: [id])
   branchRoles          BranchRole[]
@@ -118,8 +122,26 @@ model User {
   comments             Comment[]
   commentLikes         CommentLike[]
   commentReports       CommentReport[]
+  recoveryCodes        RecoveryCode[]
 
+  @@index([deletionScheduledAt])
   @@map("users")
+}
+
+// Code de récupération envoyé par e-mail (numéro perdu) ; stocké haché, à usage unique
+model RecoveryCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("recovery_codes")
 }
 
 model OtpCode {
@@ -211,12 +233,14 @@ model OrganizationDocument {
   fileId         String         @map("file_id") @db.Uuid
   status         DocumentStatus @default(PENDING)
   note           String?
+  reviewedAt     DateTime?      @map("reviewed_at") // décision du Super Admin (acceptée ou refusée)
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
 
   organization Organization @relation(fields: [organizationId], references: [id])
   file         MediaFile    @relation(fields: [fileId], references: [id])
 
+  @@index([organizationId])
   @@map("organization_documents")
 }
 
@@ -304,14 +328,15 @@ model MediaFile {
   createdAt           DateTime    @default(now()) @map("created_at")
   updatedAt           DateTime    @updatedAt @map("updated_at")
 
-  organization   Organization?          @relation("OrganizationMedia", fields: [organizationId], references: [id])
-  logoOf         Organization?          @relation("OrganizationLogo")
-  avatarOf       User?                  @relation("UserAvatar")
-  uploadedBy     User?                  @relation("MediaUploader", fields: [uploadedById], references: [id])
-  teachingsMedia Teaching[]             @relation("TeachingMedia")
-  teachingsCover Teaching[]             @relation("TeachingCover")
-  seriesCover    Series[]
-  documents      OrganizationDocument[]
+  organization     Organization?          @relation("OrganizationMedia", fields: [organizationId], references: [id])
+  logoOf           Organization?          @relation("OrganizationLogo")
+  avatarOf         User?                  @relation("UserAvatar")
+  uploadedBy       User?                  @relation("MediaUploader", fields: [uploadedById], references: [id])
+  teachingsMedia   Teaching[]             @relation("TeachingMedia")
+  teachingsCover   Teaching[]             @relation("TeachingCover")
+  seriesCover      Series[]
+  documents        OrganizationDocument[]
+  collectionCovers FeaturedCollection[]
 
   @@index([status])
   @@map("media_files")
@@ -347,34 +372,38 @@ enum TeachingStatus {
 }
 
 model Teaching {
-  id              String         @id @default(uuid()) @db.Uuid
-  branchId        String         @map("branch_id") @db.Uuid
-  preacherId      String         @map("preacher_id") @db.Uuid
-  createdById     String         @map("created_by_id") @db.Uuid
-  seriesId        String?        @map("series_id") @db.Uuid
-  episodeNumber   Int?           @map("episode_number")
-  title           String
-  description     String?
-  bibleReferences String[]       @map("bible_references")
-  mediaId         String?        @map("media_id") @db.Uuid
-  coverId         String?        @map("cover_id") @db.Uuid
-  status          TeachingStatus @default(DRAFT)
-  scheduledAt     DateTime?      @map("scheduled_at")
-  publishedAt     DateTime?      @map("published_at")
-  approvedById    String?        @map("approved_by_id") @db.Uuid
-  approvedAt      DateTime?      @map("approved_at")
-  reviewNote      String?        @map("review_note") // motif de refus par l'église mère
-  commentsEnabled Boolean        @default(true) @map("comments_enabled") // les fidèles peuvent commenter
-  createdAt       DateTime       @default(now()) @map("created_at")
-  updatedAt       DateTime       @updatedAt @map("updated_at")
+  id                String         @id @default(uuid()) @db.Uuid
+  branchId          String         @map("branch_id") @db.Uuid
+  preacherId        String         @map("preacher_id") @db.Uuid
+  createdById       String         @map("created_by_id") @db.Uuid
+  seriesId          String?        @map("series_id") @db.Uuid
+  episodeNumber     Int?           @map("episode_number")
+  title             String
+  description       String?
+  bibleReferences   String[]       @map("bible_references")
+  mediaId           String?        @map("media_id") @db.Uuid
+  coverId           String?        @map("cover_id") @db.Uuid
+  status            TeachingStatus @default(DRAFT)
+  scheduledAt       DateTime?      @map("scheduled_at")
+  publishedAt       DateTime?      @map("published_at")
+  approvedById      String?        @map("approved_by_id") @db.Uuid
+  approvedAt        DateTime?      @map("approved_at")
+  reviewNote        String?        @map("review_note") // motif de refus par l'église mère
+  commentsEnabled   Boolean        @default(true) @map("comments_enabled") // les fidèles peuvent commenter
+  // Masqué par le Super Admin (modération plateforme) : absent du catalogue, des classements et des partages
+  hiddenByAdmin     Boolean        @default(false) @map("hidden_by_admin")
+  adminHiddenReason String?        @map("admin_hidden_reason") @db.VarChar(500)
+  adminHiddenAt     DateTime?      @map("admin_hidden_at")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
 
-  branch           Branch             @relation(fields: [branchId], references: [id])
-  preacher         User               @relation("TeachingPreacher", fields: [preacherId], references: [id])
-  createdBy        User               @relation("TeachingCreator", fields: [createdById], references: [id])
-  approvedBy       User?              @relation("TeachingApprover", fields: [approvedById], references: [id])
-  series           Series?            @relation(fields: [seriesId], references: [id])
-  media            MediaFile?         @relation("TeachingMedia", fields: [mediaId], references: [id])
-  cover            MediaFile?         @relation("TeachingCover", fields: [coverId], references: [id])
+  branch           Branch                   @relation(fields: [branchId], references: [id])
+  preacher         User                     @relation("TeachingPreacher", fields: [preacherId], references: [id])
+  createdBy        User                     @relation("TeachingCreator", fields: [createdById], references: [id])
+  approvedBy       User?                    @relation("TeachingApprover", fields: [approvedById], references: [id])
+  series           Series?                  @relation(fields: [seriesId], references: [id])
+  media            MediaFile?               @relation("TeachingMedia", fields: [mediaId], references: [id])
+  cover            MediaFile?               @relation("TeachingCover", fields: [coverId], references: [id])
   listens          Listen[]
   qualifiedListens QualifiedListen[]
   likes            Like[]
@@ -383,6 +412,8 @@ model Teaching {
   progress         PlaybackProgress[]
   payments         Payment[]
   comments         Comment[]
+  featured         FeaturedTeaching?
+  collectionItems  FeaturedCollectionItem[]
 
   @@index([branchId, status, publishedAt])
   @@index([preacherId])
@@ -812,4 +843,54 @@ model AuditLog {
 
   @@index([entityType, entityId])
   @@map("audit_logs")
+}
+
+// ─────────────────────────────────────────────
+// Mise en avant éditoriale (Super Admin)
+// ─────────────────────────────────────────────
+
+// Enseignement(s) « À la une » de l'accueil de l'app, par ordre de priorité
+model FeaturedTeaching {
+  teachingId String   @id @map("teaching_id") @db.Uuid
+  position   Int      @default(0)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  teaching Teaching @relation(fields: [teachingId], references: [id], onDelete: Cascade)
+
+  @@map("featured_teachings")
+}
+
+// Sélection thématique (ex : « Spécial Noël »), affichée sur l'accueil pendant sa période
+model FeaturedCollection {
+  id          String    @id @default(uuid()) @db.Uuid
+  title       String    @db.VarChar(120)
+  slug        String    @unique
+  description String?   @db.VarChar(500)
+  coverId     String?   @map("cover_id") @db.Uuid // image (MediaFile IMAGE), facultative
+  position    Int       @default(0)
+  isActive    Boolean   @default(true) @map("is_active")
+  activeFrom  DateTime? @map("active_from") // vide : dès maintenant
+  activeTo    DateTime? @map("active_to") // vide : sans fin
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  cover MediaFile?               @relation(fields: [coverId], references: [id], onDelete: SetNull)
+  items FeaturedCollectionItem[]
+
+  @@index([position])
+  @@map("featured_collections")
+}
+
+model FeaturedCollectionItem {
+  collectionId String   @map("collection_id") @db.Uuid
+  teachingId   String   @map("teaching_id") @db.Uuid
+  position     Int      @default(0)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  collection FeaturedCollection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  teaching   Teaching           @relation(fields: [teachingId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, teachingId])
+  @@index([teachingId])
+  @@map("featured_collection_items")
 }

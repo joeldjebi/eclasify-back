@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { AccessService, ALL_ROLES } from '../access/access.service';
 import { AuditService } from '../common/audit/audit.service';
+import { searchWords } from '../common/dto/sort-query';
 import { MediaKind, MediaStatus, Prisma } from '../generated/prisma/client';
 import { CoverImageService } from '../media/cover-image.service';
 import {
@@ -11,7 +12,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { firstVideoEpisode } from './catalog.service';
 import { coverImageSelect, resolveCover } from './cover';
-import { CreateSeriesDto, UpdateSeriesDto } from './dto/series.dto';
+import {
+  CreateSeriesDto,
+  ReorderEpisodesDto,
+  SeriesQueryDto,
+  UpdateSeriesDto,
+} from './dto/series.dto';
 import { MANAGER_ROLES } from './teaching-access';
 
 const seriesInclude = {
@@ -52,14 +58,93 @@ export class SeriesService {
     };
   }
 
-  async list(userId: string, branchId: string) {
+  async list(userId: string, branchId: string, query: SeriesQueryDto = {}) {
     await this.access.assertBranchRole(userId, branchId, ALL_ROLES);
+    const sort = query.sort ?? 'createdAt';
+    const order = query.order ?? (sort === 'title' ? 'asc' : 'desc');
     const rows = await this.prisma.series.findMany({
-      where: { branchId },
+      where: {
+        branchId,
+        type: query.type,
+        AND: searchWords(query.search).map((w) => ({
+          OR: [
+            { title: { contains: w, mode: 'insensitive' as const } },
+            { description: { contains: w, mode: 'insensitive' as const } },
+          ],
+        })),
+      },
       include: seriesInclude,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [
+        sort === 'teachings'
+          ? { teachings: { _count: order } }
+          : { [sort]: order },
+        { createdAt: 'desc' },
+      ],
     });
     return Promise.all(rows.map((r) => this.present(r)));
+  }
+
+  /** Supprimer une série vide (responsable de la branche) ; ses épisodes doivent d'abord être retirés. */
+  async remove(userId: string, seriesId: string) {
+    const series = await this.prisma.series.findUniqueOrThrow({
+      where: { id: seriesId },
+      include: { _count: { select: { teachings: true } } },
+    });
+    await this.access.assertBranchRole(userId, series.branchId, MANAGER_ROLES);
+    if (series._count.teachings > 0) {
+      throw new BadRequestException(
+        'Cette série contient encore des enseignements : retirez-les ou archivez-les dans une autre série avant de la supprimer.',
+      );
+    }
+    await this.prisma.series.delete({ where: { id: seriesId } });
+    await this.audit.log({
+      actorId: userId,
+      action: 'series.delete',
+      entityType: 'series',
+      entityId: seriesId,
+      data: { title: series.title, branchId: series.branchId },
+    });
+  }
+
+  /**
+   * Réordonner les épisodes : numéros 1, 2, 3… dans l'ordre donné.
+   * La liste doit contenir exactement les enseignements de la série (archivés compris).
+   */
+  async reorderEpisodes(
+    userId: string,
+    seriesId: string,
+    dto: ReorderEpisodesDto,
+  ) {
+    const series = await this.prisma.series.findUniqueOrThrow({
+      where: { id: seriesId },
+      include: { teachings: { select: { id: true } } },
+    });
+    await this.access.assertBranchRole(userId, series.branchId, MANAGER_ROLES);
+    const current = new Set(series.teachings.map((t) => t.id));
+    if (
+      dto.teachingIds.length !== current.size ||
+      dto.teachingIds.some((id) => !current.has(id))
+    ) {
+      throw new BadRequestException(
+        'La liste doit contenir exactement les enseignements de la série.',
+      );
+    }
+    await this.prisma.$transaction(
+      dto.teachingIds.map((id, i) =>
+        this.prisma.teaching.update({
+          where: { id },
+          data: { episodeNumber: i + 1 },
+        }),
+      ),
+    );
+    await this.audit.log({
+      actorId: userId,
+      action: 'series.reorder',
+      entityType: 'series',
+      entityId: seriesId,
+      data: { count: dto.teachingIds.length },
+    });
+    return { seriesId, teachingIds: dto.teachingIds };
   }
 
   async create(userId: string, branchId: string, dto: CreateSeriesDto) {
@@ -89,6 +174,13 @@ export class SeriesService {
       where: { id: seriesId },
       data: dto,
       include: seriesInclude,
+    });
+    await this.audit.log({
+      actorId: userId,
+      action: 'series.update',
+      entityType: 'series',
+      entityId: seriesId,
+      data: { fields: Object.keys(dto) },
     });
     return this.present(updated);
   }

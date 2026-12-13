@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { AuditService } from '../common/audit/audit.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
+import { searchWords } from '../common/dto/sort-query';
 import { paginate } from '../common/dto/pagination-query.dto';
 import {
   CommentReportReason,
@@ -128,7 +129,21 @@ export class CommentModerationService {
     query: ModerationQueryDto,
   ) {
     const base: Prisma.CommentWhereInput = {
-      AND: [scope, query.teachingId ? { teachingId: query.teachingId } : {}],
+      AND: [
+        scope,
+        query.teachingId ? { teachingId: query.teachingId } : {},
+        query.branchId ? { teaching: { branchId: query.branchId } } : {},
+        ...searchWords(query.search).map((w) => ({
+          OR: [
+            { body: { contains: w, mode: 'insensitive' as const } },
+            {
+              teaching: {
+                title: { contains: w, mode: 'insensitive' as const },
+              },
+            },
+          ],
+        })),
+      ],
     };
     const where: Prisma.CommentWhereInput = {
       AND: [base, filterWhere(query.status)],

@@ -1,6 +1,8 @@
 import { applyDecorators } from '@nestjs/common';
 import {
+  IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -12,9 +14,14 @@ import {
   Min,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
+import {
+  QueryBoolean,
+  SORT_ORDERS,
+  type SortOrder,
+} from '../../common/dto/sort-query';
 import { SEED_PATTERN } from '../../common/utils/seeded-order';
 import { DEVICE_ID_PATTERN } from '../../engagement/visitor-hasher';
-import { TeachingStatus } from '../../generated/prisma/client';
+import { MediaKind, TeachingStatus } from '../../generated/prisma/client';
 
 /**
  * Graine d'ordre aléatoire (ex : générée par l'app à chaque ouverture) :
@@ -43,10 +50,93 @@ export function DeviceIdField() {
   );
 }
 
+/** Colonnes de tri des listes d'enseignements du back-office. */
+export const TEACHING_SORTS = [
+  'createdAt',
+  'updatedAt',
+  'publishedAt',
+  'title',
+  'episodeNumber',
+] as const;
+export type TeachingSort = (typeof TEACHING_SORTS)[number];
+
+/** Nature du média : audio, vidéo, ou sans fichier (NONE). */
+export const TEACHING_MEDIA_FILTERS = [
+  MediaKind.AUDIO,
+  MediaKind.VIDEO,
+  'NONE',
+] as const;
+export type TeachingMediaFilter = (typeof TEACHING_MEDIA_FILTERS)[number];
+
+/**
+ * Filtres des listes d'enseignements du back-office ; tous facultatifs
+ * (sans paramètre, la réponse est identique à l'ancienne : plus récents d'abord).
+ */
 export class BranchTeachingsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(TeachingStatus)
   status?: TeachingStatus;
+
+  /**
+   * Publication programmée : true = publiés à une date future, false = déjà visibles
+   * (combiné avec status=PUBLISHED pour distinguer « Programmés » de « Publiés »).
+   */
+  @IsOptional()
+  @QueryBoolean()
+  @IsBoolean()
+  scheduled?: boolean;
+
+  /** Recherche dans le titre, la description et le nom du prédicateur */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  search?: string;
+
+  @IsOptional()
+  @IsUUID()
+  seriesId?: string;
+
+  /** Hors série uniquement */
+  @IsOptional()
+  @QueryBoolean()
+  @IsBoolean()
+  noSeries?: boolean;
+
+  @IsOptional()
+  @IsUUID()
+  themeId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  preacherId?: string;
+
+  /** AUDIO, VIDEO ou NONE (sans fichier) */
+  @IsOptional()
+  @IsIn(TEACHING_MEDIA_FILTERS)
+  kind?: TeachingMediaFilter;
+
+  /** createdAt (par défaut), updatedAt, publishedAt, title, episodeNumber */
+  @IsOptional()
+  @IsIn(TEACHING_SORTS)
+  sort?: TeachingSort;
+
+  /** asc ou desc (desc par défaut, asc pour title et episodeNumber) */
+  @IsOptional()
+  @IsIn(SORT_ORDERS)
+  order?: SortOrder;
+}
+
+/** Liste à l'échelle de l'organisation : mêmes filtres, plus la branche. */
+export class OrganizationTeachingsQueryDto extends BranchTeachingsQueryDto {
+  /** Une branche précise (et ses sous-branches si includeDescendants) */
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+
+  @IsOptional()
+  @QueryBoolean()
+  @IsBoolean()
+  includeDescendants?: boolean;
 }
 
 export class PublicTeachingsQueryDto extends PaginationQueryDto {

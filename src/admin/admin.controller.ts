@@ -1,0 +1,291 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  AuthUser,
+  CurrentUser,
+} from '../common/decorators/current-user.decorator';
+import { Public } from '../common/decorators/public.decorator';
+import { SuperAdmin } from '../common/decorators/super-admin.decorator';
+import { MEDIA_RULES } from '../media/media-rules';
+import { AdminAuditLogsService } from './admin-audit-logs.service';
+import { AdminStatsService } from './admin-stats.service';
+import { AdminTeachingsService } from './admin-teachings.service';
+import { AdminUsersService } from './admin-users.service';
+import {
+  AdminAuditLogsQueryDto,
+  AdminStatsQueryDto,
+  AdminTeachingsQueryDto,
+  AdminUsersQueryDto,
+  CollectionItemsDto,
+  CreateCollectionDto,
+  ModerateTeachingDto,
+  ReorderCollectionsDto,
+  SetFeaturedDto,
+  SetSuperAdminDto,
+  SetUserStatusDto,
+  UpdateCollectionDto,
+} from './dto/admin.dto';
+import { FeaturedService } from './featured.service';
+
+/** Super Admin : tableau de bord global. */
+@ApiTags('Super Admin — Tableau de bord')
+@ApiBearerAuth()
+@SuperAdmin()
+@Controller('admin/stats')
+export class AdminStatsController {
+  constructor(private readonly stats: AdminStatsService) {}
+
+  /**
+   * Chiffres de la plateforme (`totals`), de la période (`period`, days = 7 | 30 | 90),
+   * évolution par jour (`series`), meilleurs ministères et enseignements, pays, villes,
+   * éléments en attente (`pending`).
+   */
+  @Get()
+  get(@Query() query: AdminStatsQueryDto) {
+    return this.stats.stats(query.days);
+  }
+
+  /** Éléments en attente seulement (pastilles du menu). */
+  @Get('pending')
+  pending() {
+    return this.stats.pending();
+  }
+}
+
+/** Super Admin : comptes utilisateurs. */
+@ApiTags('Super Admin — Utilisateurs')
+@ApiBearerAuth()
+@SuperAdmin()
+@Controller('admin/users')
+export class AdminUsersController {
+  constructor(private readonly users: AdminUsersService) {}
+
+  /** Recherche (nom, téléphone, e-mail), filtres role, status, country ; tri sort + order. */
+  @Get()
+  list(@Query() query: AdminUsersQueryDto) {
+    return this.users.list(query);
+  }
+
+  /** Profil, rôles par ministère et branche, compteurs, dernière activité, sessions ouvertes. */
+  @Get(':id')
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
+    return this.users.findOne(id);
+  }
+
+  /** Suspendre (motif obligatoire, sessions fermées) ou réactiver. */
+  @Patch(':id/status')
+  setStatus(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetUserStatusDto,
+  ) {
+    return this.users.setStatus(user.id, id, dto);
+  }
+
+  /** Déconnecter de tous les appareils (sessions fermées). */
+  @Post(':id/logout-all')
+  @HttpCode(200)
+  logoutAll(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.users.logoutAll(user.id, id);
+  }
+
+  /** Donner ou retirer l'accès Super Admin (jamais à soi-même, jamais le dernier). */
+  @Patch(':id/super-admin')
+  setSuperAdmin(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetSuperAdminDto,
+  ) {
+    return this.users.setSuperAdmin(user.id, id, dto);
+  }
+}
+
+/** Super Admin : toutes les prédications et leur modération. */
+@ApiTags('Super Admin — Prédications')
+@ApiBearerAuth()
+@SuperAdmin()
+@Controller('admin/teachings')
+export class AdminTeachingsController {
+  constructor(private readonly teachings: AdminTeachingsService) {}
+
+  /** Tous statuts, tous ministères ; filtres search, status, organizationId, preacherId, theme, kind, featured, hidden. */
+  @Get()
+  list(@Query() query: AdminTeachingsQueryDto) {
+    return this.teachings.list(query);
+  }
+
+  /** Détail : aperçu (liens de lecture), statistiques, visibilité, mise en avant. */
+  @Get(':id')
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
+    return this.teachings.findOne(id);
+  }
+
+  /** Masquer (motif obligatoire) ou rétablir dans l'app. */
+  @Patch(':id/moderation')
+  moderate(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ModerateTeachingDto,
+  ) {
+    return this.teachings.moderate(user.id, id, dto);
+  }
+}
+
+/** Super Admin : mise en avant éditoriale (« À la une » et sélections). */
+@ApiTags('Super Admin — Mise en avant')
+@ApiBearerAuth()
+@SuperAdmin()
+@Controller('admin')
+export class AdminFeaturedController {
+  constructor(private readonly featured: FeaturedService) {}
+
+  /** « À la une » et sélections, avec l'état de visibilité de chaque enseignement. */
+  @Get('featured')
+  get() {
+    return this.featured.getAdmin();
+  }
+
+  /** Choisir les enseignements « À la une » (liste vide : choix automatique de l'app). */
+  @Put('featured')
+  setHero(@CurrentUser() user: AuthUser, @Body() dto: SetFeaturedDto) {
+    return this.featured.setHero(user.id, dto);
+  }
+
+  @Get('collections')
+  async listCollections() {
+    return (await this.featured.getAdmin()).collections;
+  }
+
+  @Post('collections')
+  createCollection(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CreateCollectionDto,
+  ) {
+    return this.featured.createCollection(user.id, dto);
+  }
+
+  /** Nouvel ordre d'affichage des sélections. */
+  @Put('collections/order')
+  reorder(@CurrentUser() user: AuthUser, @Body() dto: ReorderCollectionsDto) {
+    return this.featured.reorderCollections(user.id, dto.ids);
+  }
+
+  @Get('collections/:id')
+  findCollection(@Param('id', ParseUUIDPipe) id: string) {
+    return this.featured.findCollection(id);
+  }
+
+  @Patch('collections/:id')
+  updateCollection(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCollectionDto,
+  ) {
+    return this.featured.updateCollection(user.id, id, dto);
+  }
+
+  /** Enseignements de la sélection, dans l'ordre d'affichage. */
+  @Put('collections/:id/items')
+  setItems(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CollectionItemsDto,
+  ) {
+    return this.featured.setCollectionItems(user.id, id, dto.teachingIds);
+  }
+
+  @Delete('collections/:id')
+  @HttpCode(204)
+  async deleteCollection(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    await this.featured.deleteCollection(user.id, id);
+  }
+
+  /** Image de couverture (multipart : champ `file`, JPEG/PNG/WebP, 5 Mo max). */
+  @Post('collections/:id/cover')
+  @HttpCode(200)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      dest: join(tmpdir(), 'eclesify-uploads'),
+      limits: { fileSize: MEDIA_RULES.IMAGE.maxBytes, files: 1 },
+    }),
+  )
+  setCover(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    return this.featured.setCover(user.id, id, file);
+  }
+
+  @Delete('collections/:id/cover')
+  removeCover(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.featured.removeCover(user.id, id);
+  }
+}
+
+/** Super Admin : journal d'activité global. */
+@ApiTags('Super Admin — Journal d’activité')
+@ApiBearerAuth()
+@SuperAdmin()
+@Controller('admin/audit-logs')
+export class AdminAuditLogsController {
+  constructor(private readonly logs: AdminAuditLogsService) {}
+
+  /** Filtres actor, action (préfixe), entityType, entityId, organizationId, from, to. */
+  @Get()
+  list(@Query() query: AdminAuditLogsQueryDto) {
+    return this.logs.list(query);
+  }
+}
+
+/** App mobile : mise en avant éditoriale de l'accueil. */
+@ApiTags('Catalogue (app mobile)')
+@Public()
+@Controller('catalog')
+export class CatalogFeaturedController {
+  constructor(private readonly featured: FeaturedService) {}
+
+  /**
+   * `{ hero, heroes, collections }` : `hero` = enseignement « À la une » choisi par l'équipe
+   * Eclesify (null : garder le choix automatique), `collections` = sélections en cours avec
+   * leurs enseignements (même format que le catalogue).
+   */
+  @Get('featured')
+  get(@CurrentUser() user: AuthUser | undefined) {
+    return this.featured.publicFeatured(user?.id);
+  }
+}

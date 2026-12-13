@@ -1,11 +1,30 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { Env } from '../config/env.validation';
 import { PrismaService } from '../prisma/prisma.service';
-import { SmsService } from './sms/sms.service';
+import { SmsService } from '../sms/sms.service';
+import { maskPhone } from '../sms/sms.types';
 
-const OTP_LENGTH = 4;
+/** Texte du SMS (sans accent superflu : 1 seul SMS de 160 caractères en GSM-7). */
+export function otpMessage(code: string, ttlMinutes: number): string {
+  return `Eclesify : votre code est ${code}. Il expire dans ${ttlMinutes} min. Ne le partagez avec personne.`;
+}
+
+/** 429 avec le délai d'attente, lu par l'app pour son compte à rebours. */
+export class TooManyCodesException extends HttpException {
+  constructor(message: string, retryAfterSec: number) {
+    super(
+      {
+        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+        error: 'Too Many Requests',
+        message,
+        retryAfterSec,
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+}
 
 @Injectable()
 export class OtpService {
@@ -28,30 +47,83 @@ export class OtpService {
       .digest('hex');
   }
 
-  async send(phone: string): Promise<void> {
-    if (this.defaultCode) {
-      this.logger.warn(`OTP universel actif : aucun SMS envoyé à ${phone}`);
-      return;
-    }
-
-    const code = randomInt(0, 10 ** OTP_LENGTH)
-      .toString()
-      .padStart(OTP_LENGTH, '0');
+  /**
+   * Crée un code et programme son envoi par SMS (sans attendre le fournisseur).
+   * Limites par numéro : un code toutes les OTP_RESEND_COOLDOWN_SEC secondes et
+   * OTP_MAX_PER_HOUR codes par heure (429 avec `retryAfterSec` sinon).
+   * Renvoie le délai avant de pouvoir redemander un code et le nombre de chiffres du code.
+   * [purpose] : motif tracé si l'envoi échoue (login, phone_change, deletion…).
+   */
+  async send(
+    phone: string,
+    purpose = 'login',
+  ): Promise<{ retryAfterSec: number; codeLength: number }> {
+    const cooldownSec = this.config.get('OTP_RESEND_COOLDOWN_SEC', {
+      infer: true,
+    });
+    const maxPerHour = this.config.get('OTP_MAX_PER_HOUR', { infer: true });
     const ttl = this.config.get('OTP_TTL_MINUTES', { infer: true });
+    const length = this.config.get('OTP_LENGTH', { infer: true });
+    // Avec le code universel (développement), on enregistre quand même un code :
+    // les limites par numéro s'appliquent pareil qu'en production.
+    const code =
+      this.defaultCode ??
+      randomInt(0, 10 ** length)
+        .toString()
+        .padStart(length, '0');
 
-    // Un seul code valide à la fois par numéro
-    await this.prisma.otpCode.updateMany({
-      where: { phone, consumedAt: null },
-      data: { consumedAt: new Date() },
+    await this.prisma.$transaction(async (tx) => {
+      // Un seul calcul à la fois par numéro (deux demandes simultanées ne passent pas toutes les deux)
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${phone}))`;
+      const now = Date.now();
+      const recent = await tx.otpCode.findMany({
+        where: { phone, createdAt: { gt: new Date(now - 3_600_000) } },
+        orderBy: { createdAt: 'asc' },
+        select: { createdAt: true },
+      });
+      const last = recent.at(-1);
+      if (last) {
+        const waitMs = last.createdAt.getTime() + cooldownSec * 1000 - now;
+        if (waitMs > 0) {
+          const sec = Math.ceil(waitMs / 1000);
+          throw new TooManyCodesException(
+            `Patientez ${sec} s avant de demander un nouveau code.`,
+            sec,
+          );
+        }
+      }
+      if (recent.length >= maxPerHour) {
+        const sec = Math.ceil(
+          (recent[0].createdAt.getTime() + 3_600_000 - now) / 1000,
+        );
+        throw new TooManyCodesException(
+          `Trop de codes demandés pour ce numéro. Réessayez dans ${Math.ceil(sec / 60)} min.`,
+          sec,
+        );
+      }
+
+      // Un seul code valide à la fois par numéro
+      await tx.otpCode.updateMany({
+        where: { phone, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+      await tx.otpCode.create({
+        data: {
+          phone,
+          codeHash: this.hash(phone, code),
+          expiresAt: new Date(now + ttl * 60_000),
+        },
+      });
     });
-    await this.prisma.otpCode.create({
-      data: {
-        phone,
-        codeHash: this.hash(phone, code),
-        expiresAt: new Date(Date.now() + ttl * 60_000),
-      },
-    });
-    await this.sms.send(phone, `Votre code Eclesify : ${code}`);
+
+    if (this.defaultCode) {
+      this.logger.warn(
+        `OTP universel actif : aucun SMS envoyé à ${maskPhone(phone)}`,
+      );
+    } else {
+      this.sms.queue(phone, otpMessage(code, ttl), purpose);
+    }
+    return { retryAfterSec: cooldownSec, codeLength: length };
   }
 
   /** Vérifie le code ; le consomme s'il est bon. */
