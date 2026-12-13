@@ -1,0 +1,23 @@
+# Service de l'API Eclesify (compte cPanel « eclesify »), redémarre tout seul en cas d'arrêt
+[Unit]
+Description=Eclesify API (NestJS)
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=eclesify
+Group=eclesify
+WorkingDirectory=/home/eclesify/app/api
+EnvironmentFile=/home/eclesify/app/api/.env
+ExecStart=/home/eclesify/app/node/bin/node dist/main.js
+Restart=always
+RestartSec=5
+# Sécurité : système en lecture seule, écriture limitée au dossier de l'app
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/home/eclesify/app
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

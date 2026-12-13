@@ -9,6 +9,7 @@ async function bootstrap() {
     setupSwagger(app);
   }
   app.enableShutdownHooks();
-  await app.listen(process.env.PORT ?? 3000);
+  // En production : HOST=127.0.0.1 (l'API n'est joignable qu'à travers Apache)
+  await app.listen(process.env.PORT ?? 3000, process.env.HOST ?? '0.0.0.0');
 }
 void bootstrap();
