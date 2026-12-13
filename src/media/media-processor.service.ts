@@ -24,6 +24,23 @@ async function probeDuration(path: string): Promise<number> {
   return Number(stdout.trim());
 }
 
+/** Durée de la piste image seule (les autres pistes peuvent annoncer une durée fausse). */
+async function probeVideoStreamDuration(path: string): Promise<number> {
+  const { stdout } = await run('ffprobe', [
+    '-v',
+    'error',
+    '-select_streams',
+    'v:0',
+    '-show_entries',
+    'stream=duration',
+    '-of',
+    'default=noprint_wrappers=1:nokey=1',
+    path,
+  ]);
+  const value = Number(stdout.trim().split('\n')[0]);
+  return Number.isFinite(value) && value > 0 ? value : probeDuration(path);
+}
+
 async function hasAudioTrack(path: string): Promise<boolean> {
   const { stdout } = await run('ffprobe', [
     '-v',
@@ -163,6 +180,11 @@ export class MediaProcessorService implements OnApplicationBootstrap {
             '-map',
             '0:a:0?',
             '-dn',
+            // Pas de piste timecode (tmcd) recopiée depuis la source (ffmpeg 4.4)
+            '-map_metadata',
+            '-1',
+            '-write_tmcd',
+            '0',
             '-vf',
             "scale=-2:'min(480,ih)'",
             '-c:v',
@@ -184,7 +206,7 @@ export class MediaProcessorService implements OnApplicationBootstrap {
           { maxBuffer: 10 * 1024 * 1024 },
         );
         // Durée réelle de la vidéo convertie (la source peut annoncer une durée fausse)
-        const outDuration = await probeDuration(videoOut);
+        const outDuration = await probeVideoStreamDuration(videoOut);
         if (Number.isFinite(outDuration) && outDuration > 0) {
           duration = outDuration;
         }
