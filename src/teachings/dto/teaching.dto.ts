@@ -52,10 +52,10 @@ export class CreateTeachingDto {
   @IsUUID()
   mediaId?: string;
 
-  /** Image de couverture (média IMAGE) */
+  /** Image de couverture (média IMAGE) ; null pour la retirer */
   @IsOptional()
   @IsUUID()
-  coverId?: string;
+  coverId?: string | null;
 }
 
 export class UpdateTeachingDto extends PartialType(CreateTeachingDto) {}

@@ -25,10 +25,10 @@ export class CreateSeriesDto {
   @IsEnum(SeriesType)
   type?: SeriesType;
 
-  /** Image de couverture (média IMAGE déjà envoyé) */
+  /** Image de couverture (média IMAGE déjà envoyé) ; null pour la retirer */
   @IsOptional()
   @IsUUID()
-  coverId?: string;
+  coverId?: string | null;
 }
 
 export class UpdateSeriesDto extends PartialType(CreateSeriesDto) {}

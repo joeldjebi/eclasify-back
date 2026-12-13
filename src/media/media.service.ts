@@ -109,12 +109,13 @@ export class MediaService {
     }
   }
 
-  /** État d'un fichier (suivi du traitement), pour un membre de l'organisation. */
+  /** État d'un fichier (suivi du traitement), pour un membre de l'organisation ; lien d'aperçu pour une image. */
   async findOne(userId: string, mediaId: string) {
-    const media = await this.prisma.mediaFile.findUniqueOrThrow({
-      where: { id: mediaId },
-      select: { ...mediaSelect, organizationId: true },
-    });
+    const { originalPath, ...media } =
+      await this.prisma.mediaFile.findUniqueOrThrow({
+        where: { id: mediaId },
+        select: { ...mediaSelect, organizationId: true, originalPath: true },
+      });
     if (
       !media.organizationId ||
       (await this.access.accessibleBranchIds(userId, media.organizationId))
@@ -122,7 +123,14 @@ export class MediaService {
     ) {
       throw new ForbiddenException("Vous n'avez pas accès à ce fichier.");
     }
-    return media;
+    // Image : lien d'aperçu temporaire (prévisualisation de la pochette dans le back-office)
+    return {
+      ...media,
+      previewUrl:
+        media.kind === MediaKind.IMAGE
+          ? await this.storage.signedUrl(originalPath)
+          : null,
+    };
   }
 }
 

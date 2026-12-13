@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { MediaKind, MediaStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { CoverPaths, createVideoThumbnails } from './cover-images';
 
 const run = promisify(execFile);
 
@@ -53,7 +54,7 @@ export class MediaProcessorService implements OnApplicationBootstrap {
     private readonly storage: StorageService,
   ) {}
 
-  /** Au démarrage, reprend les audios dont le traitement a été interrompu. */
+  /** Au démarrage, reprend les audios et vidéos dont le traitement a été interrompu (miniature comprise). */
   async onApplicationBootstrap() {
     const pending = await this.prisma.mediaFile.findMany({
       where: {
@@ -72,6 +73,33 @@ export class MediaProcessorService implements OnApplicationBootstrap {
   /** Attend la fin des traitements en cours (utile aux tests). */
   whenIdle(): Promise<void> {
     return this.queue;
+  }
+
+  /**
+   * Miniatures d'une vidéo (16:9 et carrée), tirées de la source en pleine qualité.
+   * Un échec n'empêche pas la publication : l'app retombe sur le logo ou la couverture générée.
+   */
+  private async videoThumbnails(
+    mediaId: string,
+    originalPath: string,
+    videoFile: string,
+    durationSec: number,
+  ): Promise<CoverPaths | null> {
+    try {
+      return await createVideoThumbnails(
+        this.storage,
+        originalPath,
+        videoFile,
+        durationSec,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Miniature de la vidéo ${mediaId} non créée : ${
+          error instanceof Error ? error.message.slice(0, 300) : String(error)
+        }`,
+      );
+      return null;
+    }
   }
 
   private async process(mediaId: string): Promise<void> {
@@ -164,6 +192,17 @@ export class MediaProcessorService implements OnApplicationBootstrap {
         await this.storage.put(videoPath, videoOut, 'video/mp4');
       }
 
+      // Vidéo : image d'illustration extraite automatiquement (pochette de secours)
+      let thumbnails: CoverPaths | null = null;
+      if (isVideo) {
+        thumbnails = await this.videoThumbnails(
+          mediaId,
+          media.originalPath,
+          input,
+          duration,
+        );
+      }
+
       await this.prisma.mediaFile.update({
         where: { id: mediaId },
         data: {
@@ -171,6 +210,7 @@ export class MediaProcessorService implements OnApplicationBootstrap {
           durationSec: Math.round(duration),
           streamPath,
           videoPath,
+          ...(thumbnails ?? {}),
           error: null,
         },
       });

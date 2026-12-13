@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { paginate } from '../common/dto/pagination-query.dto';
 import { seededPage, seededShuffle } from '../common/utils/seeded-order';
 import {
+  MediaKind,
   MediaStatus,
   Prisma,
   TeachingStatus,
@@ -14,12 +15,18 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import {
+  coverImageSelect,
+  hasVideoThumbnail,
+  resolveCover,
+  videoThumbnailSelect,
+} from './cover';
+import {
   PublicOrganizationsQueryDto,
   PublicTeachingsQueryDto,
 } from './dto/teachings-query.dto';
 
 /** Un enseignement est visible s'il est publié, daté du passé, dans une branche active d'un ministère vérifié, avec un audio prêt. */
-const visibleTeaching = (): Prisma.TeachingWhereInput => ({
+export const visibleTeaching = (): Prisma.TeachingWhereInput => ({
   status: TeachingStatus.PUBLISHED,
   publishedAt: { lte: new Date() },
   media: { status: MediaStatus.READY },
@@ -50,7 +57,14 @@ const publicTeachingSelect = {
   episodeNumber: true,
   publishedAt: true,
   preacher: { select: { id: true, firstName: true, lastName: true } },
-  series: { select: { id: true, title: true, type: true } },
+  series: {
+    select: {
+      id: true,
+      title: true,
+      type: true,
+      cover: { select: coverImageSelect },
+    },
+  },
   branch: {
     select: {
       id: true,
@@ -68,18 +82,43 @@ const publicTeachingSelect = {
   },
   media: {
     select: {
-      kind: true,
       durationSec: true,
       streamPath: true,
       videoPath: true,
+      ...videoThumbnailSelect,
     },
   },
-  cover: { select: { originalPath: true } },
+  cover: { select: coverImageSelect },
 } satisfies Prisma.TeachingSelect;
 
 type PublicTeachingRow = Prisma.TeachingGetPayload<{
   select: typeof publicTeachingSelect;
 }>;
+
+/** Premier épisode visible d'une série ayant une image extraite de sa vidéo. */
+export const firstVideoEpisode = () =>
+  ({
+    where: {
+      AND: [
+        visibleTeaching(),
+        {
+          media: {
+            kind: MediaKind.VIDEO,
+            OR: [
+              { thumbnailPath: { not: null } },
+              { thumbnailSquarePath: { not: null } },
+            ],
+          },
+        },
+      ],
+    },
+    orderBy: [
+      { episodeNumber: { sort: 'asc', nulls: 'last' } },
+      { publishedAt: 'asc' },
+    ],
+    take: 1,
+    select: { media: { select: videoThumbnailSelect } },
+  }) satisfies Prisma.Series$teachingsArgs;
 
 /** Catalogue public, lu par l'app mobile (aucune connexion requise). */
 @Injectable()
@@ -89,21 +128,31 @@ export class CatalogService {
     private readonly storage: StorageService,
   ) {}
 
-  /** Remplace les chemins de stockage par des liens de lecture temporaires. */
+  /**
+   * Remplace les chemins de stockage par des liens de lecture temporaires et choisit
+   * la pochette (enseignement → série → image de la vidéo → logo → aucune).
+   */
   private async present(row: PublicTeachingRow, withStream: boolean) {
-    const { media, cover, ...rest } = row;
+    const { media, cover, series, ...rest } = row;
+    const organization = await presentOrganizationLogo(
+      this.storage,
+      rest.branch.organization,
+    );
+    const seriesInfo = series
+      ? { id: series.id, title: series.title, type: series.type }
+      : null;
     return {
       ...rest,
-      branch: {
-        ...rest.branch,
-        organization: await presentOrganizationLogo(
-          this.storage,
-          rest.branch.organization,
-        ),
-      },
+      series: seriesInfo,
+      branch: { ...rest.branch, organization },
       mediaKind: media?.kind ?? 'AUDIO',
       durationSec: media?.durationSec ?? null,
-      coverUrl: cover ? await this.storage.signedUrl(cover.originalPath) : null,
+      ...(await resolveCover(this.storage, {
+        teaching: cover,
+        series: series?.cover,
+        video: media,
+        logoUrl: organization.logoUrl,
+      })),
       ...(withStream && media?.streamPath
         ? { streamUrl: await this.storage.signedUrl(media.streamPath) }
         : {}),
@@ -179,16 +228,34 @@ export class CatalogService {
       },
     });
     if (!org) throw new NotFoundException('Ministère introuvable.');
-    const series = await this.prisma.series.findMany({
+    const rows = await this.prisma.series.findMany({
       where: {
         branch: { organizationId: org.id, isActive: true },
         teachings: { some: visibleTeaching() },
       },
-      select: { id: true, title: true, type: true, branchId: true },
+      select: {
+        id: true,
+        title: true,
+        type: true,
+        branchId: true,
+        cover: { select: coverImageSelect },
+        teachings: firstVideoEpisode(),
+      },
       orderBy: { createdAt: 'desc' },
     });
+    const presented = await presentOrganizationLogo(this.storage, org);
+    const series = await Promise.all(
+      rows.map(async ({ cover, teachings, ...s }) => ({
+        ...s,
+        ...(await resolveCover(this.storage, {
+          series: cover,
+          video: teachings[0]?.media,
+          logoUrl: presented.logoUrl,
+        })),
+      })),
+    );
     return {
-      ...(await presentOrganizationLogo(this.storage, org)),
+      ...presented,
       series: seed ? seededShuffle(series, seed) : series,
     };
   }
@@ -264,7 +331,7 @@ export class CatalogService {
         title: true,
         description: true,
         type: true,
-        cover: { select: { originalPath: true } },
+        cover: { select: coverImageSelect },
         branch: {
           select: {
             id: true,
@@ -288,16 +355,19 @@ export class CatalogService {
       orderBy: [{ episodeNumber: 'asc' }, { publishedAt: 'asc' }],
     });
     const { cover, ...rest } = series;
+    const organization = await presentOrganizationLogo(
+      this.storage,
+      rest.branch.organization,
+    );
     return {
       ...rest,
-      branch: {
-        ...rest.branch,
-        organization: await presentOrganizationLogo(
-          this.storage,
-          rest.branch.organization,
-        ),
-      },
-      coverUrl: cover ? await this.storage.signedUrl(cover.originalPath) : null,
+      branch: { ...rest.branch, organization },
+      // Série : sa couverture → l'image du premier épisode vidéo → le logo du ministère
+      ...(await resolveCover(this.storage, {
+        series: cover,
+        video: rows.find((r) => hasVideoThumbnail(r.media))?.media,
+        logoUrl: organization.logoUrl,
+      })),
       teachings: await Promise.all(rows.map((r) => this.present(r, false))),
     };
   }
@@ -315,5 +385,18 @@ export class CatalogService {
     await this.prisma.listen.create({
       data: { teachingId, userId, secondsListened },
     });
+  }
+
+  /**
+   * Enseignements encore visibles parmi [ids], présentés comme dans le catalogue
+   * (sans lien d'écoute) : utilisé par l'historique d'écoute des fidèles.
+   */
+  async presentVisibleByIds(ids: string[]) {
+    const rows = await this.prisma.teaching.findMany({
+      where: { AND: [visibleTeaching(), { id: { in: ids } }] },
+      select: publicTeachingSelect,
+    });
+    const items = await Promise.all(rows.map((r) => this.present(r, false)));
+    return new Map(items.map((t) => [t.id, t]));
   }
 }

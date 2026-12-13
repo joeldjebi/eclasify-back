@@ -14,8 +14,15 @@ import {
   TeachingStatus,
   VerificationStatus,
 } from '../generated/prisma/client';
+import { CoverImageService } from '../media/cover-image.service';
 import { PUBLISHER_ROLES } from '../media/media.service';
+import {
+  organizationDisplaySelect,
+  presentOrganizationLogo,
+} from '../organizations/organization-logo';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
+import { coverImageSelect, resolveCover, videoThumbnailSelect } from './cover';
 import {
   CreateTeachingDto,
   PublishTeachingDto,
@@ -27,19 +34,37 @@ import { isManager } from './teaching-access';
 
 const teachingInclude = {
   preacher: { select: { id: true, firstName: true, lastName: true } },
-  series: { select: { id: true, title: true, type: true } },
+  series: {
+    select: {
+      id: true,
+      title: true,
+      type: true,
+      cover: { select: coverImageSelect },
+    },
+  },
   media: {
     select: {
       id: true,
-      kind: true,
       status: true,
       durationSec: true,
       error: true,
+      ...videoThumbnailSelect,
     },
   },
-  cover: { select: { id: true, status: true } },
-  branch: { select: { id: true, name: true, organizationId: true } },
+  cover: { select: { id: true, status: true, ...coverImageSelect } },
+  branch: {
+    select: {
+      id: true,
+      name: true,
+      organizationId: true,
+      organization: { select: organizationDisplaySelect },
+    },
+  },
 } satisfies Prisma.TeachingInclude;
+
+type TeachingRow = Prisma.TeachingGetPayload<{
+  include: typeof teachingInclude;
+}>;
 
 @Injectable()
 export class TeachingsService {
@@ -47,7 +72,52 @@ export class TeachingsService {
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
+    private readonly covers: CoverImageService,
   ) {}
+
+  /**
+   * Réponse du back-office : sans chemins de stockage, avec la pochette que verra l'app
+   * (coverUrl carrée, coverWideUrl 16:9, coverSource = origine de l'image).
+   */
+  private async present(row: TeachingRow) {
+    const { media, cover, series, branch, ...rest } = row;
+    const { logoUrl } = await presentOrganizationLogo(
+      this.storage,
+      branch.organization,
+    );
+    return {
+      ...rest,
+      series: series
+        ? { id: series.id, title: series.title, type: series.type }
+        : null,
+      media: media
+        ? {
+            id: media.id,
+            kind: media.kind,
+            status: media.status,
+            durationSec: media.durationSec,
+            error: media.error,
+          }
+        : null,
+      cover: cover ? { id: cover.id, status: cover.status } : null,
+      branch: {
+        id: branch.id,
+        name: branch.name,
+        organizationId: branch.organizationId,
+      },
+      ...(await resolveCover(this.storage, {
+        teaching: cover,
+        series: series?.cover,
+        video: media,
+        logoUrl,
+      })),
+    };
+  }
+
+  private presentAll(rows: TeachingRow[]) {
+    return Promise.all(rows.map((r) => this.present(r)));
+  }
 
   // ── Lecture (back-office) ───────────────────
 
@@ -70,7 +140,12 @@ export class TeachingsService {
       }),
       this.prisma.teaching.count({ where }),
     ]);
-    return { items, total, page: query.page, limit: query.limit };
+    return {
+      items: await this.presentAll(items),
+      total,
+      page: query.page,
+      limit: query.limit,
+    };
   }
 
   /** Enseignements en attente de validation dans toute l'organisation (ORG_ADMIN). */
@@ -78,7 +153,7 @@ export class TeachingsService {
     await this.access.assertOrgRole(userId, organizationId, [
       BranchRoleType.ORG_ADMIN,
     ]);
-    return this.prisma.teaching.findMany({
+    const rows = await this.prisma.teaching.findMany({
       where: {
         status: TeachingStatus.PENDING_APPROVAL,
         branch: { organizationId },
@@ -86,6 +161,7 @@ export class TeachingsService {
       include: teachingInclude,
       orderBy: { updatedAt: 'asc' },
     });
+    return this.presentAll(rows);
   }
 
   async findOne(userId: string, teachingId: string) {
@@ -104,7 +180,7 @@ export class TeachingsService {
       _sum: { secondsListened: true },
     });
     return {
-      ...teaching,
+      ...(await this.present(teaching)),
       myRoles,
       stats: {
         listens: stats._count,
@@ -153,7 +229,7 @@ export class TeachingsService {
       entityId: teaching.id,
       data: { title: dto.title, branchId },
     });
-    return teaching;
+    return this.present(teaching);
   }
 
   async update(userId: string, teachingId: string, dto: UpdateTeachingDto) {
@@ -176,11 +252,12 @@ export class TeachingsService {
       teaching.branch.organizationId,
       dto,
     );
-    return this.prisma.teaching.update({
+    const updated = await this.prisma.teaching.update({
       where: { id: teachingId },
       data: dto,
       include: teachingInclude,
     });
+    return this.present(updated);
   }
 
   /**
@@ -231,7 +308,7 @@ export class TeachingsService {
       entityType: 'teaching',
       entityId: teachingId,
     });
-    return updated;
+    return this.present(updated);
   }
 
   /** Valider un enseignement en attente (administrateur de l'organisation). */
@@ -260,7 +337,7 @@ export class TeachingsService {
       entityType: 'teaching',
       entityId: teachingId,
     });
-    return updated;
+    return this.present(updated);
   }
 
   /** Refuser un enseignement en attente : il revient en brouillon avec un motif. */
@@ -278,7 +355,7 @@ export class TeachingsService {
       entityId: teachingId,
       data: { note: dto.note },
     });
-    return updated;
+    return this.present(updated);
   }
 
   /** Retirer un enseignement de la publication. */
@@ -295,7 +372,7 @@ export class TeachingsService {
       entityType: 'teaching',
       entityId: teachingId,
     });
-    return updated;
+    return this.present(updated);
   }
 
   // ── Règles ──────────────────────────────────
@@ -358,7 +435,7 @@ export class TeachingsService {
   private async checkLinks(
     branchId: string,
     organizationId: string,
-    dto: { mediaId?: string; coverId?: string; seriesId?: string },
+    dto: { mediaId?: string; coverId?: string | null; seriesId?: string },
   ) {
     if (dto.mediaId) {
       const media = await this.prisma.mediaFile.findUnique({
@@ -383,6 +460,8 @@ export class TeachingsService {
       ) {
         throw new BadRequestException('Image de couverture invalide.');
       }
+      // Versions carrée et 16:9 de la pochette (créées une seule fois)
+      await this.covers.ensureVariants(cover.id);
     }
     if (dto.seriesId) {
       const series = await this.prisma.series.findUnique({

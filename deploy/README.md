@@ -43,6 +43,7 @@ bash /home/eclesify/app/api/deploy/scripts/deploy.sh && systemctl restart eclesi
 | Redémarrer l'API | `systemctl restart eclesify-api` |
 | Certificats | `/usr/local/cpanel/bin/autossl_check --user=eclesify` |
 | Sauvegardes | `ls /home/eclesify/app/backups` |
+| Pochettes manquantes (après la mise à jour qui les introduit) | `cd /home/eclesify/app/api && sudo -u eclesify env PATH=/home/eclesify/app/node/bin:$PATH npm run media:thumbnails` |
 
 ## Avant la vraie production
 

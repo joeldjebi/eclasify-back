@@ -86,6 +86,7 @@ Le fournisseur SMS n'est pas encore choisi : `SmsService` écrit les messages da
 - **Fichiers acceptés** : audio jusqu'à 300 Mo (MP3, M4A, AAC, WAV, OGG, WebM, FLAC), vidéo jusqu'à 1 Go (MP4, MOV, WebM, MKV), image jusqu'à 5 Mo (JPEG, PNG, WebP), document jusqu'à 10 Mo (PDF, JPEG, PNG). La signature binaire des images et PDF est vérifiée.
 - **Traitement audio** : ffmpeg crée une version mono AAC 64 kbps (`stream.m4a`) pour l'écoute mobile, et ffprobe mesure la durée.
 - **Traitement vidéo** : MP4 H.264, 480 lignes au plus (`video.mp4`, lecture progressive), plus la piste audio seule (`stream.m4a`) pour l'écoute « audio seul » et sur écran verrouillé. Une prédication peut être audio ou vidéo ; le catalogue renvoie `mediaKind`, `videoUrl` et `streamUrl`. La file est en mémoire, un fichier à la fois, et reprend au redémarrage. Elle passera à BullMQ + Redis.
+- **Pochettes (images d'illustration)** : chaque enseignement et chaque série renvoient `coverUrl` (carrée 1000×1000 : audio, séries, mini-lecteur, écran verrouillé), `coverWideUrl` (16:9 1280×720 : vidéos ; `null` si seule une image carrée existe, ex. logo) et `coverSource` (`teaching`, `series`, `video`, `logo` ou `null` = couverture générée par l'app). Ordre de secours, calculé par l'API (catalogue et back-office) : image de l'enseignement → image de sa série → image extraite de la vidéo → logo du ministère → aucune. Série : son image → image du premier épisode vidéo → logo. Une vidéo traitée reçoit une image extraite vers 10 % de sa durée (filtre `thumbnail` de ffmpeg, qui écarte les images noires) ; une image choisie comme couverture reçoit ses versions carrée et 16:9 (recadrage au centre, JPEG, EXIF retiré, original conservé). Rattrapage des fichiers plus anciens : `npm run media:thumbnails`.
 - **Cycle de vie** : `DRAFT` → `PENDING_APPROVAL` (si l'église mère exige une validation et que l'auteur n'est pas ORG_ADMIN) → `PUBLISHED` → `ARCHIVED`. Un refus renvoie en `DRAFT` avec un motif (`reviewNote`).
 - **Conditions de publication** : ministère vérifié, branche active, audio traité (`READY`).
 - **Visible dans le catalogue** : publié, date de publication passée (programmation possible), branche active, ministère vérifié.
@@ -133,6 +134,7 @@ Toutes les routes sont préfixées par `/api/v1`. Les montants (`Decimal`) sont 
 | `npm run prisma:seed` | Charger les données de départ (rejouable sans doublon) |
 | `npm run prisma:studio` | Explorer la base dans le navigateur |
 | `npm run prisma:deploy` | Appliquer les migrations en staging / production |
+| `npm run media:thumbnails` | Créer les pochettes manquantes (miniatures des vidéos déjà traitées, versions recadrées des couvertures) ; local ou S3, relançable sans risque |
 
 ## Organisation
 

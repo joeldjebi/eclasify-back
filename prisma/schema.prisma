@@ -99,6 +99,7 @@ model User {
   teachingsApproved    Teaching[]     @relation("TeachingApprover")
   follows              Follow[]
   listens              Listen[]
+  playbackProgress     PlaybackProgress[]
   payments             Payment[]
   withdrawalsRequested Withdrawal[]   @relation("WithdrawalRequester")
   withdrawalsApproved  Withdrawal[]   @relation("WithdrawalApprover")
@@ -275,21 +276,23 @@ enum MediaStatus {
 }
 
 model MediaFile {
-  id             String      @id @default(uuid()) @db.Uuid
-  organizationId String?     @map("organization_id") @db.Uuid // propriétaire du fichier
-  uploadedById   String?     @map("uploaded_by_id") @db.Uuid
-  originalName   String?     @map("original_name")
-  kind           MediaKind
-  originalPath   String      @map("original_path")
-  streamPath     String?     @map("stream_path") // audio compressé pour l\'écoute (piste audio seule pour une vidéo)
-  videoPath      String?     @map("video_path") // vidéo compressée (MP4 480p)
-  mimeType       String      @map("mime_type")
-  sizeBytes      BigInt      @map("size_bytes")
-  durationSec    Int?        @map("duration_sec")
-  status         MediaStatus @default(UPLOADED)
-  error          String? // motif d'échec du traitement
-  createdAt      DateTime    @default(now()) @map("created_at")
-  updatedAt      DateTime    @updatedAt @map("updated_at")
+  id                  String      @id @default(uuid()) @db.Uuid
+  organizationId      String?     @map("organization_id") @db.Uuid // propriétaire du fichier
+  uploadedById        String?     @map("uploaded_by_id") @db.Uuid
+  originalName        String?     @map("original_name")
+  kind                MediaKind
+  originalPath        String      @map("original_path")
+  streamPath          String?     @map("stream_path") // audio compressé pour l\'écoute (piste audio seule pour une vidéo)
+  videoPath           String?     @map("video_path") // vidéo compressée (MP4 480p)
+  thumbnailPath       String?     @map("thumbnail_path") // image 16:9 (1280×720, JPEG) : image extraite d'une vidéo, ou couverture recadrée
+  thumbnailSquarePath String?     @map("thumbnail_square_path") // image carrée (1000×1000, JPEG) : audio, séries, écran verrouillé
+  mimeType            String      @map("mime_type")
+  sizeBytes           BigInt      @map("size_bytes")
+  durationSec         Int?        @map("duration_sec")
+  status              MediaStatus @default(UPLOADED)
+  error               String? // motif d'échec du traitement
+  createdAt           DateTime    @default(now()) @map("created_at")
+  updatedAt           DateTime    @updatedAt @map("updated_at")
 
   organization   Organization?          @relation("OrganizationMedia", fields: [organizationId], references: [id])
   logoOf         Organization?          @relation("OrganizationLogo")
@@ -362,6 +365,7 @@ model Teaching {
   media      MediaFile? @relation("TeachingMedia", fields: [mediaId], references: [id])
   cover      MediaFile? @relation("TeachingCover", fields: [coverId], references: [id])
   listens    Listen[]
+  progress   PlaybackProgress[]
   payments   Payment[]
 
   @@index([branchId, status, publishedAt])
@@ -397,6 +401,26 @@ model Listen {
 
   @@index([teachingId, createdAt])
   @@map("listens")
+}
+
+// Avancement d'écoute d'un fidèle connecté (reprise de lecture et historique « Récents »,
+// synchronisés entre ses appareils). Une ligne par fidèle et par enseignement.
+model PlaybackProgress {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  teachingId  String   @map("teaching_id") @db.Uuid
+  positionSec Int      @default(0) @map("position_sec")
+  durationSec Int?     @map("duration_sec")
+  completed   Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @map("updated_at") // date de la dernière écoute (fournie par l'appareil, bornée à maintenant)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teaching Teaching @relation(fields: [teachingId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, teachingId])
+  @@index([userId, updatedAt])
+  @@map("playback_progress")
 }
 
 // ─────────────────────────────────────────────
