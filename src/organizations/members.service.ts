@@ -8,6 +8,8 @@ import { AccessService } from '../access/access.service';
 import { AuditService } from '../common/audit/audit.service';
 import { BranchRoleType, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
+import { presentUserAvatar, userAvatarSelect } from '../users/user-avatar';
 import { UsersService } from '../users/users.service';
 import { AddMemberDto } from './dto/add-member.dto';
 
@@ -27,9 +29,12 @@ const memberSelect = {
       lastName: true,
       phone: true,
       email: true,
+      ...userAvatarSelect,
     },
   },
 } as const;
+
+type MemberRow = Prisma.BranchRoleGetPayload<{ select: typeof memberSelect }>;
 
 @Injectable()
 export class MembersService {
@@ -38,16 +43,23 @@ export class MembersService {
     private readonly access: AccessService,
     private readonly users: UsersService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
   ) {}
+
+  /** Photo de profil du membre : lien temporaire calculé à la lecture. */
+  private async present(row: MemberRow) {
+    return { ...row, user: await presentUserAvatar(this.storage, row.user) };
+  }
 
   /** Équipe d'une branche (rôles attribués directement sur cette branche). */
   async list(userId: string, branchId: string) {
     await this.access.assertBranchRole(userId, branchId, MANAGERS);
-    return this.prisma.branchRole.findMany({
+    const rows = await this.prisma.branchRole.findMany({
       where: { branchId },
       select: memberSelect,
       orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
     });
+    return Promise.all(rows.map((row) => this.present(row)));
   }
 
   async add(userId: string, branchId: string, dto: AddMemberDto) {
@@ -94,7 +106,7 @@ export class MembersService {
       entityId: branchId,
       data: { memberId: member.id, role: dto.role },
     });
-    return role;
+    return this.present(role);
   }
 
   async remove(userId: string, branchId: string, roleId: string) {

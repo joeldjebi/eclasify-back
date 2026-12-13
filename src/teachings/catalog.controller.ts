@@ -18,6 +18,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { CatalogService } from './catalog.service';
 import {
   ListenDto,
+  PublicOrganizationQueryDto,
   PublicOrganizationsQueryDto,
   PublicTeachingsQueryDto,
 } from './dto/teachings-query.dto';
@@ -36,8 +37,11 @@ export class CatalogController {
 
   /** Page d'un ministère : branches et séries. */
   @Get('organizations/:slug')
-  findOrganization(@Param('slug') slug: string) {
-    return this.catalog.findOrganization(slug);
+  findOrganization(
+    @Param('slug') slug: string,
+    @Query() query: PublicOrganizationQueryDto,
+  ) {
+    return this.catalog.findOrganization(slug, query.seed);
   }
 
   /** Enseignements publiés, du plus récent au plus ancien, avec filtres. */

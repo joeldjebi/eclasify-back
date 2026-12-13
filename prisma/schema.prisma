@@ -78,18 +78,19 @@ enum UserStatus {
 }
 
 model User {
-  id           String     @id @default(uuid()) @db.Uuid
-  countryId    String?    @map("country_id") @db.Uuid
-  phone        String?    @unique // format international, ex : "+2250700000000"
-  email        String?    @unique
-  passwordHash String?    @map("password_hash") // back-office uniquement
-  firstName    String?    @map("first_name")
-  lastName     String?    @map("last_name")
-  avatarUrl    String?    @map("avatar_url")
-  isSuperAdmin Boolean    @default(false) @map("is_super_admin")
-  status       UserStatus @default(ACTIVE)
-  createdAt    DateTime   @default(now()) @map("created_at")
-  updatedAt    DateTime   @updatedAt @map("updated_at")
+  id            String     @id @default(uuid()) @db.Uuid
+  countryId     String?    @map("country_id") @db.Uuid
+  phone         String?    @unique // format international, ex : "+2250700000000"
+  email         String?    @unique
+  passwordHash  String?    @map("password_hash") // back-office uniquement
+  firstName     String?    @map("first_name")
+  lastName      String?    @map("last_name")
+  avatarUrl     String?    @map("avatar_url") // ancien lien externe (remplacé par avatarMediaId)
+  avatarMediaId String?    @unique @map("avatar_media_id") @db.Uuid // photo de profil (MediaFile IMAGE, carrée 512 px)
+  isSuperAdmin  Boolean    @default(false) @map("is_super_admin")
+  status        UserStatus @default(ACTIVE)
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
 
   country              Country?       @relation(fields: [countryId], references: [id])
   branchRoles          BranchRole[]
@@ -105,6 +106,7 @@ model User {
   refreshTokens        RefreshToken[]
   organizationsCreated Organization[] @relation("OrganizationCreator")
   mediaUploaded        MediaFile[]    @relation("MediaUploader")
+  avatar               MediaFile?     @relation("UserAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
 
   @@map("users")
 }
@@ -159,8 +161,10 @@ model Organization {
   countryId              String             @map("country_id") @db.Uuid
   name                   String
   slug                   String             @unique
+  acronym                String?            @db.VarChar(12) // sigle, ex : « MPV » pour Ministère Parole Vivante
   description            String?
-  logoUrl                String?            @map("logo_url")
+  logoUrl                String?            @map("logo_url") // ancien lien externe (remplacé par logoMediaId)
+  logoMediaId            String?            @unique @map("logo_media_id") @db.Uuid // image du logo (MediaFile IMAGE du ministère)
   verificationStatus     VerificationStatus @default(PENDING) @map("verification_status")
   verifiedAt             DateTime?          @map("verified_at")
   verificationNote       String?            @map("verification_note") // motif de refus ou de suspension
@@ -176,7 +180,8 @@ model Organization {
   branches  Branch[]
   documents OrganizationDocument[]
   follows   Follow[]
-  media     MediaFile[]
+  media     MediaFile[]            @relation("OrganizationMedia")
+  logo      MediaFile?             @relation("OrganizationLogo", fields: [logoMediaId], references: [id], onDelete: SetNull)
 
   @@index([verificationStatus])
   @@map("organizations")
@@ -286,7 +291,9 @@ model MediaFile {
   createdAt      DateTime    @default(now()) @map("created_at")
   updatedAt      DateTime    @updatedAt @map("updated_at")
 
-  organization   Organization?          @relation(fields: [organizationId], references: [id])
+  organization   Organization?          @relation("OrganizationMedia", fields: [organizationId], references: [id])
+  logoOf         Organization?          @relation("OrganizationLogo")
+  avatarOf       User?                  @relation("UserAvatar")
   uploadedBy     User?                  @relation("MediaUploader", fields: [uploadedById], references: [id])
   teachingsMedia Teaching[]             @relation("TeachingMedia")
   teachingsCover Teaching[]             @relation("TeachingCover")

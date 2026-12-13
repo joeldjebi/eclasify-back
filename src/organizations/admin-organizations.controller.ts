@@ -15,6 +15,7 @@ import {
 import { SuperAdmin } from '../common/decorators/super-admin.decorator';
 import { AdminOrganizationsService } from './admin-organizations.service';
 import { AdminOrganizationsQueryDto } from './dto/admin-organizations-query.dto';
+import { AdminUpdateOrganizationDto } from './dto/admin-update-organization.dto';
 import { SetVerificationDto } from './dto/set-verification.dto';
 
 /** Super Admin : suivi et vérification des ministères. */
@@ -35,6 +36,16 @@ export class AdminOrganizationsController {
   @Get(':id')
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.organizations.findOne(id);
+  }
+
+  /** Corriger un ministère : sigle. */
+  @Patch(':id')
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminUpdateOrganizationDto,
+  ) {
+    return this.organizations.update(user.id, id, dto);
   }
 
   /** Vérifier, refuser, suspendre ou remettre en attente (motif obligatoire pour refus et suspension). */

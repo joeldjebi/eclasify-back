@@ -19,6 +19,7 @@ import {
  * dans le catalogue de l'app mobile avec un lien d'écoute.
  */
 describe('Contenus : médias, enseignements, catalogue (e2e)', () => {
+  const runTag = `t${Date.now().toString(36)}`;
   let app: INestApplication<App>;
   let processor: MediaProcessorService;
   const api = () => request(app.getHttpServer());
@@ -106,7 +107,8 @@ describe('Contenus : médias, enseignements, catalogue (e2e)', () => {
     const org = await api()
       .post('/api/v1/organizations')
       .set(bearer(pastor))
-      .send({ country: 'CI', name: 'Église Parole de Vie' })
+      // Nom unique : la base de test garde les ministères des passages précédents
+      .send({ country: 'CI', name: `Église Parole de Vie ${runTag}` })
       .expect(201);
     orgId = org.body.id;
 
@@ -394,7 +396,7 @@ describe('Contenus : médias, enseignements, catalogue (e2e)', () => {
   describe('Catalogue (app mobile)', () => {
     it('liste le ministère vérifié et sa série', async () => {
       const orgs = await api()
-        .get('/api/v1/catalog/organizations?search=parole de vie')
+        .get(`/api/v1/catalog/organizations?search=${runTag}`)
         .expect(200);
       const org = orgs.body.items.find((o: { id: string }) => o.id === orgId);
       expect(org).toBeDefined();

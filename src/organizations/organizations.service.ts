@@ -7,10 +7,21 @@ import { randomBytes } from 'node:crypto';
 import { AccessService } from '../access/access.service';
 import { AuditService } from '../common/audit/audit.service';
 import { slugify } from '../common/utils/slugify';
-import { BranchRoleType } from '../generated/prisma/client';
+import {
+  BranchRoleType,
+  MediaKind,
+  MediaStatus,
+  Prisma,
+} from '../generated/prisma/client';
+import { MEDIA_RULES } from '../media/media-rules';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
+import {
+  organizationDisplaySelect,
+  presentOrganizationLogo,
+} from './organization-logo';
 
 @Injectable()
 export class OrganizationsService {
@@ -18,6 +29,7 @@ export class OrganizationsService {
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
   ) {}
 
   private async uniqueSlug(name: string): Promise<string> {
@@ -92,7 +104,7 @@ export class OrganizationsService {
                 id: true,
                 name: true,
                 slug: true,
-                logoUrl: true,
+                ...organizationDisplaySelect,
                 verificationStatus: true,
                 country: { select: { iso2: true, name: true } },
               },
@@ -116,7 +128,11 @@ export class OrganizationsService {
       org.roles.push({ role, branchId: branch.id, branchName: branch.name });
       byOrg.set(org.id, org);
     }
-    return [...byOrg.values()];
+    return Promise.all(
+      [...byOrg.values()].map((org) =>
+        presentOrganizationLogo(this.storage, org),
+      ),
+    );
   }
 
   async findOne(userId: string, organizationId: string) {
@@ -141,12 +157,13 @@ export class OrganizationsService {
           },
         },
         _count: { select: { branches: true } },
+        logo: { select: { originalPath: true } },
       },
     });
     const main = await this.access.mainBranch(organizationId);
     const myRoles = await this.access.rolesOnBranch(userId, main.id);
     return {
-      ...org,
+      ...(await presentOrganizationLogo(this.storage, org)),
       mainBranchId: main.id,
       isOrgAdmin: myRoles.includes('ORG_ADMIN'),
     };
@@ -160,9 +177,18 @@ export class OrganizationsService {
     await this.access.assertOrgRole(userId, organizationId, [
       BranchRoleType.ORG_ADMIN,
     ]);
+    const { logoMediaId, ...fields } = dto;
+    const data: Prisma.OrganizationUncheckedUpdateInput = { ...fields };
+    if (logoMediaId !== undefined) {
+      if (logoMediaId !== null) {
+        await this.assertUsableLogo(organizationId, logoMediaId);
+      }
+      data.logoMediaId = logoMediaId;
+      data.logoUrl = null; // l'ancien lien externe n'est plus utilisé
+    }
     await this.prisma.organization.update({
       where: { id: organizationId },
-      data: dto,
+      data,
     });
     await this.audit.log({
       actorId: userId,
@@ -172,5 +198,29 @@ export class OrganizationsService {
       data: { ...dto },
     });
     return this.findOne(userId, organizationId);
+  }
+
+  /** Le logo doit être une image prête (JPEG, PNG ou WebP) envoyée par ce ministère. */
+  private async assertUsableLogo(organizationId: string, mediaId: string) {
+    const media = await this.prisma.mediaFile.findUnique({
+      where: { id: mediaId },
+      select: {
+        organizationId: true,
+        kind: true,
+        status: true,
+        mimeType: true,
+      },
+    });
+    if (
+      !media ||
+      media.organizationId !== organizationId ||
+      media.kind !== MediaKind.IMAGE ||
+      media.status !== MediaStatus.READY ||
+      !MEDIA_RULES.IMAGE.mimeTypes.includes(media.mimeType)
+    ) {
+      throw new BadRequestException(
+        'Logo invalide : choisissez une image JPEG, PNG ou WebP envoyée par ce ministère.',
+      );
+    }
   }
 }

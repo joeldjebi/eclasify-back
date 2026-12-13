@@ -130,7 +130,7 @@ export class MediaService {
 const needsProcessing = (kind: MediaKind) =>
   kind === MediaKind.AUDIO || kind === MediaKind.VIDEO;
 
-async function readHead(path: string): Promise<Buffer> {
+export async function readHead(path: string): Promise<Buffer> {
   const handle = await open(path, 'r');
   try {
     const buffer = Buffer.alloc(16);

@@ -86,7 +86,7 @@ export class MediaProcessorService implements OnApplicationBootstrap {
       const input = join(dir, 'input');
       await this.storage.download(media.originalPath, input);
 
-      const duration = await probeDuration(input);
+      let duration = await probeDuration(input);
       if (!Number.isFinite(duration) || duration <= 0) {
         throw new Error('Fichier illisible.');
       }
@@ -129,6 +129,12 @@ export class MediaProcessorService implements OnApplicationBootstrap {
             'error',
             '-i',
             input,
+            // Seulement l'image et le son : les pistes de données (timecode…) faussent la durée
+            '-map',
+            '0:v:0',
+            '-map',
+            '0:a:0?',
+            '-dn',
             '-vf',
             "scale=-2:'min(480,ih)'",
             '-c:v',
@@ -149,6 +155,11 @@ export class MediaProcessorService implements OnApplicationBootstrap {
           ],
           { maxBuffer: 10 * 1024 * 1024 },
         );
+        // Durée réelle de la vidéo convertie (la source peut annoncer une durée fausse)
+        const outDuration = await probeDuration(videoOut);
+        if (Number.isFinite(outDuration) && outDuration > 0) {
+          duration = outDuration;
+        }
         videoPath = `${base}video.mp4`;
         await this.storage.put(videoPath, videoOut, 'video/mp4');
       }

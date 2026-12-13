@@ -29,27 +29,36 @@ const churches = [
     name: 'Église Évangélique Lumière du Plateau',
     city: 'Abidjan',
     mainBranch: 'Plateau',
-    description: 'Église fictive créée pour les tests. Une communauté qui vit de la Parole au cœur du Plateau.',
+    description:
+      'Église fictive créée pour les tests. Une communauté qui vit de la Parole au cœur du Plateau.',
     pastor: { phone: '0701010101', firstName: 'Samuel', lastName: 'Kouadio' },
     series: { title: 'Évangile de Jean', type: 'SERIES' },
     audio: { title: 'Au commencement était la Parole', refs: ['Jean 1:1-14'] },
-    video: { title: 'La lumière brille dans les ténèbres', refs: ['Jean 1:5', 'Jean 8:12'] },
+    video: {
+      title: 'La lumière brille dans les ténèbres',
+      refs: ['Jean 1:5', 'Jean 8:12'],
+    },
   },
   {
     name: 'Assemblée Source de Vie',
     city: 'Yopougon',
     mainBranch: 'Yopougon',
-    description: 'Église fictive créée pour les tests. Prière, louange et enseignement chaque dimanche.',
+    description:
+      'Église fictive créée pour les tests. Prière, louange et enseignement chaque dimanche.',
     pastor: { phone: '0702020202', firstName: 'Grâce', lastName: 'Bamba' },
     series: { title: 'Paroles de consolation', type: 'PODCAST' },
-    audio: { title: 'Que votre cœur ne se trouble point', refs: ['Jean 14:1-6'] },
+    audio: {
+      title: 'Que votre cœur ne se trouble point',
+      refs: ['Jean 14:1-6'],
+    },
     video: { title: 'Le cep et les sarments', refs: ['Jean 15:1-8'] },
   },
   {
     name: 'Ministère Parole Vivante',
     city: 'Bouaké',
     mainBranch: 'Bouaké Centre',
-    description: 'Église fictive créée pour les tests. Un ministère tourné vers les familles.',
+    description:
+      'Église fictive créée pour les tests. Un ministère tourné vers les familles.',
     pastor: { phone: '0703030303', firstName: 'David', lastName: 'Koné' },
     series: null,
     audio: { title: 'Ruth, la fidélité récompensée', refs: ['Ruth 1:16-17'] },
@@ -59,7 +68,8 @@ const churches = [
     name: 'Église Bonne Nouvelle de Cocody',
     city: 'Abidjan',
     mainBranch: 'Cocody',
-    description: 'Église fictive créée pour les tests. Méditation et vie intérieure.',
+    description:
+      'Église fictive créée pour les tests. Méditation et vie intérieure.',
     pastor: { phone: '0704040404', firstName: 'Emmanuel', lastName: 'Yao' },
     series: { title: 'Grâce du matin', type: 'PODCAST' },
     audio: { title: 'Suivre le Christ, lumière du monde', refs: ['Jean 8:12'] },
@@ -69,7 +79,8 @@ const churches = [
     name: 'Tabernacle de la Grâce de San-Pedro',
     city: 'San-Pedro',
     mainBranch: 'San-Pedro',
-    description: 'Église fictive créée pour les tests. Une assemblée au bord de l’océan.',
+    description:
+      'Église fictive créée pour les tests. Une assemblée au bord de l’océan.',
     pastor: { phone: '0705050505', firstName: 'Joseph', lastName: 'Traoré' },
     series: { title: 'La Passion et la Résurrection', type: 'SERIES' },
     audio: { title: 'La Passion selon Jean', refs: ['Jean 18:1-14'] },
@@ -77,7 +88,12 @@ const churches = [
   },
 ];
 
-async function call<T>(method: string, path: string, token?: string, body?: unknown): Promise<T> {
+async function call<T>(
+  method: string,
+  path: string,
+  token?: string,
+  body?: unknown,
+): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     method,
     headers: {
@@ -91,33 +107,55 @@ async function call<T>(method: string, path: string, token?: string, body?: unkn
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
-async function upload(token: string, branchId: string, kind: 'AUDIO' | 'VIDEO', path: string) {
+async function upload(
+  token: string,
+  branchId: string,
+  kind: 'AUDIO' | 'VIDEO',
+  path: string,
+) {
   const form = new FormData();
   form.append('kind', kind);
   const type = kind === 'AUDIO' ? 'audio/mpeg' : 'video/mp4';
-  form.append('file', new Blob([await readFile(path)], { type }), basename(path));
+  form.append(
+    'file',
+    new Blob([await readFile(path)], { type }),
+    basename(path),
+  );
   const res = await fetch(`${API}/branches/${branchId}/media`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
     body: form,
   });
-  if (!res.ok) throw new Error(`envoi ${basename(path)} → ${res.status} ${await res.text()}`);
+  if (!res.ok)
+    throw new Error(
+      `envoi ${basename(path)} → ${res.status} ${await res.text()}`,
+    );
   const media = (await res.json()) as { id: string };
   // Attente de la compression (audio et vidéo)
   for (let i = 0; i < 300; i++) {
-    const m = await call<{ status: string; error?: string }>('GET', `/media/${media.id}`, token);
+    const m = await call<{ status: string; error?: string }>(
+      'GET',
+      `/media/${media.id}`,
+      token,
+    );
     if (m.status === 'READY') return media.id;
-    if (m.status === 'FAILED') throw new Error(`traitement de ${basename(path)} : ${m.error}`);
+    if (m.status === 'FAILED')
+      throw new Error(`traitement de ${basename(path)} : ${m.error}`);
     await new Promise((r) => setTimeout(r, 2000));
   }
   throw new Error(`traitement de ${basename(path)} trop long`);
 }
 
 async function main() {
-  const admin = await call<{ accessToken: string }>('POST', '/auth/login', undefined, {
-    email: process.env.SUPER_ADMIN_EMAIL,
-    password: process.env.SUPER_ADMIN_PASSWORD,
-  });
+  const admin = await call<{ accessToken: string }>(
+    'POST',
+    '/auth/login',
+    undefined,
+    {
+      email: process.env.SUPER_ADMIN_EMAIL,
+      password: process.env.SUPER_ADMIN_PASSWORD,
+    },
+  );
 
   for (const [i, c] of churches.entries()) {
     const n = i + 1;
@@ -131,29 +169,54 @@ async function main() {
     }
 
     // Le pasteur se connecte avec son numéro (code universel de développement)
-    const session = await call<{ accessToken: string }>('POST', '/auth/otp/verify', undefined, {
-      country: 'CI',
-      phone: c.pastor.phone,
-      code: process.env.OTP_DEFAULT_CODE ?? '2604',
-    });
+    const session = await call<{ accessToken: string }>(
+      'POST',
+      '/auth/otp/verify',
+      undefined,
+      {
+        country: 'CI',
+        phone: c.pastor.phone,
+        code: process.env.OTP_DEFAULT_CODE ?? '2604',
+      },
+    );
     const token = session.accessToken;
-    await call('PATCH', '/auth/me', token, { firstName: c.pastor.firstName, lastName: c.pastor.lastName });
-
-    const org = await call<{ id: string; mainBranchId: string }>('POST', '/organizations', token, {
-      country: 'CI',
-      name: c.name,
-      description: c.description,
-      mainBranchName: c.mainBranch,
-      city: c.city,
+    await call('PATCH', '/auth/me', token, {
+      firstName: c.pastor.firstName,
+      lastName: c.pastor.lastName,
     });
-    await call('PATCH', `/admin/organizations/${org.id}/verification`, admin.accessToken, { status: 'VERIFIED' });
+
+    const org = await call<{ id: string; mainBranchId: string }>(
+      'POST',
+      '/organizations',
+      token,
+      {
+        country: 'CI',
+        name: c.name,
+        description: c.description,
+        mainBranchName: c.mainBranch,
+        city: c.city,
+      },
+    );
+    await call(
+      'PATCH',
+      `/admin/organizations/${org.id}/verification`,
+      admin.accessToken,
+      { status: 'VERIFIED' },
+    );
 
     const seriesId = c.series
-      ? (await call<{ id: string }>('POST', `/branches/${org.mainBranchId}/series`, token, {
-          title: c.series.title,
-          type: c.series.type,
-          description: 'Série de démonstration.',
-        })).id
+      ? (
+          await call<{ id: string }>(
+            'POST',
+            `/branches/${org.mainBranchId}/series`,
+            token,
+            {
+              title: c.series.title,
+              type: c.series.type,
+              description: 'Série de démonstration.',
+            },
+          )
+        ).id
       : undefined;
 
     for (const [kind, item, file, episode] of [
@@ -161,17 +224,26 @@ async function main() {
       ['VIDEO', c.video, join(dir, `video_${n}.mp4`), 2],
     ] as const) {
       const mediaId = await upload(token, org.mainBranchId, kind, file);
-      const teaching = await call<{ id: string }>('POST', `/branches/${org.mainBranchId}/teachings`, token, {
-        title: item.title,
-        description: CREDIT,
-        bibleReferences: item.refs,
-        mediaId,
-        ...(seriesId ? { seriesId, episodeNumber: episode } : {}),
-      });
+      const teaching = await call<{ id: string }>(
+        'POST',
+        `/branches/${org.mainBranchId}/teachings`,
+        token,
+        {
+          title: item.title,
+          description: CREDIT,
+          bibleReferences: item.refs,
+          mediaId,
+          ...(seriesId ? { seriesId, episodeNumber: episode } : {}),
+        },
+      );
       await call('POST', `/teachings/${teaching.id}/publish`, token, {});
-      console.log(`  ${kind === 'AUDIO' ? 'audio ' : 'vidéo '} publiée : ${item.title}`);
+      console.log(
+        `  ${kind === 'AUDIO' ? 'audio ' : 'vidéo '} publiée : ${item.title}`,
+      );
     }
-    console.log(`+ ${c.name} (pasteur ${c.pastor.firstName} ${c.pastor.lastName}, ${c.pastor.phone})`);
+    console.log(
+      `+ ${c.name} (pasteur ${c.pastor.firstName} ${c.pastor.lastName}, ${c.pastor.phone})`,
+    );
   }
 }
 

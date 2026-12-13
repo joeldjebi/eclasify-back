@@ -1,12 +1,27 @@
-import { Body, Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Patch,
+  Post,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
   AuthUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
+import { MEDIA_RULES } from '../media/media-rules';
 import { AuthService } from './auth.service';
+import { AvatarService } from './avatar.service';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto, UpdateProfileDto } from './dto/profile.dto';
 import { RefreshDto } from './dto/refresh.dto';
@@ -23,6 +38,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly tokens: TokenService,
     private readonly profile: ProfileService,
+    private readonly avatar: AvatarService,
   ) {}
 
   /** App mobile : demander un code OTP par SMS. */
@@ -122,5 +138,43 @@ export class AuthController {
   @HttpCode(200)
   confirmPhoneChange(@CurrentUser() user: AuthUser, @Body() dto: VerifyOtpDto) {
     return this.profile.confirmPhoneChange(user.id, dto);
+  }
+
+  /**
+   * Définir ou changer sa photo de profil (multipart : champ `file`, JPEG, PNG ou WebP, 5 Mo max).
+   * L'image est recadrée en carré 512 px ; renvoie le profil à jour (`avatarUrl` : lien temporaire).
+   */
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('me/avatar')
+  @HttpCode(200)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      dest: join(tmpdir(), 'eclesify-uploads'),
+      limits: { fileSize: MEDIA_RULES.IMAGE.maxBytes, files: 1 },
+    }),
+  )
+  async setAvatar(
+    @CurrentUser() user: AuthUser,
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    await this.avatar.set(user.id, file);
+    return this.auth.me(user.id);
+  }
+
+  /** Retirer sa photo de profil (renvoie le profil à jour). */
+  @ApiBearerAuth()
+  @Delete('me/avatar')
+  async removeAvatar(@CurrentUser() user: AuthUser) {
+    await this.avatar.remove(user.id);
+    return this.auth.me(user.id);
   }
 }

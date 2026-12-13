@@ -5,6 +5,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
+import { presentUserAvatar, userAvatarSelect } from '../users/user-avatar';
 import { LoginDto } from './dto/login.dto';
 import { RequestOtpDto } from './dto/request-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
@@ -21,6 +23,7 @@ export class AuthService {
     private readonly otp: OtpService,
     private readonly tokens: TokenService,
     private readonly users: UsersService,
+    private readonly storage: StorageService,
   ) {}
 
   async requestOtp(dto: RequestOtpDto) {
@@ -93,7 +96,7 @@ export class AuthService {
         email: true,
         firstName: true,
         lastName: true,
-        avatarUrl: true,
+        ...userAvatarSelect,
         isSuperAdmin: true,
         passwordHash: true,
         country: { select: { iso2: true, name: true, currencyCode: true } },
@@ -106,7 +109,12 @@ export class AuthService {
                 name: true,
                 parentId: true,
                 organization: {
-                  select: { id: true, name: true, verificationStatus: true },
+                  select: {
+                    id: true,
+                    name: true,
+                    acronym: true,
+                    verificationStatus: true,
+                  },
                 },
               },
             },
@@ -114,7 +122,10 @@ export class AuthService {
         },
       },
     });
-    const { passwordHash, ...rest } = user;
+    const { passwordHash, ...rest } = await presentUserAvatar(
+      this.storage,
+      user,
+    );
     return { ...rest, hasPassword: passwordHash !== null };
   }
 }

@@ -7,14 +7,18 @@ import {
   VerificationStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
 import { AdminOrganizationsQueryDto } from './dto/admin-organizations-query.dto';
+import { AdminUpdateOrganizationDto } from './dto/admin-update-organization.dto';
 import { SetVerificationDto } from './dto/set-verification.dto';
+import { presentOrganizationLogo } from './organization-logo';
 
 @Injectable()
 export class AdminOrganizationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
   ) {}
 
   async list(query: AdminOrganizationsQueryDto) {
@@ -27,18 +31,22 @@ export class AdminOrganizationsService {
         ? { contains: query.search, mode: 'insensitive' }
         : undefined,
     };
-    const [items, total] = await this.prisma.$transaction([
+    const [rows, total] = await this.prisma.$transaction([
       this.prisma.organization.findMany({
         where,
         include: {
           country: { select: { iso2: true, name: true } },
           _count: { select: { branches: true } },
+          logo: { select: { originalPath: true } },
         },
         orderBy: { createdAt: 'desc' },
         ...paginate(query),
       }),
       this.prisma.organization.count({ where }),
     ]);
+    const items = await Promise.all(
+      rows.map((o) => presentOrganizationLogo(this.storage, o)),
+    );
     return { items, total, page: query.page, limit: query.limit };
   }
 
@@ -67,6 +75,7 @@ export class AdminOrganizationsService {
           orderBy: { createdAt: 'asc' },
         },
         documents: true,
+        logo: { select: { originalPath: true } },
       },
     });
     const admins = await this.prisma.branchRole.findMany({
@@ -86,7 +95,23 @@ export class AdminOrganizationsService {
         },
       },
     });
-    return { ...org, admins: admins.map((a) => a.user) };
+    return {
+      ...(await presentOrganizationLogo(this.storage, org)),
+      admins: admins.map((a) => a.user),
+    };
+  }
+
+  /** Corriger les informations d'un ministère (sigle). */
+  async update(adminId: string, id: string, dto: AdminUpdateOrganizationDto) {
+    await this.prisma.organization.update({ where: { id }, data: dto });
+    await this.audit.log({
+      actorId: adminId,
+      action: 'organization.admin_update',
+      entityType: 'organization',
+      entityId: id,
+      data: { ...dto },
+    });
+    return this.findOne(id);
   }
 
   /** Vérifier, refuser, suspendre ou remettre en attente un ministère. */

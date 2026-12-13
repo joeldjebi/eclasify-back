@@ -1,11 +1,16 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { paginate } from '../common/dto/pagination-query.dto';
+import { seededPage, seededShuffle } from '../common/utils/seeded-order';
 import {
   MediaStatus,
   Prisma,
   TeachingStatus,
   VerificationStatus,
 } from '../generated/prisma/client';
+import {
+  organizationDisplaySelect,
+  presentOrganizationLogo,
+} from '../organizations/organization-logo';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import {
@@ -23,6 +28,15 @@ const visibleTeaching = (): Prisma.TeachingWhereInput => ({
     organization: { verificationStatus: VerificationStatus.VERIFIED },
   },
 });
+
+const publicOrganizationSelect = {
+  id: true,
+  name: true,
+  slug: true,
+  description: true,
+  ...organizationDisplaySelect,
+  country: { select: { iso2: true, name: true } },
+} satisfies Prisma.OrganizationSelect;
 
 const visibleOrganization: Prisma.OrganizationWhereInput = {
   verificationStatus: VerificationStatus.VERIFIED,
@@ -43,7 +57,12 @@ const publicTeachingSelect = {
       name: true,
       city: true,
       organization: {
-        select: { id: true, name: true, slug: true, logoUrl: true },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          ...organizationDisplaySelect,
+        },
       },
     },
   },
@@ -75,6 +94,13 @@ export class CatalogService {
     const { media, cover, ...rest } = row;
     return {
       ...rest,
+      branch: {
+        ...rest.branch,
+        organization: await presentOrganizationLogo(
+          this.storage,
+          rest.branch.organization,
+        ),
+      },
       mediaKind: media?.kind ?? 'AUDIO',
       durationSec: media?.durationSec ?? null,
       coverUrl: cover ? await this.storage.signedUrl(cover.originalPath) : null,
@@ -97,26 +123,45 @@ export class CatalogService {
         ? { contains: query.search, mode: 'insensitive' }
         : undefined,
     };
-    const [items, total] = await this.prisma.$transaction([
-      this.prisma.organization.findMany({
+    let rows: Prisma.OrganizationGetPayload<{
+      select: typeof publicOrganizationSelect;
+    }>[];
+    let total: number;
+    if (query.seed) {
+      // Ordre aléatoire stable (graine de l'app)
+      const ids = await this.prisma.organization.findMany({
         where,
-        select: {
-          id: true,
-          name: true,
-          slug: true,
-          description: true,
-          logoUrl: true,
-          country: { select: { iso2: true, name: true } },
-        },
-        orderBy: { name: 'asc' },
-        ...paginate(query),
-      }),
-      this.prisma.organization.count({ where }),
-    ]);
-    return { items, total, page: query.page, limit: query.limit };
+        select: { id: true },
+      });
+      total = ids.length;
+      rows = await seededPage(ids, query.seed, paginate(query), (page) =>
+        this.prisma.organization.findMany({
+          where: { id: { in: page } },
+          select: publicOrganizationSelect,
+        }),
+      );
+    } else {
+      [rows, total] = await this.prisma.$transaction([
+        this.prisma.organization.findMany({
+          where,
+          select: publicOrganizationSelect,
+          orderBy: { name: 'asc' },
+          ...paginate(query),
+        }),
+        this.prisma.organization.count({ where }),
+      ]);
+    }
+    return {
+      items: await Promise.all(
+        rows.map((o) => presentOrganizationLogo(this.storage, o)),
+      ),
+      total,
+      page: query.page,
+      limit: query.limit,
+    };
   }
 
-  async findOrganization(slug: string) {
+  async findOrganization(slug: string, seed?: string) {
     const org = await this.prisma.organization.findFirst({
       where: { ...visibleOrganization, slug },
       select: {
@@ -124,7 +169,7 @@ export class CatalogService {
         name: true,
         slug: true,
         description: true,
-        logoUrl: true,
+        ...organizationDisplaySelect,
         country: { select: { iso2: true, name: true, currencyCode: true } },
         branches: {
           where: { isActive: true },
@@ -142,7 +187,10 @@ export class CatalogService {
       select: { id: true, title: true, type: true, branchId: true },
       orderBy: { createdAt: 'desc' },
     });
-    return { ...org, series };
+    return {
+      ...(await presentOrganizationLogo(this.storage, org)),
+      series: seed ? seededShuffle(series, seed) : series,
+    };
   }
 
   async listTeachings(query: PublicTeachingsQueryDto) {
@@ -162,15 +210,32 @@ export class CatalogService {
         },
       ],
     };
-    const [rows, total] = await this.prisma.$transaction([
-      this.prisma.teaching.findMany({
+    let rows: PublicTeachingRow[];
+    let total: number;
+    if (query.seed && !query.seriesId) {
+      // Ordre aléatoire stable ; dans une série, les épisodes restent dans l'ordre de publication
+      const ids = await this.prisma.teaching.findMany({
         where,
-        select: publicTeachingSelect,
-        orderBy: { publishedAt: 'desc' },
-        ...paginate(query),
-      }),
-      this.prisma.teaching.count({ where }),
-    ]);
+        select: { id: true },
+      });
+      total = ids.length;
+      rows = await seededPage(ids, query.seed, paginate(query), (page) =>
+        this.prisma.teaching.findMany({
+          where: { id: { in: page } },
+          select: publicTeachingSelect,
+        }),
+      );
+    } else {
+      [rows, total] = await this.prisma.$transaction([
+        this.prisma.teaching.findMany({
+          where,
+          select: publicTeachingSelect,
+          orderBy: { publishedAt: 'desc' },
+          ...paginate(query),
+        }),
+        this.prisma.teaching.count({ where }),
+      ]);
+    }
     const items = await Promise.all(rows.map((r) => this.present(r, false)));
     return { items, total, page: query.page, limit: query.limit };
   }
@@ -204,7 +269,14 @@ export class CatalogService {
           select: {
             id: true,
             name: true,
-            organization: { select: { id: true, name: true, slug: true } },
+            organization: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                ...organizationDisplaySelect,
+              },
+            },
           },
         },
       },
@@ -218,6 +290,13 @@ export class CatalogService {
     const { cover, ...rest } = series;
     return {
       ...rest,
+      branch: {
+        ...rest.branch,
+        organization: await presentOrganizationLogo(
+          this.storage,
+          rest.branch.organization,
+        ),
+      },
       coverUrl: cover ? await this.storage.signedUrl(cover.originalPath) : null,
       teachings: await Promise.all(rows.map((r) => this.present(r, false))),
     };

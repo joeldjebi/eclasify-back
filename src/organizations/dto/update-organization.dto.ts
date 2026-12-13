@@ -3,11 +3,12 @@ import {
   IsIn,
   IsOptional,
   IsString,
-  IsUrl,
+  IsUUID,
   MaxLength,
   MinLength,
 } from 'class-validator';
 import { FinancialMode } from '../../generated/prisma/client';
+import { AcronymField } from './acronym';
 
 export class UpdateOrganizationDto {
   @IsOptional()
@@ -21,9 +22,17 @@ export class UpdateOrganizationDto {
   @MaxLength(2000)
   description?: string;
 
+  /** Sigle du ministère (ex : MPV) ; `null` ou "" le retire. */
+  @AcronymField()
+  acronym?: string | null;
+
+  /**
+   * Logo : identifiant d'une image (IMAGE, prête) envoyée via POST /branches/:branchId/media.
+   * `null` retire le logo.
+   */
   @IsOptional()
-  @IsUrl()
-  logoUrl?: string;
+  @IsUUID()
+  logoMediaId?: string | null;
 
   /** Les contenus des branches doivent être validés par l'église mère */
   @IsOptional()
