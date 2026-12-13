@@ -77,6 +77,7 @@ describe('Récupération du compte (e2e)', () => {
   it('nouvelle demande dans la minute : même réponse, pas de nouvel e-mail', async () => {
     const res = await api()
       .post('/api/v1/auth/recovery/request')
+      .set('X-Forwarded-For', '203.0.113.8')
       .send({ email })
       .expect(200);
     expect(res.body).toEqual(generic);
@@ -151,15 +152,19 @@ describe('Récupération du compte (e2e)', () => {
   });
 
   it('limite par adresse IP : 5 demandes par heure (message en français)', async () => {
-    // 3 demandes déjà faites dans ce fichier
-    for (let i = 0; i < 2; i++) {
+    // Trafic venant d'Internet (via Apache, avec X-Forwarded-For) : 5 demandes passent, la 6e est freinée.
+    // Une demande avec X-Forwarded-For a déjà été faite plus haut ; les appels internes sans
+    // X-Forwarded-For (site web côté serveur) ne sont pas comptés.
+    for (let i = 0; i < 4; i++) {
       await api()
         .post('/api/v1/auth/recovery/request')
+        .set('X-Forwarded-For', '203.0.113.8')
         .send({ email: `autre${i}-${email}` })
         .expect(200);
     }
     const res = await api()
       .post('/api/v1/auth/recovery/request')
+      .set('X-Forwarded-For', '203.0.113.8')
       .send({ email })
       .expect(429);
     expect(res.body.message).toMatch(/Patientez quelques secondes/);

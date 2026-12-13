@@ -9,7 +9,11 @@ describe('Limites des codes SMS (e2e)', () => {
   let app: INestApplication<App>;
   const api = () => request(app.getHttpServer());
   const ask = (phone: string) =>
-    api().post('/api/v1/auth/otp/request').send({ country: 'CI', phone });
+    api()
+      .post('/api/v1/auth/otp/request')
+      // Trafic venant d'Internet : Apache ajoute toujours X-Forwarded-For
+      .set('X-Forwarded-For', '203.0.113.7')
+      .send({ country: 'CI', phone });
 
   beforeAll(async () => {
     app = await createTestApp();
