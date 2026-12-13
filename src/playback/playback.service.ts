@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { paginate } from '../common/dto/pagination-query.dto';
+import { QualifiedListensService } from '../engagement/qualified-listens.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CatalogService, visibleTeaching } from '../teachings/catalog.service';
 import { HistoryQueryDto, SaveProgressDto } from './dto/progress.dto';
@@ -22,15 +23,25 @@ export class PlaybackService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly catalog: CatalogService,
+    private readonly qualifiedListens: QualifiedListensService,
   ) {}
 
-  /** Enregistre la position (la plus récente l'emporte). */
+  /**
+   * Enregistre la position (la plus récente l'emporte). Compte aussi une écoute qualifiée
+   * (≥ 25 % de la durée ou ≥ 10 min, une par fidèle, enseignement et jour).
+   */
   async saveProgress(userId: string, teachingId: string, dto: SaveProgressDto) {
     const teaching = await this.prisma.teaching.findFirst({
       where: { AND: [visibleTeaching(), { id: teachingId }] },
       select: { media: { select: { durationSec: true } } },
     });
     if (!teaching) throw new NotFoundException('Enseignement introuvable.');
+    await this.qualifiedListens.record(
+      teachingId,
+      { userId },
+      dto.positionSec,
+      teaching.media?.durationSec,
+    );
 
     const now = new Date();
     const sent = dto.updatedAt ? new Date(dto.updatedAt) : now;
@@ -72,6 +83,7 @@ export class PlaybackService {
     ]);
     const teachings = await this.catalog.presentVisibleByIds(
       rows.map((r) => r.teachingId),
+      userId,
     );
     const items = rows.flatMap(({ teachingId, ...progress }) => {
       const teaching = teachings.get(teachingId);

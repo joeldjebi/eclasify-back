@@ -2,6 +2,7 @@ import { PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayUnique,
   IsArray,
   IsDate,
   IsInt,
@@ -56,6 +57,14 @@ export class CreateTeachingDto {
   @IsOptional()
   @IsUUID()
   coverId?: string | null;
+
+  /** Thèmes de besoin (0 à 3, identifiants de GET /catalog/themes) ; [] pour tout retirer */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3, { message: 'Trois thèmes au maximum.' })
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  themeIds?: string[];
 }
 
 export class UpdateTeachingDto extends PartialType(CreateTeachingDto) {}

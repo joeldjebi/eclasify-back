@@ -1,4 +1,5 @@
-// Données de départ : pays de lancement (Côte d'Ivoire) et ses moyens de paiement.
+// Données de départ : pays de lancement (Côte d'Ivoire) et ses moyens de paiement,
+// thèmes de besoin, compte Super Admin.
 // Les montants sont des valeurs indicatives : le Super Admin saisit les vraies valeurs.
 // Le script est rejouable : il met à jour sans dupliquer.
 import 'dotenv/config';
@@ -8,6 +9,7 @@ import {
   PaymentMethodType,
 } from '../src/generated/prisma/client';
 import { hashPassword } from '../src/auth/password';
+import { DEFAULT_THEMES } from '../src/themes/default-themes';
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
@@ -70,7 +72,24 @@ async function main() {
     `Pays initialisé : ${country.name} (${methods.length} moyens de paiement)`,
   );
 
+  await seedThemes();
   await seedSuperAdmin();
+}
+
+// Thèmes de besoin : créés s'ils manquent ; ceux modifiés par le Super Admin ne sont pas écrasés
+async function seedThemes() {
+  let created = 0;
+  for (const theme of DEFAULT_THEMES) {
+    const existing = await prisma.theme.findUnique({
+      where: { slug: theme.slug },
+    });
+    if (existing) continue;
+    await prisma.theme.create({ data: theme });
+    created++;
+  }
+  console.log(
+    `Thèmes : ${created} créé(s), ${DEFAULT_THEMES.length - created} déjà présent(s)`,
+  );
 }
 
 // Compte Super Admin : créé une seule fois, le mot de passe n'est jamais écrasé

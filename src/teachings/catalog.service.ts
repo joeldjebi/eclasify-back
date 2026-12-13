@@ -2,6 +2,11 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { paginate } from '../common/dto/pagination-query.dto';
 import { seededPage, seededShuffle } from '../common/utils/seeded-order';
 import {
+  ListenerIdentity,
+  QualifiedListensService,
+  QualifyResult,
+} from '../engagement/qualified-listens.service';
+import {
   MediaKind,
   MediaStatus,
   Prisma,
@@ -14,6 +19,7 @@ import {
 } from '../organizations/organization-logo';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { preacherSelect, presentPreacher } from '../users/preacher';
 import {
   coverImageSelect,
   hasVideoThumbnail,
@@ -24,6 +30,19 @@ import {
   PublicOrganizationsQueryDto,
   PublicTeachingsQueryDto,
 } from './dto/teachings-query.dto';
+
+/** Thèmes actifs d'un enseignement, dans l'ordre défini par le Super Admin. */
+export const teachingThemesSelect = {
+  where: { theme: { isActive: true } },
+  orderBy: { theme: { sortOrder: 'asc' } },
+  select: {
+    theme: { select: { id: true, slug: true, name: true, iconKey: true } },
+  },
+} satisfies Prisma.Teaching$themesArgs;
+
+/** Filtre « thème » (slug d'un thème actif). */
+export const withTheme = (slug?: string): Prisma.TeachingWhereInput =>
+  slug ? { themes: { some: { theme: { slug, isActive: true } } } } : {};
 
 /** Un enseignement est visible s'il est publié, daté du passé, dans une branche active d'un ministère vérifié, avec un audio prêt. */
 export const visibleTeaching = (): Prisma.TeachingWhereInput => ({
@@ -43,20 +62,23 @@ const publicOrganizationSelect = {
   description: true,
   ...organizationDisplaySelect,
   country: { select: { iso2: true, name: true } },
+  _count: { select: { follows: true } },
 } satisfies Prisma.OrganizationSelect;
 
 const visibleOrganization: Prisma.OrganizationWhereInput = {
   verificationStatus: VerificationStatus.VERIFIED,
 };
 
-const publicTeachingSelect = {
+export const publicTeachingSelect = {
   id: true,
   title: true,
   description: true,
   bibleReferences: true,
   episodeNumber: true,
   publishedAt: true,
-  preacher: { select: { id: true, firstName: true, lastName: true } },
+  preacher: { select: preacherSelect },
+  themes: teachingThemesSelect,
+  _count: { select: { likes: true } },
   series: {
     select: {
       id: true,
@@ -91,7 +113,7 @@ const publicTeachingSelect = {
   cover: { select: coverImageSelect },
 } satisfies Prisma.TeachingSelect;
 
-type PublicTeachingRow = Prisma.TeachingGetPayload<{
+export type PublicTeachingRow = Prisma.TeachingGetPayload<{
   select: typeof publicTeachingSelect;
 }>;
 
@@ -126,14 +148,20 @@ export class CatalogService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly qualifiedListens: QualifiedListensService,
   ) {}
 
   /**
    * Remplace les chemins de stockage par des liens de lecture temporaires et choisit
    * la pochette (enseignement → série → image de la vidéo → logo → aucune).
+   * `likedByMe` : le fidèle connecté a aimé l'enseignement (false sans connexion).
    */
-  private async present(row: PublicTeachingRow, withStream: boolean) {
-    const { media, cover, series, ...rest } = row;
+  private async present(
+    row: PublicTeachingRow,
+    withStream: boolean,
+    likedByMe: boolean,
+  ) {
+    const { media, cover, series, themes, _count, preacher, ...rest } = row;
     const organization = await presentOrganizationLogo(
       this.storage,
       rest.branch.organization,
@@ -143,6 +171,10 @@ export class CatalogService {
       : null;
     return {
       ...rest,
+      preacher: await presentPreacher(this.storage, preacher),
+      themes: themes.map((t) => t.theme),
+      likeCount: _count.likes,
+      likedByMe,
       series: seriesInfo,
       branch: { ...rest.branch, organization },
       mediaKind: media?.kind ?? 'AUDIO',
@@ -162,7 +194,68 @@ export class CatalogService {
     };
   }
 
-  async listOrganizations(query: PublicOrganizationsQueryDto) {
+  /** Enseignements parmi [ids] aimés par le fidèle connecté. */
+  private async likedSet(viewerId: string | undefined, ids: string[]) {
+    if (!viewerId || ids.length === 0) return new Set<string>();
+    const rows = await this.prisma.like.findMany({
+      where: { userId: viewerId, teachingId: { in: ids } },
+      select: { teachingId: true },
+    });
+    return new Set(rows.map((r) => r.teachingId));
+  }
+
+  /** Présente une liste d'enseignements pour un fidèle (connecté ou non), dans le même ordre. */
+  async presentMany(
+    rows: PublicTeachingRow[],
+    viewerId?: string,
+    withStream = false,
+  ) {
+    const liked = await this.likedSet(
+      viewerId,
+      rows.map((r) => r.id),
+    );
+    return Promise.all(
+      rows.map((r) => this.present(r, withStream, liked.has(r.id))),
+    );
+  }
+
+  /** Abonnements du fidèle connecté parmi ces organisations. */
+  private async followedOrganizations(
+    viewerId: string | undefined,
+    ids: string[],
+  ) {
+    if (!viewerId || ids.length === 0) return new Set<string>();
+    const rows = await this.prisma.follow.findMany({
+      where: { userId: viewerId, organizationId: { in: ids } },
+      select: { organizationId: true },
+    });
+    return new Set(rows.map((r) => r.organizationId));
+  }
+
+  /** Organisation publique : logo, nombre d'abonnés et abonnement du fidèle connecté. */
+  private async presentOrganization<
+    T extends {
+      id: string;
+      logoUrl: string | null;
+      logo: { originalPath: string } | null;
+      _count: { follows: number };
+    },
+  >(org: T, followed: Set<string | null>) {
+    const { _count, ...rest } = await presentOrganizationLogo(
+      this.storage,
+      org,
+    );
+    return {
+      ...rest,
+      followerCount: _count.follows,
+      followedByMe: followed.has(org.id),
+    };
+  }
+
+  async listOrganizations(
+    query: PublicOrganizationsQueryDto,
+    viewerId?: string,
+  ) {
     const where: Prisma.OrganizationWhereInput = {
       ...visibleOrganization,
       country: query.country
@@ -200,9 +293,13 @@ export class CatalogService {
         this.prisma.organization.count({ where }),
       ]);
     }
+    const followed = await this.followedOrganizations(
+      viewerId,
+      rows.map((o) => o.id),
+    );
     return {
       items: await Promise.all(
-        rows.map((o) => presentOrganizationLogo(this.storage, o)),
+        rows.map((o) => this.presentOrganization(o, followed)),
       ),
       total,
       page: query.page,
@@ -210,7 +307,7 @@ export class CatalogService {
     };
   }
 
-  async findOrganization(slug: string, seed?: string) {
+  async findOrganization(slug: string, seed?: string, viewerId?: string) {
     const org = await this.prisma.organization.findFirst({
       where: { ...visibleOrganization, slug },
       select: {
@@ -225,6 +322,7 @@ export class CatalogService {
           select: { id: true, name: true, city: true, parentId: true },
           orderBy: { createdAt: 'asc' },
         },
+        _count: { select: { follows: true } },
       },
     });
     if (!org) throw new NotFoundException('Ministère introuvable.');
@@ -243,7 +341,25 @@ export class CatalogService {
       },
       orderBy: { createdAt: 'desc' },
     });
-    const presented = await presentOrganizationLogo(this.storage, org);
+    const presented = await this.presentOrganization(
+      org,
+      await this.followedOrganizations(viewerId, [org.id]),
+    );
+    // « Nos prédicateurs » : ceux qui ont au moins un enseignement visible dans ce ministère
+    const preacherRows = await this.prisma.user.findMany({
+      where: {
+        teachingsPreached: {
+          some: {
+            AND: [visibleTeaching(), { branch: { organizationId: org.id } }],
+          },
+        },
+      },
+      select: preacherSelect,
+      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+    });
+    const preachers = await Promise.all(
+      preacherRows.map((p) => presentPreacher(this.storage, p)),
+    );
     const series = await Promise.all(
       rows.map(async ({ cover, teachings, ...s }) => ({
         ...s,
@@ -256,11 +372,12 @@ export class CatalogService {
     );
     return {
       ...presented,
+      preachers,
       series: seed ? seededShuffle(series, seed) : series,
     };
   }
 
-  async listTeachings(query: PublicTeachingsQueryDto) {
+  async listTeachings(query: PublicTeachingsQueryDto, viewerId?: string) {
     const where: Prisma.TeachingWhereInput = {
       AND: [
         visibleTeaching(),
@@ -275,6 +392,7 @@ export class CatalogService {
             ? { contains: query.search, mode: 'insensitive' }
             : undefined,
         },
+        withTheme(query.theme),
       ],
     };
     let rows: PublicTeachingRow[];
@@ -303,21 +421,22 @@ export class CatalogService {
         this.prisma.teaching.count({ where }),
       ]);
     }
-    const items = await Promise.all(rows.map((r) => this.present(r, false)));
+    const items = await this.presentMany(rows, viewerId);
     return { items, total, page: query.page, limit: query.limit };
   }
 
   /** Détail d'un enseignement, avec le lien d'écoute. */
-  async findTeaching(id: string) {
+  async findTeaching(id: string, viewerId?: string) {
     const row = await this.prisma.teaching.findFirst({
       where: { AND: [visibleTeaching(), { id }] },
       select: publicTeachingSelect,
     });
     if (!row) throw new NotFoundException('Enseignement introuvable.');
-    return this.present(row, true);
+    const [item] = await this.presentMany([row], viewerId, true);
+    return item;
   }
 
-  async findSeries(id: string) {
+  async findSeries(id: string, viewerId?: string) {
     const series = await this.prisma.series.findFirst({
       where: {
         id,
@@ -368,35 +487,78 @@ export class CatalogService {
         video: rows.find((r) => hasVideoThumbnail(r.media))?.media,
         logoUrl: organization.logoUrl,
       })),
-      teachings: await Promise.all(rows.map((r) => this.present(r, false))),
+      teachings: await this.presentMany(rows, viewerId),
     };
   }
 
-  /** Enregistre une écoute (statistiques), avec ou sans compte. */
+  /** Durée du média d'un enseignement visible (404 s'il ne l'est pas). */
+  private async visibleDuration(teachingId: string) {
+    const teaching = await this.prisma.teaching.findFirst({
+      where: { AND: [visibleTeaching(), { id: teachingId }] },
+      select: { media: { select: { durationSec: true } } },
+    });
+    if (!teaching) throw new NotFoundException('Enseignement introuvable.');
+    return teaching.media?.durationSec ?? null;
+  }
+
+  /**
+   * Enregistre une écoute brute (statistiques), avec ou sans compte ; si la position est
+   * fournie, tente aussi de compter une écoute qualifiée.
+   */
   async recordListen(
     teachingId: string,
-    userId: string | undefined,
+    who: ListenerIdentity,
     secondsListened = 0,
-  ) {
-    const exists = await this.prisma.teaching.count({
-      where: { AND: [visibleTeaching(), { id: teachingId }] },
-    });
-    if (!exists) throw new NotFoundException('Enseignement introuvable.');
+    positionSec?: number,
+  ): Promise<QualifyResult> {
+    const durationSec = await this.visibleDuration(teachingId);
     await this.prisma.listen.create({
-      data: { teachingId, userId, secondsListened },
+      data: { teachingId, userId: who.userId ?? undefined, secondsListened },
     });
+    if (positionSec === undefined) return { qualified: false, counted: false };
+    return this.qualifiedListens.record(
+      teachingId,
+      who,
+      positionSec,
+      durationSec,
+    );
+  }
+
+  /** Écoute qualifiée seule (sans écoute brute) : ≥ 25 % ou ≥ 10 min, une par jour. */
+  async qualifyListen(
+    teachingId: string,
+    who: ListenerIdentity,
+    positionSec: number,
+  ): Promise<QualifyResult> {
+    const durationSec = await this.visibleDuration(teachingId);
+    return this.qualifiedListens.record(
+      teachingId,
+      who,
+      positionSec,
+      durationSec,
+    );
   }
 
   /**
    * Enseignements encore visibles parmi [ids], présentés comme dans le catalogue
-   * (sans lien d'écoute) : utilisé par l'historique d'écoute des fidèles.
+   * (sans lien d'écoute) : historique d'écoute, J'aime, classements, pages Pasteur.
+   * `where` ajoute des filtres (thème, ville…).
    */
-  async presentVisibleByIds(ids: string[]) {
+  async presentVisibleByIds(
+    ids: string[],
+    viewerId?: string,
+    where: Prisma.TeachingWhereInput = {},
+  ) {
+    if (ids.length === 0) return new Map<string, PresentedTeaching>();
     const rows = await this.prisma.teaching.findMany({
-      where: { AND: [visibleTeaching(), { id: { in: ids } }] },
+      where: { AND: [visibleTeaching(), { id: { in: ids } }, where] },
       select: publicTeachingSelect,
     });
-    const items = await Promise.all(rows.map((r) => this.present(r, false)));
+    const items = await this.presentMany(rows, viewerId);
     return new Map(items.map((t) => [t.id, t]));
   }
 }
+
+export type PresentedTeaching = Awaited<
+  ReturnType<CatalogService['presentMany']>
+>[number];

@@ -96,6 +96,8 @@ export class AuthService {
         email: true,
         firstName: true,
         lastName: true,
+        preacherTitle: true,
+        bio: true,
         ...userAvatarSelect,
         isSuperAdmin: true,
         passwordHash: true,

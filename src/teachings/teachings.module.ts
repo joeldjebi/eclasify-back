@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { EngagementModule } from '../engagement/engagement.module';
 import { MediaModule } from '../media/media.module';
 import { CatalogController } from './catalog.controller';
 import { CatalogService } from './catalog.service';
@@ -8,7 +9,7 @@ import { TeachingsController } from './teachings.controller';
 import { TeachingsService } from './teachings.service';
 
 @Module({
-  imports: [MediaModule],
+  imports: [MediaModule, EngagementModule],
   controllers: [TeachingsController, CatalogController],
   providers: [
     TeachingsService,
@@ -16,7 +17,7 @@ import { TeachingsService } from './teachings.service';
     CatalogService,
     DashboardService,
   ],
-  // Présentation des enseignements, réutilisée par l'historique d'écoute
-  exports: [CatalogService],
+  // Présentation des enseignements (historique, J'aime, classements, pages Pasteur)
+  exports: [CatalogService, EngagementModule],
 })
 export class TeachingsModule {}

@@ -1,10 +1,18 @@
+import { Transform } from 'class-transformer';
 import {
   IsEmail,
   IsOptional,
   IsString,
   MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
+
+/** Texte facultatif : espaces retirés, chaîne vide → null (pour effacer). */
+const TrimOrNull = () =>
+  Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || null : value,
+  );
 
 export class UpdateProfileDto {
   @IsOptional()
@@ -23,6 +31,22 @@ export class UpdateProfileDto {
   @IsOptional()
   @IsEmail()
   email?: string;
+
+  /** Titre public de prédicateur, ex : « Pasteur principal » ; null ou "" pour l'effacer */
+  @IsOptional()
+  @TrimOrNull()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(80)
+  preacherTitle?: string | null;
+
+  /** Courte présentation publique (page Pasteur) ; null ou "" pour l'effacer */
+  @IsOptional()
+  @TrimOrNull()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(1000)
+  bio?: string | null;
 }
 
 export class ChangePasswordDto {

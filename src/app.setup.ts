@@ -1,4 +1,8 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import {
+  INestApplication,
+  RequestMethod,
+  ValidationPipe,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -55,7 +59,10 @@ export function configureApp(app: INestApplication) {
     maxAge: 600,
   });
 
-  app.setGlobalPrefix('api/v1');
+  // Les liens de partage courts (/s/:code) restent à la racine du domaine
+  app.setGlobalPrefix('api/v1', {
+    exclude: [{ path: 's/:code', method: RequestMethod.GET }],
+  });
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

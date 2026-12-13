@@ -463,7 +463,12 @@ describe('Contenus : médias, enseignements, catalogue (e2e)', () => {
         .get(`/api/v1/teachings/${teachingId}`)
         .set(bearer(preacher))
         .expect(200);
-      expect(detail.body.stats).toEqual({ listens: 2, secondsListened: 5 });
+      expect(detail.body.stats).toMatchObject({
+        listens: 2,
+        secondsListened: 5,
+        qualifiedListens: 0,
+        likes: 0,
+      });
     });
 
     it('alimente le tableau de bord du back-office', async () => {

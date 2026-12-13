@@ -87,27 +87,34 @@ model User {
   lastName      String?    @map("last_name")
   avatarUrl     String?    @map("avatar_url") // ancien lien externe (remplacé par avatarMediaId)
   avatarMediaId String?    @unique @map("avatar_media_id") @db.Uuid // photo de profil (MediaFile IMAGE, carrée 512 px)
+  preacherTitle String?    @map("preacher_title") @db.VarChar(80) // titre public du prédicateur, ex : « Pasteur principal »
+  bio           String?    @db.VarChar(1000) // présentation publique du prédicateur
   isSuperAdmin  Boolean    @default(false) @map("is_super_admin")
   status        UserStatus @default(ACTIVE)
   createdAt     DateTime   @default(now()) @map("created_at")
   updatedAt     DateTime   @updatedAt @map("updated_at")
 
-  country              Country?       @relation(fields: [countryId], references: [id])
+  country              Country?           @relation(fields: [countryId], references: [id])
   branchRoles          BranchRole[]
-  teachingsPreached    Teaching[]     @relation("TeachingPreacher")
-  teachingsCreated     Teaching[]     @relation("TeachingCreator")
-  teachingsApproved    Teaching[]     @relation("TeachingApprover")
-  follows              Follow[]
+  teachingsPreached    Teaching[]         @relation("TeachingPreacher")
+  teachingsCreated     Teaching[]         @relation("TeachingCreator")
+  teachingsApproved    Teaching[]         @relation("TeachingApprover")
+  follows              Follow[]           @relation("FollowUser")
+  followers            Follow[]           @relation("FollowPreacher") // fidèles qui suivent ce prédicateur
   listens              Listen[]
+  qualifiedListens     QualifiedListen[]
+  likes                Like[]
+  shares               Share[]
+  shareOpens           ShareOpen[]
   playbackProgress     PlaybackProgress[]
   payments             Payment[]
-  withdrawalsRequested Withdrawal[]   @relation("WithdrawalRequester")
-  withdrawalsApproved  Withdrawal[]   @relation("WithdrawalApprover")
+  withdrawalsRequested Withdrawal[]       @relation("WithdrawalRequester")
+  withdrawalsApproved  Withdrawal[]       @relation("WithdrawalApprover")
   auditLogs            AuditLog[]
   refreshTokens        RefreshToken[]
-  organizationsCreated Organization[] @relation("OrganizationCreator")
-  mediaUploaded        MediaFile[]    @relation("MediaUploader")
-  avatar               MediaFile?     @relation("UserAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
+  organizationsCreated Organization[]     @relation("OrganizationCreator")
+  mediaUploaded        MediaFile[]        @relation("MediaUploader")
+  avatar               MediaFile?         @relation("UserAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
 
   @@map("users")
 }
@@ -357,36 +364,160 @@ model Teaching {
   createdAt       DateTime       @default(now()) @map("created_at")
   updatedAt       DateTime       @updatedAt @map("updated_at")
 
-  branch     Branch     @relation(fields: [branchId], references: [id])
-  preacher   User       @relation("TeachingPreacher", fields: [preacherId], references: [id])
-  createdBy  User       @relation("TeachingCreator", fields: [createdById], references: [id])
-  approvedBy User?      @relation("TeachingApprover", fields: [approvedById], references: [id])
-  series     Series?    @relation(fields: [seriesId], references: [id])
-  media      MediaFile? @relation("TeachingMedia", fields: [mediaId], references: [id])
-  cover      MediaFile? @relation("TeachingCover", fields: [coverId], references: [id])
-  listens    Listen[]
-  progress   PlaybackProgress[]
-  payments   Payment[]
+  branch           Branch             @relation(fields: [branchId], references: [id])
+  preacher         User               @relation("TeachingPreacher", fields: [preacherId], references: [id])
+  createdBy        User               @relation("TeachingCreator", fields: [createdById], references: [id])
+  approvedBy       User?              @relation("TeachingApprover", fields: [approvedById], references: [id])
+  series           Series?            @relation(fields: [seriesId], references: [id])
+  media            MediaFile?         @relation("TeachingMedia", fields: [mediaId], references: [id])
+  cover            MediaFile?         @relation("TeachingCover", fields: [coverId], references: [id])
+  listens          Listen[]
+  qualifiedListens QualifiedListen[]
+  likes            Like[]
+  shares           Share[]
+  themes           TeachingTheme[]
+  progress         PlaybackProgress[]
+  payments         Payment[]
 
   @@index([branchId, status, publishedAt])
   @@index([preacherId])
   @@map("teachings")
 }
 
+// Abonnement d'un fidèle : à un ministère, à une branche ou à un prédicateur (une seule cible par ligne)
 model Follow {
   id             String   @id @default(uuid()) @db.Uuid
   userId         String   @map("user_id") @db.Uuid
   organizationId String?  @map("organization_id") @db.Uuid // suivre toute l'organisation
   branchId       String?  @map("branch_id") @db.Uuid // ou une branche précise
+  preacherId     String?  @map("preacher_id") @db.Uuid // ou un prédicateur
   createdAt      DateTime @default(now()) @map("created_at")
 
-  user         User          @relation(fields: [userId], references: [id])
-  organization Organization? @relation(fields: [organizationId], references: [id])
-  branch       Branch?       @relation(fields: [branchId], references: [id])
+  user         User          @relation("FollowUser", fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  preacher     User?         @relation("FollowPreacher", fields: [preacherId], references: [id], onDelete: Cascade)
 
   @@unique([userId, organizationId])
   @@unique([userId, branchId])
+  @@unique([userId, preacherId])
+  @@index([organizationId])
+  @@index([preacherId])
   @@map("follows")
+}
+
+// ─────────────────────────────────────────────
+// Engagement : thèmes, « J'aime », partages, écoutes qualifiées
+// ─────────────────────────────────────────────
+
+// Thème de besoin (Foi, Prière, Famille & couple…), géré par le Super Admin
+model Theme {
+  id        String   @id @default(uuid()) @db.Uuid
+  slug      String   @unique
+  name      String
+  iconKey   String   @map("icon_key") // nom d'icône interprété par les applications
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  teachings TeachingTheme[]
+
+  @@map("themes")
+}
+
+// Thèmes d'un enseignement (0 à 3)
+model TeachingTheme {
+  teachingId String   @map("teaching_id") @db.Uuid
+  themeId    String   @map("theme_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  teaching Teaching @relation(fields: [teachingId], references: [id], onDelete: Cascade)
+  theme    Theme    @relation(fields: [themeId], references: [id], onDelete: Cascade)
+
+  @@id([teachingId, themeId])
+  @@index([themeId])
+  @@map("teaching_themes")
+}
+
+// « J'aime » d'un fidèle connecté (un par enseignement)
+model Like {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  teachingId String   @map("teaching_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teaching Teaching @relation(fields: [teachingId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, teachingId])
+  @@index([teachingId, createdAt])
+  @@index([userId, createdAt])
+  @@map("likes")
+}
+
+enum ShareChannel {
+  WHATSAPP
+  FACEBOOK
+  COPY
+  OTHER
+}
+
+// Lien de partage d'un enseignement (code court). Il ne compte dans les classements
+// que s'il est ouvert par quelqu'un d'autre que la personne qui l'a partagé.
+model Share {
+  id         String        @id @default(uuid()) @db.Uuid
+  code       String        @unique @db.VarChar(16)
+  teachingId String        @map("teaching_id") @db.Uuid
+  userId     String?       @map("user_id") @db.Uuid // auteur du partage, s'il est connecté
+  deviceHash String?       @map("device_hash") @db.VarChar(64) // empreinte de l'appareil (jamais l'identifiant brut)
+  ipHash     String?       @map("ip_hash") @db.VarChar(64) // empreinte de l'adresse IP (jamais l'adresse brute)
+  channel    ShareChannel?
+  createdAt  DateTime      @default(now()) @map("created_at")
+
+  teaching Teaching    @relation(fields: [teachingId], references: [id], onDelete: Cascade)
+  user     User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  opens    ShareOpen[]
+
+  @@index([teachingId, createdAt])
+  @@map("shares")
+}
+
+// Ouverture d'un lien de partage : une par visiteur, par lien et par jour
+model ShareOpen {
+  id          String   @id @default(uuid()) @db.Uuid
+  shareId     String   @map("share_id") @db.Uuid
+  userId      String?  @map("user_id") @db.Uuid // visiteur connecté (ouverture depuis l'app)
+  visitorHash String   @map("visitor_hash") @db.VarChar(64) // empreinte du visiteur (compte, appareil ou adresse IP)
+  day         DateTime @db.Date
+  selfOpen    Boolean  @map("self_open") // ouvert par l'auteur du partage : ne compte pas
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  share Share @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  user  User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([shareId, visitorHash, day])
+  @@index([createdAt])
+  @@map("share_opens")
+}
+
+// Écoute qualifiée (≥ 25 % de la durée ou ≥ 10 min) : une par auditeur, par enseignement et par jour.
+// Sert aux classements (auditeurs uniques) ; les écoutes brutes restent dans « listens ».
+model QualifiedListen {
+  id          String   @id @default(uuid()) @db.Uuid
+  teachingId  String   @map("teaching_id") @db.Uuid
+  userId      String?  @map("user_id") @db.Uuid
+  listenerKey String   @map("listener_key") @db.VarChar(80) // « u:<compte> », « d:<empreinte appareil> » ou « i:<empreinte IP> »
+  day         DateTime @db.Date
+  positionSec Int      @map("position_sec")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  teaching Teaching @relation(fields: [teachingId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([teachingId, listenerKey, day])
+  @@index([createdAt])
+  @@map("qualified_listens")
 }
 
 model Listen {

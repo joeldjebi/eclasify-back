@@ -12,8 +12,10 @@ import { MediaModule } from './media/media.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PlaybackModule } from './playback/playback.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { SocialModule } from './social/social.module';
 import { StorageModule } from './storage/storage.module';
 import { TeachingsModule } from './teachings/teachings.module';
+import { ThemesModule } from './themes/themes.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -33,6 +35,8 @@ import { UsersModule } from './users/users.module';
     MediaModule,
     TeachingsModule,
     PlaybackModule,
+    ThemesModule,
+    SocialModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

@@ -39,6 +39,8 @@ export class ProfileService {
         firstName: dto.firstName?.trim(),
         lastName: dto.lastName?.trim(),
         email,
+        preacherTitle: dto.preacherTitle,
+        bio: dto.bio,
       },
     });
     await this.audit.log({

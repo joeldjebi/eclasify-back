@@ -118,7 +118,14 @@ Les liens d'écoute et d'image expirent après `MEDIA_URL_TTL_MINUTES` (6 h par 
 - L'église mère ne peut être ni déplacée ni désactivée. Une branche ne peut pas être placée sous sa propre sous-branche. Une branche avec des sous-branches actives ne peut pas être désactivée.
 - Le contrôle est centralisé dans `AccessService` (`src/access/`).
 
-Toutes les routes sont préfixées par `/api/v1`. Les montants (`Decimal`) sont renvoyés en chaînes de caractères (`"1000"`) pour ne perdre aucune précision. Les actions du Super Admin sont tracées dans `audit_logs`.
+Toutes les routes sont préfixées par `/api/v1`, sauf la page publique des liens de partage `/s/:code`. Les montants (`Decimal`) sont renvoyés en chaînes de caractères (`"1000"`) pour ne perdre aucune précision. Les actions du Super Admin sont tracées dans `audit_logs`.
+
+## Engagement et classements
+
+- **Écoute qualifiée** : position ≥ 25 % de la durée (plancher 30 s) ou ≥ 10 min ; une par compte (sinon appareil `deviceId`, sinon empreinte IP), par enseignement et par jour. Envoyée par `PUT /me/progress/:id` (connecté), `POST /catalog/teachings/:id/listens` (`positionSec`, `deviceId`) ou `POST /catalog/teachings/:id/listens/qualify`.
+- **Partage** : `POST /catalog/teachings/:id/shares` renvoie un code court et `PUBLIC_SHARE_BASE_URL/<code>` (par défaut `PUBLIC_API_URL/s/<code>`). La page `/s/:code` porte les balises Open Graph et ouvre l'app (`APP_DEEP_LINK_BASE/t/<id>`). Une ouverture compte une fois par visiteur et par jour, jamais celle de l'auteur ni des robots d'aperçu.
+- **Classements** (`GET /catalog/rankings`) : tendances = auditeurs qualifiés + 3 × J'aime + 5 × partages ouverts ; en progression = (auditeurs − période précédente) / (période précédente + 3), au moins 3 auditeurs. L'équipe (tout rôle de branche) de l'église qui publie est exclue. Cache mémoire `RANKINGS_CACHE_TTL_SEC` (300 s).
+- Aucune adresse IP ni identifiant d'appareil n'est stocké en clair (HMAC, clé `ANALYTICS_HASH_SECRET` ou dérivée de `JWT_ACCESS_SECRET`).
 
 ## Scripts
 
@@ -142,7 +149,7 @@ Toutes les routes sont préfixées par `/api/v1`. Les montants (`Decimal`) sont 
 prisma/
   schema.prisma      Modèle de données (V1)
   migrations/        Migrations SQL versionnées
-  seed.ts            Données de départ : Côte d'Ivoire + moyens de paiement
+  seed.ts            Données de départ : Côte d'Ivoire + moyens de paiement, thèmes de besoin, Super Admin
 prisma.config.ts     Configuration Prisma (connexion, seed)
 src/
   app.module.ts      Module racine
@@ -159,6 +166,10 @@ src/
   storage/           Stockage des fichiers (local ou S3), liens signés
   media/             Envoi des fichiers, contrôle des formats, traitement audio (ffmpeg)
   teachings/         Enseignements, séries, validation, catalogue public
+  playback/          Reprise de lecture et historique (PUT /me/progress compte aussi les écoutes qualifiées)
+  engagement/        Écoutes qualifiées, empreintes IP/appareil, indicateurs SQL (hors équipe de l'église)
+  social/            J'aime, partages suivis (/s/:code), abonnements, pages Pasteur, classements
+  themes/            Thèmes de besoin (catalogue + Super Admin)
   generated/prisma/  Client Prisma généré (non versionné)
 ```
 

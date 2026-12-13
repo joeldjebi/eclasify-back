@@ -119,6 +119,37 @@ class EnvironmentVariables {
   @ValidateIf((e: EnvironmentVariables) => e.STORAGE_DRIVER === 's3')
   @IsString()
   S3_SECRET_ACCESS_KEY?: string;
+
+  // ── Partages et classements ──
+  /** Adresse publique des liens de partage (sans « / » final) ; par défaut PUBLIC_API_URL + « /s » */
+  @IsOptional()
+  @IsString()
+  PUBLIC_SHARE_BASE_URL?: string;
+
+  /** Début des liens profonds de l'app, ex : eclesify://app (→ eclesify://app/t/<id>) */
+  @IsString()
+  APP_DEEP_LINK_BASE: string = 'eclesify://app';
+
+  /** Liens des stores affichés sur la page de partage (facultatifs tant que l'app n'est pas publiée) */
+  @IsOptional()
+  @IsString()
+  ANDROID_STORE_URL?: string;
+
+  @IsOptional()
+  @IsString()
+  IOS_STORE_URL?: string;
+
+  /** Clé des empreintes (IP, appareil) ; par défaut dérivée de JWT_ACCESS_SECRET */
+  @IsOptional()
+  @IsString()
+  @MinLength(32)
+  ANALYTICS_HASH_SECRET?: string;
+
+  /** Durée du cache des classements, en secondes (0 = pas de cache) */
+  @IsInt()
+  @Min(0)
+  @Max(3600)
+  RANKINGS_CACHE_TTL_SEC: number = 300;
 }
 
 export type Env = EnvironmentVariables;

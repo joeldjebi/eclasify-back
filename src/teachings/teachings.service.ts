@@ -14,6 +14,10 @@ import {
   TeachingStatus,
   VerificationStatus,
 } from '../generated/prisma/client';
+import {
+  EngagementMetricsService,
+  teachingScope,
+} from '../engagement/engagement-metrics.service';
 import { CoverImageService } from '../media/cover-image.service';
 import { PUBLISHER_ROLES } from '../media/media.service';
 import {
@@ -22,6 +26,7 @@ import {
 } from '../organizations/organization-logo';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { MAX_THEMES_PER_TEACHING } from '../themes/default-themes';
 import { coverImageSelect, resolveCover, videoThumbnailSelect } from './cover';
 import {
   CreateTeachingDto,
@@ -33,7 +38,17 @@ import { BranchTeachingsQueryDto } from './dto/teachings-query.dto';
 import { isManager } from './teaching-access';
 
 const teachingInclude = {
-  preacher: { select: { id: true, firstName: true, lastName: true } },
+  preacher: {
+    select: { id: true, firstName: true, lastName: true, preacherTitle: true },
+  },
+  themes: {
+    orderBy: { theme: { sortOrder: 'asc' } },
+    select: {
+      theme: {
+        select: { id: true, slug: true, name: true, iconKey: true },
+      },
+    },
+  },
   series: {
     select: {
       id: true,
@@ -74,6 +89,7 @@ export class TeachingsService {
     private readonly audit: AuditService,
     private readonly storage: StorageService,
     private readonly covers: CoverImageService,
+    private readonly metrics: EngagementMetricsService,
   ) {}
 
   /**
@@ -81,13 +97,14 @@ export class TeachingsService {
    * (coverUrl carrée, coverWideUrl 16:9, coverSource = origine de l'image).
    */
   private async present(row: TeachingRow) {
-    const { media, cover, series, branch, ...rest } = row;
+    const { media, cover, series, branch, themes, ...rest } = row;
     const { logoUrl } = await presentOrganizationLogo(
       this.storage,
       branch.organization,
     );
     return {
       ...rest,
+      themes: themes.map((t) => t.theme),
       series: series
         ? { id: series.id, title: series.title, type: series.type }
         : null,
@@ -174,17 +191,27 @@ export class TeachingsService {
       teaching.branchId,
       ALL_ROLES,
     );
-    const stats = await this.prisma.listen.aggregate({
-      where: { teachingId },
-      _count: true,
-      _sum: { secondsListened: true },
-    });
+    const [stats, engagement] = await Promise.all([
+      this.prisma.listen.aggregate({
+        where: { teachingId },
+        _count: true,
+        _sum: { secondsListened: true },
+      }),
+      // Depuis la publication, hors équipe de l'église
+      this.metrics.totals(new Date(0), teachingScope.teachings([teachingId])),
+    ]);
     return {
       ...(await this.present(teaching)),
       myRoles,
       stats: {
         listens: stats._count,
         secondsListened: stats._sum.secondsListened ?? 0,
+        qualifiedListens: engagement.qualifiedListens,
+        uniqueListeners: engagement.uniqueListeners,
+        likes: engagement.likes,
+        shares: engagement.shares,
+        openedShares: engagement.openedShares,
+        completionRate: engagement.completionRate,
       },
     };
   }
@@ -206,6 +233,7 @@ export class TeachingsService {
     const preacherId = dto.preacherId ?? userId;
     await this.checkPreacher(userId, myRoles, branchId, preacherId);
     await this.checkLinks(branchId, branch.organizationId, dto);
+    const themeIds = await this.checkThemes(dto.themeIds);
 
     const teaching = await this.prisma.teaching.create({
       data: {
@@ -219,6 +247,9 @@ export class TeachingsService {
         bibleReferences: dto.bibleReferences ?? [],
         mediaId: dto.mediaId,
         coverId: dto.coverId,
+        themes: themeIds?.length
+          ? { create: themeIds.map((themeId) => ({ themeId })) }
+          : undefined,
       },
       include: teachingInclude,
     });
@@ -252,9 +283,20 @@ export class TeachingsService {
       teaching.branch.organizationId,
       dto,
     );
+    const { themeIds: requested, ...fields } = dto;
+    const themeIds = await this.checkThemes(requested, teachingId);
     const updated = await this.prisma.teaching.update({
       where: { id: teachingId },
-      data: dto,
+      data: {
+        ...fields,
+        // Remplace la liste des thèmes quand elle est fournie
+        themes: themeIds
+          ? {
+              deleteMany: {},
+              create: themeIds.map((themeId) => ({ themeId })),
+            }
+          : undefined,
+      },
       include: teachingInclude,
     });
     return this.present(updated);
@@ -429,6 +471,32 @@ export class TeachingsService {
         "Ce prédicateur n'a pas de rôle dans cette branche.",
       );
     }
+  }
+
+  /**
+   * Thèmes demandés : 3 au maximum, existants et actifs (un thème désactivé déjà rattaché
+   * à l'enseignement peut être conservé). Renvoie undefined si la liste n'est pas fournie.
+   */
+  private async checkThemes(themeIds?: string[], teachingId?: string) {
+    if (themeIds === undefined) return undefined;
+    if (themeIds.length > MAX_THEMES_PER_TEACHING) {
+      throw new BadRequestException('Trois thèmes au maximum.');
+    }
+    if (themeIds.length === 0) return [];
+    const found = await this.prisma.theme.findMany({
+      where: {
+        id: { in: themeIds },
+        OR: [
+          { isActive: true },
+          ...(teachingId ? [{ teachings: { some: { teachingId } } }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (found.length !== new Set(themeIds).size) {
+      throw new BadRequestException('Thème inconnu ou désactivé.');
+    }
+    return themeIds;
   }
 
   /** Audio, couverture et série doivent appartenir à la même organisation / branche. */
