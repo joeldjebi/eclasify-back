@@ -161,11 +161,13 @@ export class CatalogService {
    * Remplace les chemins de stockage par des liens de lecture temporaires et choisit
    * la pochette (enseignement → série → image de la vidéo → logo → aucune).
    * `likedByMe` : le fidèle connecté a aimé l'enseignement (false sans connexion).
+   * `listenCount` : écoutes qualifiées depuis toujours (voir QualifiedListensService.countByTeaching).
    */
   private async present(
     row: PublicTeachingRow,
     withStream: boolean,
     likedByMe: boolean,
+    listenCount: number,
   ) {
     const { media, cover, series, themes, _count, preacher, ...rest } = row;
     const organization = await presentOrganizationLogo(
@@ -181,6 +183,8 @@ export class CatalogService {
       themes: themes.map((t) => t.theme),
       likeCount: _count.likes,
       likedByMe,
+      /** Écoutes qualifiées depuis toujours, hors équipe de l'église (« 1,2 k écoutes ») */
+      listenCount,
       /** Commentaires visibles (principaux et réponses) ; 0 si les commentaires sont désactivés */
       commentCount: rest.commentsEnabled ? _count.comments : 0,
       series: seriesInfo,
@@ -218,12 +222,15 @@ export class CatalogService {
     viewerId?: string,
     withStream = false,
   ) {
-    const liked = await this.likedSet(
-      viewerId,
-      rows.map((r) => r.id),
-    );
+    const ids = rows.map((r) => r.id);
+    const [liked, listens] = await Promise.all([
+      this.likedSet(viewerId, ids),
+      this.qualifiedListens.countByTeaching(ids),
+    ]);
     return Promise.all(
-      rows.map((r) => this.present(r, withStream, liked.has(r.id))),
+      rows.map((r) =>
+        this.present(r, withStream, liked.has(r.id), listens.get(r.id) ?? 0),
+      ),
     );
   }
 

@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { isQualifiedListen } from './engagement-rules';
+import { notStaffOf } from './staff-sql';
 import { utcDay, VisitorHasher } from './visitor-hasher';
 
 export type ListenerIdentity = {
@@ -70,5 +72,31 @@ export class QualifiedListensService {
       skipDuplicates: true,
     });
     return { qualified: true, counted: count > 0 };
+  }
+
+  /**
+   * Nombre d'écoutes affiché sur chaque enseignement (« 1,2 k écoutes ») : total, depuis
+   * toujours, des écoutes QUALIFIÉES, avec les mêmes règles anti-triche que les classements :
+   * - une écoute n'est comptée qu'à partir de 25 % de la durée (ou 10 min) ;
+   * - une seule par auditeur (compte, sinon appareil, sinon IP) par enseignement et par jour ;
+   * - les écoutes de l'équipe (tout rôle de branche) de l'église qui publie sont exclues.
+   * Les écoutes brutes (table `listens`) ne comptent pas.
+   *
+   * Une seule requête groupée pour tous les enseignements de la page (pas de N+1) ; elle
+   * s'appuie sur l'index unique (teaching_id, listener_key, day). Pas de cache : le compteur
+   * reste exact juste après une écoute. Les enseignements sans écoute sont absents (→ 0).
+   */
+  async countByTeaching(teachingIds: string[]): Promise<Map<string, number>> {
+    const ids = [...new Set(teachingIds)];
+    if (ids.length === 0) return new Map();
+    const rows = await this.prisma.$queryRaw<{ id: string; n: number }[]>`
+      SELECT ql.teaching_id::text AS id, COUNT(*)::int AS n
+      FROM qualified_listens ql
+      JOIN teachings t ON t.id = ql.teaching_id
+      JOIN branches tb ON tb.id = t.branch_id
+      WHERE ql.teaching_id = ANY(${ids}::uuid[])
+        AND ${notStaffOf(Prisma.raw('ql.user_id'), Prisma.raw('tb.organization_id'))}
+      GROUP BY ql.teaching_id`;
+    return new Map(rows.map((r) => [r.id, r.n]));
   }
 }

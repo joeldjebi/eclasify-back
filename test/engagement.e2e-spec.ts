@@ -317,6 +317,42 @@ describe('Engagement : J’aime, partages, écoutes qualifiées, classements (e2
         await prisma.qualifiedListen.count({ where: { teachingId: t3 } }),
       ).toBe(2);
     });
+
+    it('expose listenCount (écoutes qualifiées hors équipe) en liste et en détail', async () => {
+      const listenCountOf = async (id: string, organizationId: string) => {
+        const detail = await api()
+          .get(`/api/v1/catalog/teachings/${id}`)
+          .expect(200);
+        const list = await api()
+          .get('/api/v1/catalog/teachings')
+          .query({ organizationId, limit: 50 })
+          .expect(200);
+        const row = (
+          list.body.items as { id: string; listenCount: number }[]
+        ).find((t) => t.id === id);
+        expect(row?.listenCount).toBe(detail.body.listenCount);
+        return detail.body.listenCount as number;
+      };
+      // T1 : 2 appareils + 1 fidèle connecté (dédoublonnés par jour) ; T3 : seulement l'équipe
+      expect(await listenCountOf(t1, orgA.id)).toBe(3);
+      expect(await listenCountOf(t3, orgA.id)).toBe(0);
+
+      // B2 : l'écoute du pasteur qui publie ne compte pas…
+      expect(await listenCountOf(b2, orgB.id)).toBe(0);
+      await api()
+        .put(`/api/v1/me/progress/${b2}`)
+        .set(bearer(pastorB))
+        .send({ positionSec: 1200 })
+        .expect(200);
+      expect(await listenCountOf(b2, orgB.id)).toBe(0);
+      // … ni une écoute trop courte …
+      await qualify(b2, { positionSec: 10, deviceId: `dev-c-${tag}` });
+      expect(await listenCountOf(b2, orgB.id)).toBe(0);
+      // … une écoute qualifiée l'incrémente, une seule fois par jour et par auditeur
+      await qualify(b2, { positionSec: 600, deviceId: `dev-c-${tag}` });
+      await qualify(b2, { positionSec: 900, deviceId: `dev-c-${tag}` });
+      expect(await listenCountOf(b2, orgB.id)).toBe(1);
+    });
   });
 
   describe('Partages', () => {
@@ -444,6 +480,12 @@ describe('Engagement : J’aime, partages, écoutes qualifiées, classements (e2
       });
       // T3 (activité de l'équipe uniquement) n'apparaît pas
       expect(res.items.find((i) => i.id === t3)).toBeUndefined();
+      // Compteur d'écoutes depuis toujours (T2 : 1 ; T1 : 3 aujourd’hui + 1 il y a 9 jours)
+      expect(
+        res.items.map(
+          (i) => (i as RankingItem & { listenCount: number }).listenCount,
+        ),
+      ).toEqual([1, 4]);
     });
 
     it('les plus aimées et les plus partagées', async () => {
