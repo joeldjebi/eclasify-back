@@ -2,12 +2,14 @@ import { Module } from '@nestjs/common';
 import { MediaModule } from '../media/media.module';
 import { TeachingsModule } from '../teachings/teachings.module';
 import { AdminAuditLogsService } from './admin-audit-logs.service';
+import { AdminOrganizationInsightsService } from './admin-organization-insights.service';
 import { AdminStatsService } from './admin-stats.service';
 import { AdminTeachingsService } from './admin-teachings.service';
 import { AdminUsersService } from './admin-users.service';
 import {
   AdminAuditLogsController,
   AdminFeaturedController,
+  AdminOrganizationInsightsController,
   AdminStatsController,
   AdminTeachingsController,
   AdminUsersController,
@@ -27,6 +29,7 @@ import { FeaturedService } from './featured.service';
     AdminTeachingsController,
     AdminFeaturedController,
     AdminAuditLogsController,
+    AdminOrganizationInsightsController,
     CatalogFeaturedController,
   ],
   providers: [
@@ -35,6 +38,7 @@ import { FeaturedService } from './featured.service';
     AdminTeachingsService,
     FeaturedService,
     AdminAuditLogsService,
+    AdminOrganizationInsightsService,
   ],
 })
 export class AdminModule {}

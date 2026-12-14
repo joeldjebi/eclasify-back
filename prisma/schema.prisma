@@ -110,6 +110,7 @@ model User {
   likes                Like[]
   shares               Share[]
   shareOpens           ShareOpen[]
+  teachingDownloads    TeachingDownload[]
   playbackProgress     PlaybackProgress[]
   payments             Payment[]
   withdrawalsRequested Withdrawal[]       @relation("WithdrawalRequester")
@@ -408,6 +409,7 @@ model Teaching {
   qualifiedListens QualifiedListen[]
   likes            Like[]
   shares           Share[]
+  downloads        TeachingDownload[]
   themes           TeachingTheme[]
   progress         PlaybackProgress[]
   payments         Payment[]
@@ -634,6 +636,23 @@ model QualifiedListen {
   @@unique([teachingId, listenerKey, day])
   @@index([createdAt])
   @@map("qualified_listens")
+}
+
+// Téléchargement hors ligne réussi dans l'app (ou le site) : une ligne par personne et par
+// enseignement (compte, sinon appareil, sinon IP) ; l'équipe de l'église est exclue au comptage.
+model TeachingDownload {
+  id            String   @id @default(uuid()) @db.Uuid
+  teachingId    String   @map("teaching_id") @db.Uuid
+  userId        String?  @map("user_id") @db.Uuid
+  downloaderKey String   @map("downloader_key") @db.VarChar(80) // « u:<compte> », « d:<empreinte appareil> » ou « i:<empreinte IP> »
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  teaching Teaching @relation(fields: [teachingId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([teachingId, downloaderKey])
+  @@index([createdAt])
+  @@map("teaching_downloads")
 }
 
 model Listen {

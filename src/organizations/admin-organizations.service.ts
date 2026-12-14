@@ -74,6 +74,7 @@ export class AdminOrganizationsService {
             id: true,
             name: true,
             city: true,
+            address: true,
             parentId: true,
             isActive: true,
           },

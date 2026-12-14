@@ -8,6 +8,10 @@ import {
   QualifyResult,
 } from '../engagement/qualified-listens.service';
 import {
+  DownloadResult,
+  TeachingCountersService,
+} from '../engagement/teaching-counters.service';
+import {
   MediaKind,
   MediaStatus,
   Prisma,
@@ -155,6 +159,7 @@ export class CatalogService {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly qualifiedListens: QualifiedListensService,
+    private readonly counters: TeachingCountersService,
   ) {}
 
   /**
@@ -162,12 +167,13 @@ export class CatalogService {
    * la pochette (enseignement → série → image de la vidéo → logo → aucune).
    * `likedByMe` : le fidèle connecté a aimé l'enseignement (false sans connexion).
    * `listenCount` : écoutes qualifiées depuis toujours (voir QualifiedListensService.countByTeaching).
+   * `shareCount`, `downloadCount` : voir TeachingCountersService.
    */
   private async present(
     row: PublicTeachingRow,
     withStream: boolean,
     likedByMe: boolean,
-    listenCount: number,
+    counts: { listenCount: number; shareCount: number; downloadCount: number },
   ) {
     const { media, cover, series, themes, _count, preacher, ...rest } = row;
     const organization = await presentOrganizationLogo(
@@ -184,7 +190,11 @@ export class CatalogService {
       likeCount: _count.likes,
       likedByMe,
       /** Écoutes qualifiées depuis toujours, hors équipe de l'église (« 1,2 k écoutes ») */
-      listenCount,
+      listenCount: counts.listenCount,
+      /** Liens de partage créés, hors équipe de l'église */
+      shareCount: counts.shareCount,
+      /** Personnes ayant téléchargé hors ligne (une fois chacune), hors équipe de l'église */
+      downloadCount: counts.downloadCount,
       /** Commentaires visibles (principaux et réponses) ; 0 si les commentaires sont désactivés */
       commentCount: rest.commentsEnabled ? _count.comments : 0,
       series: seriesInfo,
@@ -223,13 +233,19 @@ export class CatalogService {
     withStream = false,
   ) {
     const ids = rows.map((r) => r.id);
-    const [liked, listens] = await Promise.all([
+    const [liked, listens, shares, downloads] = await Promise.all([
       this.likedSet(viewerId, ids),
       this.qualifiedListens.countByTeaching(ids),
+      this.counters.shareCountByTeaching(ids),
+      this.counters.downloadCountByTeaching(ids),
     ]);
     return Promise.all(
       rows.map((r) =>
-        this.present(r, withStream, liked.has(r.id), listens.get(r.id) ?? 0),
+        this.present(r, withStream, liked.has(r.id), {
+          listenCount: listens.get(r.id) ?? 0,
+          shareCount: shares.get(r.id) ?? 0,
+          downloadCount: downloads.get(r.id) ?? 0,
+        }),
       ),
     );
   }
@@ -537,6 +553,18 @@ export class CatalogService {
       positionSec,
       durationSec,
     );
+  }
+
+  /**
+   * Téléchargement hors ligne réussi (app ou site), avec ou sans compte : compté une fois par
+   * personne (compte, sinon appareil, sinon IP) ; l'équipe de l'église qui publie est exclue.
+   */
+  async recordDownload(
+    teachingId: string,
+    who: ListenerIdentity,
+  ): Promise<DownloadResult> {
+    await this.visibleDuration(teachingId);
+    return this.counters.recordDownload(teachingId, who);
   }
 
   /** Écoute qualifiée seule (sans écoute brute) : ≥ 25 % ou ≥ 10 min, une par jour. */

@@ -19,6 +19,7 @@ import {
 import { Public } from '../common/decorators/public.decorator';
 import { CatalogService } from './catalog.service';
 import {
+  DownloadDto,
   ListenDto,
   PublicOrganizationQueryDto,
   PublicOrganizationsQueryDto,
@@ -117,5 +118,26 @@ export class CatalogController {
       { userId: user?.id, deviceId: dto.deviceId, ip: req.ip },
       dto.positionSec,
     );
+  }
+
+  /**
+   * Signaler un téléchargement hors ligne réussi (avec ou sans compte) : renvoie
+   * `{ counted, downloadCount }`. Une personne n'est comptée qu'une fois par enseignement
+   * (compte, sinon `deviceId`, sinon adresse IP) ; l'équipe de l'église n'est pas comptée.
+   */
+  @Post('teachings/:id/downloads')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  download(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: DownloadDto,
+    @CurrentUser() user: AuthUser | undefined,
+    @Req() req: Request,
+  ) {
+    return this.catalog.recordDownload(id, {
+      userId: user?.id,
+      deviceId: dto.deviceId,
+      ip: req.ip,
+    });
   }
 }

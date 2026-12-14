@@ -14,6 +14,7 @@ import {
   organizationDisplaySelect,
   presentOrganizationLogo,
 } from '../organizations/organization-logo';
+import { TeachingCountersService } from '../engagement/teaching-counters.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { teachingThemesSelect, withTheme } from '../teachings/catalog.service';
@@ -98,6 +99,7 @@ export class AdminTeachingsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    private readonly counters: TeachingCountersService,
   ) {}
 
   /** Présentation commune (liste, détail, mise en avant). */
@@ -163,6 +165,8 @@ export class AdminTeachingsService {
       and.push({ branch: { organizationId: query.organizationId } });
     }
     if (query.preacherId) and.push({ preacherId: query.preacherId });
+    if (query.branchId) and.push({ branchId: query.branchId });
+    if (query.seriesId) and.push({ seriesId: query.seriesId });
     if (query.kind) and.push({ media: { kind: MediaKind[query.kind] } });
     if (query.hidden !== undefined) {
       and.push({ hiddenByAdmin: query.hidden });
@@ -190,8 +194,27 @@ export class AdminTeachingsService {
       }),
       this.prisma.teaching.count({ where }),
     ]);
+    const ids = rows.map((t) => t.id);
+    const [shares, downloads] = await Promise.all([
+      this.counters.shareCountByTeaching(ids),
+      this.counters.downloadCountByTeaching(ids),
+    ]);
     return {
-      items: await Promise.all(rows.map((t) => this.present(t))),
+      items: await Promise.all(
+        rows.map(async (t) => {
+          const item = await this.present(t);
+          return {
+            ...item,
+            counts: {
+              ...item.counts,
+              /** Liens de partage créés, hors équipe de l'église (comme dans l'app) */
+              shares: shares.get(t.id) ?? 0,
+              /** Personnes ayant téléchargé hors ligne, hors équipe de l'église */
+              downloads: downloads.get(t.id) ?? 0,
+            },
+          };
+        }),
+      ),
       total,
       page: query.page,
       limit: query.limit,

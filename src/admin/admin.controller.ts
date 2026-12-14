@@ -25,11 +25,16 @@ import { Public } from '../common/decorators/public.decorator';
 import { SuperAdmin } from '../common/decorators/super-admin.decorator';
 import { MEDIA_RULES } from '../media/media-rules';
 import { AdminAuditLogsService } from './admin-audit-logs.service';
+import { AdminOrganizationInsightsService } from './admin-organization-insights.service';
 import { AdminStatsService } from './admin-stats.service';
 import { AdminTeachingsService } from './admin-teachings.service';
 import { AdminUsersService } from './admin-users.service';
 import {
   AdminAuditLogsQueryDto,
+  AdminOrgPaymentsQueryDto,
+  AdminOrgPreachersQueryDto,
+  AdminOrgSeriesQueryDto,
+  AdminOrgTeamQueryDto,
   AdminStatsQueryDto,
   AdminTeachingsQueryDto,
   AdminUsersQueryDto,
@@ -269,6 +274,70 @@ export class AdminAuditLogsController {
   @Get()
   list(@Query() query: AdminAuditLogsQueryDto) {
     return this.logs.list(query);
+  }
+}
+
+/**
+ * Super Admin : fiche complète d'un ministère (en plus de GET /admin/organizations/:id).
+ * Indicateurs hors équipe de l'église ; listes paginées (page, limit).
+ */
+@ApiTags('Super Admin — Organisations')
+@ApiBearerAuth()
+@SuperAdmin()
+@Controller('admin/organizations/:id')
+export class AdminOrganizationInsightsController {
+  constructor(private readonly insights: AdminOrganizationInsightsService) {}
+
+  /**
+   * Indicateurs clés (depuis toujours et 30 derniers jours), enseignements par statut,
+   * structure (branches, équipe, abonnés), semences, modération, évolution par jour (30 j),
+   * meilleurs enseignements et dernières publications.
+   */
+  @Get('overview')
+  overview(@Param('id', ParseUUIDPipe) id: string) {
+    return this.insights.overview(id);
+  }
+
+  /** Branches (église mère d'abord) : responsables, enseignements, membres, abonnés, écoutes, semences. */
+  @Get('branches')
+  branches(@Param('id', ParseUUIDPipe) id: string) {
+    return this.insights.branches(id);
+  }
+
+  /** Équipe : membres et leurs rôles par branche ; filtres search, role. */
+  @Get('team')
+  team(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: AdminOrgTeamQueryDto,
+  ) {
+    return this.insights.team(id, query);
+  }
+
+  /** Pasteurs : enseignements, écoutes qualifiées, abonnés ; filtre search. */
+  @Get('preachers')
+  preachers(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: AdminOrgPreachersQueryDto,
+  ) {
+    return this.insights.preachers(id, query);
+  }
+
+  /** Séries et podcasts : épisodes, publiés, écoutes ; filtres search, type. */
+  @Get('series')
+  series(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: AdminOrgSeriesQueryDto,
+  ) {
+    return this.insights.series(id, query);
+  }
+
+  /** Semences et finances : synthèse, portefeuilles, retraits, paiements (type SEED par défaut, status). */
+  @Get('finances')
+  finances(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: AdminOrgPaymentsQueryDto,
+  ) {
+    return this.insights.finances(id, query);
   }
 }
 

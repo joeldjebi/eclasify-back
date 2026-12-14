@@ -215,6 +215,13 @@ export class ListenDto {
   deviceId?: string;
 }
 
+/** Téléchargement hors ligne réussi. */
+export class DownloadDto {
+  /** Identifiant d'appareil (fidèle anonyme) : un téléchargement compté par appareil */
+  @DeviceIdField()
+  deviceId?: string;
+}
+
 /** Écoute qualifiée (≥ 25 % de la durée ou ≥ 10 min), sans écoute brute. */
 export class QualifyListenDto {
   /** Position atteinte dans l'enseignement, en secondes */

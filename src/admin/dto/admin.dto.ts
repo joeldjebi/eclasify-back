@@ -24,7 +24,13 @@ import {
   SORT_ORDERS,
   type SortOrder,
 } from '../../common/dto/sort-query';
-import { TeachingStatus } from '../../generated/prisma/client';
+import {
+  BranchRoleType,
+  PaymentStatus,
+  PaymentType,
+  SeriesType,
+  TeachingStatus,
+} from '../../generated/prisma/client';
 
 const trim = () =>
   Transform(({ value }: { value: unknown }) =>
@@ -138,6 +144,16 @@ export class AdminTeachingsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID()
   preacherId?: string;
+
+  /** Enseignements d'une branche */
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+
+  /** Épisodes d'une série */
+  @IsOptional()
+  @IsUUID()
+  seriesId?: string;
 
   /** Slug d'un thème */
   @IsOptional()
@@ -354,4 +370,49 @@ export class AdminAuditLogsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsDateString()
   to?: string;
+}
+
+// ── Fiche d'un ministère ──────────────────────
+
+/** Équipe d'un ministère : recherche (nom, téléphone, e-mail), filtre par rôle. */
+export class AdminOrgTeamQueryDto extends PaginationQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  search?: string;
+
+  @IsOptional()
+  @IsEnum(BranchRoleType)
+  role?: BranchRoleType;
+}
+
+/** Pasteurs (prédicateurs) d'un ministère : recherche par nom. */
+export class AdminOrgPreachersQueryDto extends PaginationQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  search?: string;
+}
+
+/** Séries et podcasts d'un ministère. */
+export class AdminOrgSeriesQueryDto extends PaginationQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  search?: string;
+
+  @IsOptional()
+  @IsEnum(SeriesType)
+  type?: SeriesType;
+}
+
+/** Paiements reçus par un ministère (semences par défaut). */
+export class AdminOrgPaymentsQueryDto extends PaginationQueryDto {
+  @IsOptional()
+  @IsEnum(PaymentType)
+  type?: PaymentType;
+
+  @IsOptional()
+  @IsEnum(PaymentStatus)
+  status?: PaymentStatus;
 }
