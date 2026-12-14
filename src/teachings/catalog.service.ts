@@ -22,6 +22,7 @@ import {
   organizationDisplaySelect,
   presentOrganizationLogo,
 } from '../organizations/organization-logo';
+import { liveOrganizationIds } from '../lives/live-presenter';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { preacherSelect, presentPreacher } from '../users/preacher';
@@ -271,7 +272,7 @@ export class CatalogService {
       logo: { originalPath: string } | null;
       _count: { follows: number };
     },
-  >(org: T, followed: Set<string | null>) {
+  >(org: T, followed: Set<string | null>, live: Set<string>) {
     const { _count, ...rest } = await presentOrganizationLogo(
       this.storage,
       org,
@@ -280,6 +281,7 @@ export class CatalogService {
       ...rest,
       followerCount: _count.follows,
       followedByMe: followed.has(org.id),
+      isLive: live.has(org.id),
     };
   }
 
@@ -328,9 +330,13 @@ export class CatalogService {
       viewerId,
       rows.map((o) => o.id),
     );
+    const live = await liveOrganizationIds(
+      this.prisma,
+      rows.map((o) => o.id),
+    );
     return {
       items: await Promise.all(
-        rows.map((o) => this.presentOrganization(o, followed)),
+        rows.map((o) => this.presentOrganization(o, followed, live)),
       ),
       total,
       page: query.page,
@@ -347,6 +353,9 @@ export class CatalogService {
         slug: true,
         description: true,
         ...organizationDisplaySelect,
+        youtubeChannelUrl: true,
+        facebookPageUrl: true,
+        tiktokUsername: true,
         country: { select: { iso2: true, name: true, currencyCode: true } },
         branches: {
           where: { isActive: true },
@@ -375,6 +384,7 @@ export class CatalogService {
     const presented = await this.presentOrganization(
       org,
       await this.followedOrganizations(viewerId, [org.id]),
+      await liveOrganizationIds(this.prisma, [org.id]),
     );
     // « Nos prédicateurs » : ceux qui ont au moins un enseignement visible dans ce ministère
     const preacherRows = await this.prisma.user.findMany({

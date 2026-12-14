@@ -34,6 +34,26 @@ Serveur partagé avec d'autres projets : Eclesify vit dans **son propre compte c
 bash /home/eclesify/app/api/deploy/scripts/deploy.sh && systemctl restart eclesify-api
 ```
 
+## Lives et temps réel (WebSocket)
+
+Les lives sont diffusés en temps réel par Socket.IO (`wss://api.3virgules.online/socket.io/`, namespace `/realtime`).
+Apache doit faire passer les WebSockets (une seule fois, en root) :
+
+```bash
+# 1. Module WebSocket du relais (EasyApache 4)
+apt-get install -y ea-apache24-mod-proxy-wstunnel   # Ubuntu (dnf install -y ea-apache24-mod_proxy_wstunnel sur AlmaLinux)
+apachectl -M | grep -E 'proxy_wstunnel|rewrite'      # doit afficher les deux modules
+# 2. Recopier le relais mis à jour (std et ssl)
+cp /home/eclesify/app/api/deploy/apache/api-proxy.conf /etc/apache2/conf.d/userdata/std/2_4/eclesify/api.3virgules.online/eclesify-proxy.conf
+cp /home/eclesify/app/api/deploy/apache/api-proxy.conf /etc/apache2/conf.d/userdata/ssl/2_4/eclesify/api.3virgules.online/eclesify-proxy.conf
+/scripts/rebuildhttpdconf && apachectl -t && /scripts/restartsrv_httpd
+# 3. Vérifier (doit répondre « 0{"sid":… »)
+curl -s "https://api.3virgules.online/socket.io/?EIO=4&transport=polling" | head -c 80
+```
+
+Ajoutez `https://front.3virgules.online` à `CORS_ORIGINS` (le site s'y connecte directement), et,
+facultativement, `YOUTUBE_API_KEY` pour détecter automatiquement le début et la fin des lives YouTube.
+
 ## Commandes utiles
 
 | Besoin | Commande |

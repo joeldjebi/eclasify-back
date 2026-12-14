@@ -14,6 +14,8 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 @Injectable()
 export class AppThrottlerGuard extends ThrottlerGuard {
   protected async shouldSkip(context: ExecutionContext): Promise<boolean> {
+    // Temps réel (Socket.IO) : pas de limite par requête HTTP
+    if (context.getType() !== 'http') return true;
     const req = context.switchToHttp().getRequest<Request>();
     const socketIp = req.socket?.remoteAddress ?? '';
     if (LOOPBACK.has(socketIp) && !req.headers['x-forwarded-for']) return true;

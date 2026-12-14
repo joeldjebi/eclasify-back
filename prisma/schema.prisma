@@ -206,6 +206,10 @@ model Organization {
   financialMode          FinancialMode      @default(DECENTRALIZED) @map("financial_mode")
   parentSharePercent     Decimal?           @map("parent_share_percent") @db.Decimal(5, 2) // mode SHARED : part de l'église mère
   requireContentApproval Boolean            @default(false) @map("require_content_approval")
+  // Chaînes de diffusion en direct (facultatives), affichées aux fidèles
+  youtubeChannelUrl      String?            @map("youtube_channel_url") @db.VarChar(300)
+  facebookPageUrl        String?            @map("facebook_page_url") @db.VarChar(300)
+  tiktokUsername         String?            @map("tiktok_username") @db.VarChar(60)
   createdAt              DateTime           @default(now()) @map("created_at")
   updatedAt              DateTime           @updatedAt @map("updated_at")
 
@@ -216,6 +220,7 @@ model Organization {
   follows   Follow[]
   media     MediaFile[]            @relation("OrganizationMedia")
   logo      MediaFile?             @relation("OrganizationLogo", fields: [logoMediaId], references: [id], onDelete: SetNull)
+  lives     LiveStream[]
 
   @@index([verificationStatus])
   @@map("organizations")
@@ -265,6 +270,7 @@ model Branch {
   follows      Follow[]
   payments     Payment[]
   wallet       Wallet?
+  lives        LiveStream[]
 
   @@index([organizationId])
   @@index([parentId])
@@ -912,4 +918,50 @@ model FeaturedCollectionItem {
   @@id([collectionId, teachingId])
   @@index([teachingId])
   @@map("featured_collection_items")
+}
+
+// ─────────────────────────────────────────────
+// Lives : diffusions YouTube, Facebook et TikTok relayées sur Eclesify
+// ─────────────────────────────────────────────
+
+enum LivePlatform {
+  YOUTUBE
+  FACEBOOK
+  TIKTOK
+}
+
+enum LiveStatus {
+  SCHEDULED // programmé
+  LIVE // en direct
+  ENDED // terminé
+}
+
+model LiveStream {
+  id                String       @id @default(uuid()) @db.Uuid
+  organizationId    String       @map("organization_id") @db.Uuid
+  branchId          String?      @map("branch_id") @db.Uuid // vide : tout le ministère (église mère)
+  platform          LivePlatform
+  url               String       @db.VarChar(600) // lien collé par l'église
+  videoId           String?      @map("video_id") @db.VarChar(40) // identifiant YouTube extrait du lien
+  title             String       @db.VarChar(160)
+  description       String?      @db.VarChar(2000)
+  status            LiveStatus   @default(SCHEDULED)
+  scheduledAt       DateTime?    @map("scheduled_at")
+  startedAt         DateTime?    @map("started_at")
+  endedAt           DateTime?    @map("ended_at")
+  createdById       String?      @map("created_by_id") @db.Uuid
+  // Masqué par le Super Admin (modération plateforme) : absent des pages publiques
+  hiddenByAdmin     Boolean      @default(false) @map("hidden_by_admin")
+  adminHiddenReason String?      @map("admin_hidden_reason") @db.VarChar(500)
+  adminHiddenAt     DateTime?    @map("admin_hidden_at")
+  youtubeCheckedAt  DateTime?    @map("youtube_checked_at") // dernière vérification YouTube (si clé API)
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([status, scheduledAt])
+  @@index([organizationId, status])
+  @@map("live_streams")
 }

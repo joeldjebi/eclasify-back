@@ -270,6 +270,12 @@ class EnvironmentVariables {
   @Min(0)
   @Max(3600)
   RANKINGS_CACHE_TTL_SEC: number = 300;
+
+  // ── Lives ──
+  /** Clé YouTube Data API v3 (facultative) : détection automatique du début et de la fin des lives YouTube */
+  @IsOptional()
+  @IsString()
+  YOUTUBE_API_KEY?: string;
 }
 
 export type Env = EnvironmentVariables;

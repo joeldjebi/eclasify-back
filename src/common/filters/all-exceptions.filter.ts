@@ -47,6 +47,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger('Erreurs');
 
   catch(exception: unknown, host: ArgumentsHost) {
+    // Temps réel (Socket.IO) : pas de réponse HTTP à écrire
+    if (host.getType() !== 'http') {
+      this.logger.warn(`Temps réel : ${String(exception)}`);
+      return;
+    }
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request & { id?: string }>();

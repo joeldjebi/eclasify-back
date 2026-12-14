@@ -34,7 +34,7 @@ export class ActivityService {
         OR (a.entity_type = 'comment' AND a.entity_id IN (
               SELECT c.id::text FROM comments c JOIN teachings t ON t.id = c.teaching_id
               JOIN branches b ON b.id = t.branch_id WHERE b.organization_id = ${org}))
-        OR (a.entity_type IN ('user', 'media') AND a.data ->> 'organizationId' = ${organizationId})
+        OR (a.entity_type IN ('user', 'media', 'live') AND a.data ->> 'organizationId' = ${organizationId})
       )
       ${query.entityType ? Prisma.sql`AND a.entity_type = ${query.entityType}` : Prisma.empty}
       ${query.action ? Prisma.sql`AND (a.action = ${query.action} OR a.action LIKE ${`${query.action}.%`})` : Prisma.empty}
@@ -112,7 +112,12 @@ export class ActivityService {
           select: { id: true, teaching: { select: { title: true } } },
         }),
       ]);
+    const lives = await this.prisma.liveStream.findMany({
+      where: { id: { in: idsOf('live') } },
+      select: { id: true, title: true },
+    });
     const labels = new Map<string, string>();
+    lives.forEach((l) => labels.set(l.id, l.title));
     teachings.forEach((t) => labels.set(t.id, t.title));
     series.forEach((s) => labels.set(s.id, s.title));
     branches.forEach((b) => labels.set(b.id, b.name));

@@ -9,6 +9,11 @@ import {
 } from 'class-validator';
 import { FinancialMode } from '../../generated/prisma/client';
 import { AcronymField } from './acronym';
+import {
+  FacebookPageField,
+  TiktokUsernameField,
+  YoutubeChannelField,
+} from './live-channels';
 
 export class UpdateOrganizationDto {
   @IsOptional()
@@ -43,4 +48,16 @@ export class UpdateOrganizationDto {
   @IsOptional()
   @IsIn([FinancialMode.CENTRALIZED, FinancialMode.DECENTRALIZED])
   financialMode?: FinancialMode;
+
+  /** Chaîne YouTube (lives) ; `null` ou "" la retire. */
+  @YoutubeChannelField()
+  youtubeChannelUrl?: string | null;
+
+  /** Page Facebook (lives) ; `null` ou "" la retire. */
+  @FacebookPageField()
+  facebookPageUrl?: string | null;
+
+  /** Nom d'utilisateur TikTok, sans @ ; `null` ou "" le retire. */
+  @TiktokUsernameField()
+  tiktokUsername?: string | null;
 }
