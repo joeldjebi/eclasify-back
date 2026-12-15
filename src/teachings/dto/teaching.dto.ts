@@ -7,6 +7,7 @@ import {
   IsBoolean,
   IsDate,
   IsInt,
+  IsISO8601,
   IsOptional,
   IsString,
   IsUUID,
@@ -31,15 +32,27 @@ export class CreateTeachingDto {
   @IsUUID()
   preacherId?: string;
 
-  /** Série ou podcast de la même branche */
+  /** Série ou podcast de la même branche ; null pour détacher l'enseignement de sa série */
   @IsOptional()
   @IsUUID()
-  seriesId?: string;
+  seriesId?: string | null;
 
+  /** Numéro d'épisode dans la série ; null pour le retirer */
   @IsOptional()
   @IsInt()
   @Min(1)
-  episodeNumber?: number;
+  episodeNumber?: number | null;
+
+  /** Jour où le message a été prêché (AAAA-MM-JJ) ; null pour l'effacer */
+  @IsOptional()
+  @IsISO8601(
+    { strict: true, strictSeparator: true },
+    { message: 'Indiquez la date du message au format AAAA-MM-JJ.' },
+  )
+  @MaxLength(10, {
+    message: 'Indiquez la date du message au format AAAA-MM-JJ.',
+  })
+  preachedOn?: string | null;
 
   /** Versets de référence, ex : ["Jean 3:16", "Psaumes 23"] */
   @IsOptional()

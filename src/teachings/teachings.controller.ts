@@ -222,6 +222,15 @@ export class TeachingsController {
     return this.teachings.create(user.id, branchId, dto);
   }
 
+  /** Mes messages seuls en cours de préparation (brouillons créés par moi, 5 plus récents). */
+  @Get('organizations/:orgId/teaching-drafts')
+  listMyDrafts(
+    @CurrentUser() user: AuthUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ) {
+    return this.teachings.listMyDrafts(user.id, orgId);
+  }
+
   /** Enseignements en attente de validation (administrateur de l'organisation). */
   @Get('organizations/:orgId/teachings/pending')
   listPending(

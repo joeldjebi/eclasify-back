@@ -82,6 +82,15 @@ const teachingInclude = {
   },
 } satisfies Prisma.TeachingInclude;
 
+/** Nombre de brouillons proposés à la reprise. */
+const MY_DRAFTS_LIMIT = 5;
+
+/** « 2026-12-14 » → date du jour (UTC minuit) ; null efface, undefined ne change rien. */
+function toDay(value: string | null | undefined): Date | null | undefined {
+  if (value === undefined || value === null) return value;
+  return new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
+}
+
 type TeachingRow = Prisma.TeachingGetPayload<{
   include: typeof teachingInclude;
 }>;
@@ -314,6 +323,43 @@ export class TeachingsService {
     return this.presentAll(rows);
   }
 
+  /**
+   * Mes messages seuls en cours de préparation dans l'organisation (« Reprendre… ») :
+   * brouillons que j'ai créés, hors épisodes d'un envoi groupé, du plus récent au plus ancien.
+   */
+  async listMyDrafts(userId: string, organizationId: string) {
+    const accessible = await this.access.accessibleBranchIds(
+      userId,
+      organizationId,
+    );
+    if (accessible.length === 0) {
+      throw new ForbiddenException(
+        "Vous n'avez pas accès à cette organisation.",
+      );
+    }
+    const rows = await this.prisma.teaching.findMany({
+      where: {
+        branchId: { in: accessible },
+        createdById: userId,
+        status: TeachingStatus.DRAFT,
+        batchDraftId: null,
+      },
+      select: {
+        id: true,
+        title: true,
+        updatedAt: true,
+        reviewNote: true,
+        episodeNumber: true,
+        branch: { select: { id: true, name: true } },
+        series: { select: { id: true, title: true, type: true } },
+        media: { select: { kind: true, status: true, durationSec: true } },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: MY_DRAFTS_LIMIT,
+    });
+    return rows;
+  }
+
   async findOne(userId: string, teachingId: string) {
     const teaching = await this.prisma.teaching.findUniqueOrThrow({
       where: { id: teachingId },
@@ -382,7 +428,8 @@ export class TeachingsService {
         title: dto.title,
         description: dto.description,
         seriesId: dto.seriesId,
-        episodeNumber: dto.episodeNumber,
+        episodeNumber: dto.seriesId ? dto.episodeNumber : null,
+        preachedOn: toDay(dto.preachedOn),
         bibleReferences: dto.bibleReferences ?? [],
         mediaId: dto.mediaId,
         coverId: dto.coverId,
@@ -423,12 +470,15 @@ export class TeachingsService {
       teaching.branch.organizationId,
       dto,
     );
-    const { themeIds: requested, ...fields } = dto;
+    const { themeIds: requested, preachedOn, ...fields } = dto;
     const themeIds = await this.checkThemes(requested, teachingId);
+    // Détaché de sa série : il n'a plus de numéro d'épisode
+    if (dto.seriesId === null) fields.episodeNumber = null;
     const updated = await this.prisma.teaching.update({
       where: { id: teachingId },
       data: {
         ...fields,
+        preachedOn: toDay(preachedOn),
         // Remplace la liste des thèmes quand elle est fournie
         themes: themeIds
           ? {
@@ -439,6 +489,29 @@ export class TeachingsService {
       },
       include: teachingInclude,
     });
+    // Rattaché à une série en préparation alors qu'il est déjà publié : la série devient visible
+    if (
+      dto.seriesId &&
+      dto.seriesId !== teaching.seriesId &&
+      updated.status === TeachingStatus.PUBLISHED
+    ) {
+      await this.revealSeries(dto.seriesId);
+    }
+    if (dto.seriesId !== undefined && dto.seriesId !== teaching.seriesId) {
+      await this.audit.log({
+        actorId: userId,
+        action: dto.seriesId
+          ? 'teaching.series_attach'
+          : 'teaching.series_detach',
+        entityType: 'teaching',
+        entityId: teachingId,
+        data: {
+          from: teaching.seriesId,
+          to: dto.seriesId,
+          episodeNumber: updated.episodeNumber,
+        },
+      });
+    }
     if (
       dto.commentsEnabled !== undefined &&
       dto.commentsEnabled !== teaching.commentsEnabled
@@ -667,7 +740,11 @@ export class TeachingsService {
   private async checkLinks(
     branchId: string,
     organizationId: string,
-    dto: { mediaId?: string; coverId?: string | null; seriesId?: string },
+    dto: {
+      mediaId?: string;
+      coverId?: string | null;
+      seriesId?: string | null;
+    },
   ) {
     if (dto.mediaId) {
       const media = await this.prisma.mediaFile.findUnique({

@@ -2,7 +2,12 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { AccessService, ALL_ROLES } from '../access/access.service';
 import { AuditService } from '../common/audit/audit.service';
 import { searchWords } from '../common/dto/sort-query';
-import { MediaKind, MediaStatus, Prisma } from '../generated/prisma/client';
+import {
+  MediaKind,
+  MediaStatus,
+  Prisma,
+  TeachingStatus,
+} from '../generated/prisma/client';
 import { CoverImageService } from '../media/cover-image.service';
 import {
   organizationDisplaySelect,
@@ -81,7 +86,73 @@ export class SeriesService {
         { createdAt: 'desc' },
       ],
     });
-    return Promise.all(rows.map((r) => this.present(r)));
+    const episodes = await this.episodeInfo(rows.map((r) => r.id));
+    return Promise.all(
+      rows.map(async (r) => ({
+        ...(await this.present(r)),
+        ...episodes(r.id),
+      })),
+    );
+  }
+
+  /**
+   * Pour chaque série : dernier épisode (numéro le plus élevé, hors archives), dont le
+   * prédicateur et les thèmes servent de valeurs par défaut au suivant, et numéro proposé
+   * pour le prochain épisode (le plus grand numéro + 1).
+   */
+  private async episodeInfo(seriesIds: string[]) {
+    if (seriesIds.length === 0) return () => ({});
+    const [maxima, lasts] = await Promise.all([
+      this.prisma.teaching.groupBy({
+        by: ['seriesId'],
+        where: { seriesId: { in: seriesIds } },
+        _max: { episodeNumber: true },
+        _count: true,
+      }),
+      this.prisma.teaching.findMany({
+        where: {
+          seriesId: { in: seriesIds },
+          status: { not: TeachingStatus.ARCHIVED },
+        },
+        distinct: ['seriesId'],
+        orderBy: [
+          { seriesId: 'asc' },
+          { episodeNumber: { sort: 'desc', nulls: 'last' } },
+          { createdAt: 'desc' },
+        ],
+        select: {
+          id: true,
+          seriesId: true,
+          title: true,
+          episodeNumber: true,
+          status: true,
+          publishedAt: true,
+          createdAt: true,
+          preacherId: true,
+          themes: { select: { themeId: true } },
+        },
+      }),
+    ]);
+    return (seriesId: string) => {
+      const max = maxima.find((m) => m.seriesId === seriesId);
+      const last = lasts.find((l) => l.seriesId === seriesId);
+      const highest = Math.max(max?._max.episodeNumber ?? 0, 0);
+      return {
+        nextEpisodeNumber: (highest || (max?._count ?? 0)) + 1,
+        lastEpisode: last
+          ? {
+              id: last.id,
+              title: last.title,
+              episodeNumber: last.episodeNumber,
+              status: last.status,
+              publishedAt: last.publishedAt,
+              createdAt: last.createdAt,
+              preacherId: last.preacherId,
+              themeIds: last.themes.map((t) => t.themeId),
+            }
+          : null,
+      };
+    };
   }
 
   /** Supprimer une série vide (responsable de la branche) ; ses épisodes doivent d'abord être retirés. */
@@ -162,7 +233,11 @@ export class SeriesService {
       entityId: series.id,
       data: { title: dto.title, draft: draft ?? false },
     });
-    return this.present(series);
+    return {
+      ...(await this.present(series)),
+      nextEpisodeNumber: 1,
+      lastEpisode: null,
+    };
   }
 
   async update(userId: string, seriesId: string, dto: UpdateSeriesDto) {

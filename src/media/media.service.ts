@@ -123,13 +123,11 @@ export class MediaService {
     ) {
       throw new ForbiddenException("Vous n'avez pas accès à ce fichier.");
     }
-    // Image : lien d'aperçu temporaire (prévisualisation de la pochette dans le back-office)
+    // Lien temporaire vers le fichier d'origine : aperçu de la pochette, écoute ou visionnage
+    // avant publication dans le back-office (comme pour les épisodes d'un envoi groupé)
     return {
       ...media,
-      previewUrl:
-        media.kind === MediaKind.IMAGE
-          ? await this.storage.signedUrl(originalPath)
-          : null,
+      previewUrl: await this.storage.signedUrl(originalPath),
     };
   }
 }

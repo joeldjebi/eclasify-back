@@ -420,6 +420,8 @@ model Teaching {
   batchDraftId      String?        @map("batch_draft_id") @db.Uuid // épisode d'un envoi groupé pas encore envoyé
   title             String
   description       String?
+  // Jour où le message a été prêché (culte, réunion…) ; distinct de la date de publication
+  preachedOn        DateTime?      @map("preached_on") @db.Date
   bibleReferences   String[]       @map("bible_references")
   mediaId           String?        @map("media_id") @db.Uuid
   coverId           String?        @map("cover_id") @db.Uuid

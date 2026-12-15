@@ -324,14 +324,23 @@ describe('Envoi groupé d’une série : brouillon serveur et envoi final (e2e)'
 
   it('envoie tous les épisodes d’un coup (un maintenant, un programmé)', async () => {
     const future = new Date(Date.now() + 7 * 86_400_000).toISOString();
-    await saveDraft(pastor, seriesId, {
+    // Chaque épisode porte son propre message : petite description propre à l'épisode
+    const summaries = [
+      'Comment la foi se met en action au quotidien.',
+      'Persévérer quand la réponse tarde.',
+    ];
+    const saved = await saveDraft(pastor, seriesId, {
       episodes: episodes.map((e, i) => ({
         id: e.id,
         title: e.title,
+        description: summaries[i],
         mediaId: e.media.id,
         scheduledAt: i === 1 ? future : null,
       })),
     }).expect(200);
+    expect(
+      saved.body.episodes.map((e: { description: string }) => e.description),
+    ).toEqual(summaries);
     await api()
       .post(`/api/v1/series/${seriesId}/draft/publish`)
       .set(bearer(pastor))
@@ -366,6 +375,20 @@ describe('Envoi groupé d’une série : brouillon serveur et envoi final (e2e)'
       .get(`/api/v1/catalog/series/${seriesId}`)
       .expect(200);
     expect(catalog.body.teachings ?? catalog.body.episodes).toHaveLength(1);
+    // La description de chaque épisode est conservée à l'envoi, et visible dans l'app
+    const stored = await prisma.teaching.findMany({
+      where: { id: { in: res.body.episodes.map((e: { id: string }) => e.id) } },
+      select: { id: true, description: true },
+    });
+    expect(
+      res.body.episodes.map(
+        (e: { id: string }) => stored.find((x) => x.id === e.id)?.description,
+      ),
+    ).toEqual(summaries);
+    const visible = await api()
+      .get(`/api/v1/catalog/teachings/${res.body.episodes[0].id}`)
+      .expect(200);
+    expect(visible.body.description).toBe(summaries[0]);
 
     // Un second clic ne crée rien de plus
     await api()
