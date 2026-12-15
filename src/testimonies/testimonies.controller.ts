@@ -16,6 +16,7 @@ import {
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
+import { NonEmptyQueryDto } from '../common/dto/non-empty-query.dto';
 import { SuperAdmin } from '../common/decorators/super-admin.decorator';
 import {
   AdminTestimoniesQueryDto,
@@ -151,11 +152,15 @@ export class TestimoniesController {
     return this.moderation.pendingCount(user, orgId);
   }
 
-  /** « Pour ce que vous vivez » : `{ items: [{ slug, label, shortLabel, icon, themeSlug }] }`. */
+  /**
+   * « Pour ce que vous vivez » : `{ items: [{ slug, label, shortLabel, icon, themeSlug,
+   * themeName, teachingCount }] }`. `?nonEmpty=true` : seulement les besoins dont le thème
+   * a au moins un enseignement visible (onglets de l'accueil).
+   */
   @Public()
   @Get('catalog/needs')
-  needs() {
-    return this.testimonies.needs();
+  needs(@Query() query: NonEmptyQueryDto) {
+    return this.testimonies.needs(query.nonEmpty === true);
   }
 }
 

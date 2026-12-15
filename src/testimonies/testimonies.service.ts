@@ -179,16 +179,36 @@ export class TestimoniesService {
     return { text: TESTIMONY_CHARTER };
   }
 
-  /** « Pour ce que vous vivez » : situations de vie, chacune ouvrant la page d'un thème actif. */
-  async needs() {
+  /**
+   * « Pour ce que vous vivez » : situations de vie, chacune ouvrant la page d'un thème actif,
+   * avec le nombre d'enseignements visibles de ce thème (`teachingCount`).
+   * [nonEmpty] : seulement les besoins dont le thème a au moins un enseignement visible.
+   */
+  async needs(nonEmpty = false) {
     const rows = await this.prisma.lifeNeed.findMany({
-      where: { isActive: true, theme: { isActive: true } },
+      where: {
+        isActive: true,
+        theme: {
+          isActive: true,
+          ...(nonEmpty
+            ? { teachings: { some: { teaching: visibleTeaching() } } }
+            : {}),
+        },
+      },
       select: {
         slug: true,
         label: true,
         shortLabel: true,
         iconKey: true,
-        theme: { select: { slug: true, name: true } },
+        theme: {
+          select: {
+            slug: true,
+            name: true,
+            _count: {
+              select: { teachings: { where: { teaching: visibleTeaching() } } },
+            },
+          },
+        },
       },
       orderBy: [{ sortOrder: 'asc' }, { shortLabel: 'asc' }],
     });
@@ -200,6 +220,7 @@ export class TestimoniesService {
         icon: r.iconKey,
         themeSlug: r.theme.slug,
         themeName: r.theme.name,
+        teachingCount: r.theme._count.teachings,
       })),
     };
   }

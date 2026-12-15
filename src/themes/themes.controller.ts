@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
@@ -15,6 +16,7 @@ import {
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
+import { NonEmptyQueryDto } from '../common/dto/non-empty-query.dto';
 import { SuperAdmin } from '../common/decorators/super-admin.decorator';
 import { CreateThemeDto, UpdateThemeDto } from './dto/theme.dto';
 import { ThemesService } from './themes.service';
@@ -26,10 +28,14 @@ import { ThemesService } from './themes.service';
 export class CatalogThemesController {
   constructor(private readonly themes: ThemesService) {}
 
-  /** Thèmes actifs, dans l'ordre, avec `teachingCount` (enseignements visibles). */
+  /**
+   * Thèmes actifs, dans l'ordre, avec `teachingCount` (enseignements visibles).
+   * `?nonEmpty=true` : seulement ceux qui ont au moins un enseignement visible (Explorer, accueil).
+   * Sans paramètre, tous les thèmes actifs (choix des thèmes dans le back-office).
+   */
   @Get()
-  list() {
-    return this.themes.listPublic();
+  list(@Query() query: NonEmptyQueryDto) {
+    return this.themes.listPublic(query.nonEmpty === true);
   }
 }
 

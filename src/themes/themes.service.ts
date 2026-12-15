@@ -21,10 +21,19 @@ export class ThemesService {
     private readonly audit: AuditService,
   ) {}
 
-  /** Thèmes actifs, avec le nombre d'enseignements visibles de chacun. */
-  async listPublic() {
+  /**
+   * Thèmes actifs, avec le nombre d'enseignements visibles de chacun.
+   * [nonEmpty] : seulement les thèmes qui ont au moins un enseignement visible
+   * (publié, non masqué, ministère vérifié, média prêt).
+   */
+  async listPublic(nonEmpty = false) {
     const rows = await this.prisma.theme.findMany({
-      where: { isActive: true },
+      where: {
+        isActive: true,
+        ...(nonEmpty
+          ? { teachings: { some: { teaching: visibleTeaching() } } }
+          : {}),
+      },
       select: {
         id: true,
         slug: true,
