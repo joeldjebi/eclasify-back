@@ -29,6 +29,9 @@ function concernsOrganization(organizationId: string): Prisma.Sql {
     OR (a.entity_type = 'comment' AND a.entity_id IN (
           SELECT c.id::text FROM comments c JOIN teachings t ON t.id = c.teaching_id
           JOIN branches b ON b.id = t.branch_id WHERE b.organization_id = ${org}))
+    OR (a.entity_type = 'testimony' AND a.entity_id IN (
+          SELECT x.id::text FROM testimonies x JOIN teachings t ON t.id = x.teaching_id
+          JOIN branches b ON b.id = t.branch_id WHERE b.organization_id = ${org}))
     OR (a.entity_type = 'organization_document' AND a.entity_id IN (
           SELECT d.id::text FROM organization_documents d WHERE d.organization_id = ${org}))
     OR (a.data ->> 'organizationId' = ${organizationId})
@@ -158,6 +161,7 @@ export class AdminAuditLogsService {
       themes,
       collections,
       documents,
+      testimonies,
     ] = await Promise.all([
       this.prisma.organization.findMany({
         where: { id: { in: ids('organization') } },
@@ -207,6 +211,10 @@ export class AdminAuditLogsService {
           organization: { select: { name: true } },
         },
       }),
+      this.prisma.testimony.findMany({
+        where: { id: { in: ids('testimony') } },
+        select: { id: true, teaching: { select: { title: true } } },
+      }),
     ]);
     const labels = new Map<string, string>();
     organizations.forEach((o) => labels.set(o.id, o.name));
@@ -223,6 +231,9 @@ export class AdminAuditLogsService {
     comments.forEach((c) =>
       labels.set(c.id, `Commentaire sur « ${c.teaching.title} »`),
     );
+    testimonies.forEach((x) =>
+      labels.set(x.id, `Témoignage sur « ${x.teaching.title} »`),
+    );
     countries.forEach((c) => labels.set(c.id, c.name));
     themes.forEach((t) => labels.set(t.id, t.name));
     collections.forEach((c) => labels.set(c.id, c.title));
@@ -238,28 +249,38 @@ export class AdminAuditLogsService {
   ) {
     const ids = (t: string) => this.idsOf(rows, t);
     const orgSelect = { select: { id: true, name: true, acronym: true } };
-    const [orgs, branches, teachings, series, documents] = await Promise.all([
-      this.prisma.organization.findMany({
-        where: { id: { in: ids('organization') } },
-        select: { id: true, name: true, acronym: true },
-      }),
-      this.prisma.branch.findMany({
-        where: { id: { in: ids('branch') } },
-        select: { id: true, organization: orgSelect },
-      }),
-      this.prisma.teaching.findMany({
-        where: { id: { in: ids('teaching') } },
-        select: { id: true, branch: { select: { organization: orgSelect } } },
-      }),
-      this.prisma.series.findMany({
-        where: { id: { in: ids('series') } },
-        select: { id: true, branch: { select: { organization: orgSelect } } },
-      }),
-      this.prisma.organizationDocument.findMany({
-        where: { id: { in: ids('organization_document') } },
-        select: { id: true, organization: orgSelect },
-      }),
-    ]);
+    const [orgs, branches, teachings, series, documents, testimonies] =
+      await Promise.all([
+        this.prisma.organization.findMany({
+          where: { id: { in: ids('organization') } },
+          select: { id: true, name: true, acronym: true },
+        }),
+        this.prisma.branch.findMany({
+          where: { id: { in: ids('branch') } },
+          select: { id: true, organization: orgSelect },
+        }),
+        this.prisma.teaching.findMany({
+          where: { id: { in: ids('teaching') } },
+          select: { id: true, branch: { select: { organization: orgSelect } } },
+        }),
+        this.prisma.series.findMany({
+          where: { id: { in: ids('series') } },
+          select: { id: true, branch: { select: { organization: orgSelect } } },
+        }),
+        this.prisma.organizationDocument.findMany({
+          where: { id: { in: ids('organization_document') } },
+          select: { id: true, organization: orgSelect },
+        }),
+        this.prisma.testimony.findMany({
+          where: { id: { in: ids('testimony') } },
+          select: {
+            id: true,
+            teaching: {
+              select: { branch: { select: { organization: orgSelect } } },
+            },
+          },
+        }),
+      ]);
     type Org = { id: string; name: string; acronym: string | null };
     const map = new Map<string, Org>();
     orgs.forEach((o) => map.set(`organization:${o.id}`, o));
@@ -270,6 +291,9 @@ export class AdminAuditLogsService {
     series.forEach((s) => map.set(`series:${s.id}`, s.branch.organization));
     documents.forEach((d) =>
       map.set(`organization_document:${d.id}`, d.organization),
+    );
+    testimonies.forEach((x) =>
+      map.set(`testimony:${x.id}`, x.teaching.branch.organization),
     );
     return map;
   }

@@ -5,6 +5,7 @@ import { AudienceService } from './audience.service';
 import { CatalogController } from './catalog.controller';
 import { CatalogService } from './catalog.service';
 import { DashboardService } from './dashboard.service';
+import { SeriesDraftsService } from './series-drafts.service';
 import { SeriesService } from './series.service';
 import { TeachingsController } from './teachings.controller';
 import { TeachingsService } from './teachings.service';
@@ -15,6 +16,7 @@ import { TeachingsService } from './teachings.service';
   providers: [
     TeachingsService,
     SeriesService,
+    SeriesDraftsService,
     CatalogService,
     DashboardService,
     AudienceService,

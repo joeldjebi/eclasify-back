@@ -21,7 +21,10 @@ import {
   CreateLiveDto,
   DetectLiveDto,
   ManageLivesQueryDto,
+  LiveTrustDto,
   ModerateLiveDto,
+  PendingLivesQueryDto,
+  ReviewLiveDto,
   PublicLivesQueryDto,
   UpdateLiveDto,
 } from './dto/lives.dto';
@@ -140,6 +143,32 @@ export class AdminLivesController {
     @Query() query: ManageLivesQueryDto,
   ) {
     return this.lives.listForAdmin(id, query);
+  }
+
+  /** File « Lives à valider » (PENDING par défaut ; `pending` : nombre en attente). */
+  @Get('lives/review')
+  listReview(@Query() query: PendingLivesQueryDto) {
+    return this.lives.listPendingReview(query);
+  }
+
+  /** Approuver ou refuser (motif obligatoire) un live d'une église non autorisée. */
+  @Patch('lives/:id/review')
+  review(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewLiveDto,
+  ) {
+    return this.lives.review(user.id, id, dto);
+  }
+
+  /** « Autoriser les lives sans validation » pour un ministère (audité). */
+  @Patch('organizations/:id/live-trust')
+  setLiveTrust(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: LiveTrustDto,
+  ) {
+    return this.lives.setLiveTrust(user.id, id, dto.liveTrusted);
   }
 
   /** Terminer, masquer (motif obligatoire) ou réafficher un live. */

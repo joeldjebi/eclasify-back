@@ -497,6 +497,7 @@ export class TeachingsService {
           },
       include: teachingInclude,
     });
+    if (!needsApproval) await this.revealSeries(updated.seriesId);
     await this.audit.log({
       actorId: userId,
       action: needsApproval ? 'teaching.submit' : 'teaching.publish',
@@ -526,6 +527,7 @@ export class TeachingsService {
       },
       include: teachingInclude,
     });
+    await this.revealSeries(updated.seriesId);
     await this.audit.log({
       actorId: userId,
       action: 'teaching.approve',
@@ -568,6 +570,15 @@ export class TeachingsService {
       entityId: teachingId,
     });
     return this.present(updated);
+  }
+
+  /** Une série préparée par l'envoi groupé devient visible dès qu'un de ses épisodes est publié. */
+  private async revealSeries(seriesId: string | null) {
+    if (!seriesId) return;
+    await this.prisma.series.updateMany({
+      where: { id: seriesId, isDraft: true },
+      data: { isDraft: false },
+    });
   }
 
   // ── Règles ──────────────────────────────────

@@ -42,7 +42,7 @@ export class AdminStatsService {
 
   /** Éléments à traiter (badge du menu et cartes « À traiter »). */
   async pending() {
-    const [byStatus, documents, reportedComments, failedMedia] =
+    const [byStatus, documents, reportedComments, failedMedia, pendingLives] =
       await Promise.all([
         this.prisma.organization.groupBy({
           by: ['verificationStatus'],
@@ -53,6 +53,7 @@ export class AdminStatsService {
         }),
         this.prisma.comment.count({ where: reportedCommentsWhere }),
         this.prisma.mediaFile.count({ where: { status: MediaStatus.FAILED } }),
+        this.prisma.liveStream.count({ where: { reviewStatus: 'PENDING' } }),
       ]);
     const organizationsByStatus: Record<VerificationStatus, number> = {
       PENDING: 0,
@@ -71,6 +72,8 @@ export class AdminStatsService {
       documents,
       reportedComments,
       failedMedia,
+      /** Lives d'églises non autorisées en attente de validation */
+      pendingLives,
     };
   }
 

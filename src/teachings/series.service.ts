@@ -150,8 +150,9 @@ export class SeriesService {
   async create(userId: string, branchId: string, dto: CreateSeriesDto) {
     await this.access.assertBranchRole(userId, branchId, MANAGER_ROLES);
     await this.checkCover(branchId, dto.coverId);
+    const { draft, ...fields } = dto;
     const series = await this.prisma.series.create({
-      data: { ...dto, branchId },
+      data: { ...fields, isDraft: draft ?? false, branchId },
       include: seriesInclude,
     });
     await this.audit.log({
@@ -159,7 +160,7 @@ export class SeriesService {
       action: 'series.create',
       entityType: 'series',
       entityId: series.id,
-      data: { title: dto.title },
+      data: { title: dto.title, draft: draft ?? false },
     });
     return this.present(series);
   }

@@ -66,6 +66,26 @@ export class TeachingCountersService {
   }
 
   /**
+   * « Ce message m'a aidé » : fidèles ayant réagi (une réaction par personne), hors équipe de
+   * l'église qui publie.
+   */
+  async helpedCountByTeaching(
+    teachingIds: string[],
+  ): Promise<Map<string, number>> {
+    const ids = [...new Set(teachingIds)];
+    if (ids.length === 0) return new Map();
+    const rows = await this.prisma.$queryRaw<{ id: string; n: number }[]>`
+      SELECT i.teaching_id::text AS id, COUNT(*)::int AS n
+      FROM teaching_impacts i
+      JOIN teachings t ON t.id = i.teaching_id
+      JOIN branches tb ON tb.id = t.branch_id
+      WHERE i.teaching_id = ANY(${ids}::uuid[])
+        AND ${notStaffOf(Prisma.raw('i.user_id'), Prisma.raw('tb.organization_id'))}
+      GROUP BY i.teaching_id`;
+    return new Map(rows.map((r) => [r.id, r.n]));
+  }
+
+  /**
    * Enregistre un téléchargement réussi (l'enseignement doit être visible : à vérifier avant).
    * Dédoublonné par personne (index unique teaching_id + downloader_key) ; l'équipe est
    * enregistrée mais exclue du compteur.

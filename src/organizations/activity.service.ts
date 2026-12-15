@@ -34,6 +34,9 @@ export class ActivityService {
         OR (a.entity_type = 'comment' AND a.entity_id IN (
               SELECT c.id::text FROM comments c JOIN teachings t ON t.id = c.teaching_id
               JOIN branches b ON b.id = t.branch_id WHERE b.organization_id = ${org}))
+        OR (a.entity_type = 'testimony' AND a.entity_id IN (
+              SELECT x.id::text FROM testimonies x JOIN teachings t ON t.id = x.teaching_id
+              JOIN branches b ON b.id = t.branch_id WHERE b.organization_id = ${org}))
         OR (a.entity_type IN ('user', 'media', 'live') AND a.data ->> 'organizationId' = ${organizationId})
       )
       ${query.entityType ? Prisma.sql`AND a.entity_type = ${query.entityType}` : Prisma.empty}

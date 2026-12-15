@@ -21,6 +21,7 @@ import { SmsModule } from './sms/sms.module';
 import { SocialModule } from './social/social.module';
 import { StorageModule } from './storage/storage.module';
 import { TeachingsModule } from './teachings/teachings.module';
+import { TestimoniesModule } from './testimonies/testimonies.module';
 import { ThemesModule } from './themes/themes.module';
 import { UsersModule } from './users/users.module';
 
@@ -50,6 +51,7 @@ import { UsersModule } from './users/users.module';
     SocialModule,
     CommentsModule,
     LivesModule,
+    TestimoniesModule,
     AdminModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],

@@ -12,7 +12,11 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
-import { LivePlatform, LiveStatus } from '../../generated/prisma/client';
+import {
+  LivePlatform,
+  LiveReviewStatus,
+  LiveStatus,
+} from '../../generated/prisma/client';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -141,4 +145,40 @@ export class ModerateLiveDto {
     message: 'Le motif est trop long (500 caractères maximum).',
   })
   reason?: string;
+}
+
+/** Validation Eclesify d'un live (Super Admin). */
+export class ReviewLiveDto {
+  @IsIn(['approve', 'reject'], {
+    message: 'Action attendue : approve ou reject.',
+  })
+  action!: 'approve' | 'reject';
+
+  /** Motif (obligatoire pour refuser), communiqué à l'église */
+  @ValidateIf((o: ReviewLiveDto) => o.action === 'reject')
+  @Transform(trim)
+  @IsString({ message: 'Indiquez le motif du refus.' })
+  @MinLength(3, {
+    message: 'Indiquez le motif du refus (3 caractères minimum).',
+  })
+  @MaxLength(500, {
+    message: 'Le motif est trop long (500 caractères maximum).',
+  })
+  reason?: string;
+}
+
+export class PendingLivesQueryDto extends PaginationQueryDto {
+  /** PENDING (par défaut), APPROVED ou REJECTED */
+  @IsOptional()
+  @IsEnum(LiveReviewStatus)
+  reviewStatus?: LiveReviewStatus;
+
+  @IsOptional()
+  @IsUUID()
+  organizationId?: string;
+}
+
+export class LiveTrustDto {
+  @IsBoolean({ message: 'Indiquez true ou false.' })
+  liveTrusted!: boolean;
 }

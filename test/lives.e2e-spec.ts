@@ -126,6 +126,12 @@ describe('Lives (e2e)', () => {
       .set(bearer(superAdmin))
       .send({ status: 'VERIFIED' })
       .expect(200);
+    // Église autorisée : ses lives sont publiés sans validation (voir live-review.e2e-spec.ts)
+    await api()
+      .patch(`/api/v1/admin/organizations/${orgId}/live-trust`)
+      .set(bearer(superAdmin))
+      .send({ liveTrusted: true })
+      .expect(200);
 
     yopId = (
       await api()

@@ -174,7 +174,12 @@ export class CatalogService {
     row: PublicTeachingRow,
     withStream: boolean,
     likedByMe: boolean,
-    counts: { listenCount: number; shareCount: number; downloadCount: number },
+    counts: {
+      listenCount: number;
+      shareCount: number;
+      downloadCount: number;
+      helpedCount: number;
+    },
   ) {
     const { media, cover, series, themes, _count, preacher, ...rest } = row;
     const organization = await presentOrganizationLogo(
@@ -196,6 +201,8 @@ export class CatalogService {
       shareCount: counts.shareCount,
       /** Personnes ayant téléchargé hors ligne (une fois chacune), hors équipe de l'église */
       downloadCount: counts.downloadCount,
+      /** « Ce message m'a aidé » : fidèles ayant réagi, hors équipe de l'église */
+      helpedCount: counts.helpedCount,
       /** Commentaires visibles (principaux et réponses) ; 0 si les commentaires sont désactivés */
       commentCount: rest.commentsEnabled ? _count.comments : 0,
       series: seriesInfo,
@@ -234,11 +241,12 @@ export class CatalogService {
     withStream = false,
   ) {
     const ids = rows.map((r) => r.id);
-    const [liked, listens, shares, downloads] = await Promise.all([
+    const [liked, listens, shares, downloads, helped] = await Promise.all([
       this.likedSet(viewerId, ids),
       this.qualifiedListens.countByTeaching(ids),
       this.counters.shareCountByTeaching(ids),
       this.counters.downloadCountByTeaching(ids),
+      this.counters.helpedCountByTeaching(ids),
     ]);
     return Promise.all(
       rows.map((r) =>
@@ -246,6 +254,7 @@ export class CatalogService {
           listenCount: listens.get(r.id) ?? 0,
           shareCount: shares.get(r.id) ?? 0,
           downloadCount: downloads.get(r.id) ?? 0,
+          helpedCount: helped.get(r.id) ?? 0,
         }),
       ),
     );
@@ -368,6 +377,7 @@ export class CatalogService {
     if (!org) throw new NotFoundException('Ministère introuvable.');
     const rows = await this.prisma.series.findMany({
       where: {
+        isDraft: false,
         branch: { organizationId: org.id, isActive: true },
         teachings: { some: visibleTeaching() },
       },
@@ -481,6 +491,8 @@ export class CatalogService {
     const series = await this.prisma.series.findFirst({
       where: {
         id,
+        // Série en cours de préparation (envoi groupé pas encore envoyé) : introuvable dans l'app
+        isDraft: false,
         branch: {
           isActive: true,
           organization: visibleOrganization,

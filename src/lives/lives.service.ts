@@ -12,6 +12,7 @@ import { paginate } from '../common/dto/pagination-query.dto';
 import {
   BranchRoleType,
   LivePlatform,
+  LiveReviewStatus,
   LiveStatus,
   Prisma,
   VerificationStatus,
@@ -22,7 +23,9 @@ import {
   CreateLiveDto,
   ManageLivesQueryDto,
   ModerateLiveDto,
+  PendingLivesQueryDto,
   PublicLivesQueryDto,
+  ReviewLiveDto,
   UpdateLiveDto,
 } from './dto/lives.dto';
 import {
@@ -313,6 +316,10 @@ export class LivesService {
       }),
       this.prisma.liveStream.count({ where }),
     ]);
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { liveTrusted: true },
+    });
     return {
       items: await Promise.all(
         sortLives(rows).map((r) => presentManagedLive(this.storage, r)),
@@ -320,6 +327,8 @@ export class LivesService {
       total,
       page: query.page,
       limit: query.limit,
+      /** Église autorisée à publier ses lives sans validation Eclesify */
+      liveTrusted: org?.liveTrusted ?? false,
     };
   }
 
@@ -332,7 +341,7 @@ export class LivesService {
   async create(userId: string, organizationId: string, dto: CreateLiveDto) {
     const org = await this.prisma.organization.findUnique({
       where: { id: organizationId },
-      select: { id: true },
+      select: { id: true, liveTrusted: true },
     });
     if (!org) throw new NotFoundException('Ministère introuvable.');
     const branchId = await this.resolveBranch(
@@ -365,12 +374,17 @@ export class LivesService {
         scheduledAt: dto.startNow ? now : scheduledAt,
         startedAt: dto.startNow ? now : null,
         createdById: userId,
+        // Église non autorisée : relu par l'équipe Eclesify avant d'être visible
+        reviewStatus: org.liveTrusted
+          ? LiveReviewStatus.APPROVED
+          : LiveReviewStatus.PENDING,
       },
       select: liveSelect,
     });
     await this.log(userId, 'live.create', created, {
       platform: created.platform,
       status: created.status,
+      reviewStatus: created.reviewStatus,
     });
     this.emit(
       created,
@@ -391,6 +405,13 @@ export class LivesService {
       data.url = link.url;
       data.videoId = link.videoId;
       data.youtubeCheckedAt = null;
+      // Nouveau lien d'une église non autorisée : nouvelle validation Eclesify
+      if (link.url !== row.url && !row.organization.liveTrusted) {
+        data.reviewStatus = LiveReviewStatus.PENDING;
+        data.reviewReason = null;
+        data.reviewedAt = null;
+        data.reviewedById = null;
+      }
     }
     if (dto.title !== undefined) data.title = dto.title;
     if (dto.description !== undefined) data.description = dto.description;
@@ -418,9 +439,16 @@ export class LivesService {
     });
     await this.log(userId, 'live.update', updated, {
       fields: Object.keys(dto),
+      ...(updated.reviewStatus !== row.reviewStatus
+        ? { reviewStatus: updated.reviewStatus }
+        : {}),
     });
-    if (updated.status !== LiveStatus.ENDED)
-      this.emit(updated, REALTIME_EVENTS.updated);
+    if (updated.status !== LiveStatus.ENDED) {
+      // Repassé en validation : il disparaît pour les fidèles qui le voyaient
+      if (isPubliclyVisible(row) && !isPubliclyVisible(updated))
+        this.emitEnded(row);
+      else this.emit(updated, REALTIME_EVENTS.updated);
+    }
     return presentManagedLive(this.storage, updated);
   }
 
@@ -534,6 +562,125 @@ export class LivesService {
     return presentManagedLive(this.storage, await this.load(id));
   }
 
+  // ── Validation Eclesify ─────────────────────
+
+  /** File « Lives à valider » (les plus anciens d'abord), tous ministères. */
+  async listPendingReview(query: PendingLivesQueryDto) {
+    await this.refreshOnRead();
+    const where: Prisma.LiveStreamWhereInput = {
+      reviewStatus: query.reviewStatus ?? LiveReviewStatus.PENDING,
+      ...(query.organizationId ? { organizationId: query.organizationId } : {}),
+    };
+    const [rows, total, pending] = await this.prisma.$transaction([
+      this.prisma.liveStream.findMany({
+        where,
+        select: liveSelect,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        ...paginate(query),
+      }),
+      this.prisma.liveStream.count({ where }),
+      this.prisma.liveStream.count({
+        where: { reviewStatus: LiveReviewStatus.PENDING },
+      }),
+    ]);
+    return {
+      items: await Promise.all(
+        rows.map(async (r) => ({
+          ...(await presentManagedLive(this.storage, r)),
+          organizationTrusted: r.organization.liveTrusted,
+        })),
+      ),
+      total,
+      page: query.page,
+      limit: query.limit,
+      pending,
+    };
+  }
+
+  /** Lives en attente de validation (badge de la console). */
+  pendingReviewCount() {
+    return this.prisma.liveStream.count({
+      where: { reviewStatus: LiveReviewStatus.PENDING },
+    });
+  }
+
+  /**
+   * Approuver (le live devient visible : live.started si son heure est passée, sinon
+   * live.scheduled) ou refuser (motif obligatoire, communiqué à l'église).
+   */
+  async review(adminId: string, id: string, dto: ReviewLiveDto) {
+    const row = await this.load(id);
+    const approve = dto.action === 'approve';
+    if (!approve && !dto.reason)
+      throw new BadRequestException(
+        "Indiquez le motif du refus : il sera communiqué à l'église.",
+      );
+    const updated = await this.prisma.liveStream.update({
+      where: { id },
+      data: {
+        reviewStatus: approve
+          ? LiveReviewStatus.APPROVED
+          : LiveReviewStatus.REJECTED,
+        reviewReason: approve ? null : dto.reason,
+        reviewedAt: new Date(),
+        reviewedById: adminId,
+      },
+      select: liveSelect,
+    });
+    await this.log(adminId, approve ? 'live.approve' : 'live.reject', row, {
+      reason: dto.reason ?? null,
+    });
+    if (!approve) {
+      if (isPubliclyVisible(row) && row.status !== LiveStatus.ENDED)
+        this.emitEnded(row);
+    } else if (row.reviewStatus !== LiveReviewStatus.APPROVED) {
+      const now = new Date();
+      if (
+        updated.status === LiveStatus.SCHEDULED &&
+        updated.scheduledAt &&
+        updated.scheduledAt <= now &&
+        updated.scheduledAt.getTime() > now.getTime() - LIVE_MAX_DURATION_MS
+      ) {
+        // L'heure est passée pendant la validation : il passe en direct maintenant
+        await this.transition(updated, {
+          status: LiveStatus.LIVE,
+          startedAt: now,
+        });
+      } else if (updated.status === LiveStatus.LIVE)
+        this.emit(updated, REALTIME_EVENTS.started);
+      else if (updated.status === LiveStatus.SCHEDULED)
+        this.emit(updated, REALTIME_EVENTS.scheduled);
+    }
+    return presentManagedLive(this.storage, await this.load(id));
+  }
+
+  /** Autoriser (ou non) un ministère à publier ses lives sans validation. */
+  async setLiveTrust(
+    adminId: string,
+    organizationId: string,
+    trusted: boolean,
+  ) {
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { id: true, liveTrusted: true },
+    });
+    if (!org) throw new NotFoundException('Ministère introuvable.');
+    await this.prisma.organization.update({
+      where: { id: organizationId },
+      data: { liveTrusted: trusted },
+    });
+    await this.audit.log({
+      actorId: adminId,
+      action: trusted
+        ? 'organization.live_trust_grant'
+        : 'organization.live_trust_revoke',
+      entityType: 'organization',
+      entityId: organizationId,
+      data: { previous: org.liveTrusted, liveTrusted: trusted },
+    });
+    return { organizationId, liveTrusted: trusted };
+  }
+
   // ── Transitions et temps réel ───────────────
 
   /**
@@ -561,7 +708,13 @@ export class LivesService {
       .catch(() => undefined);
   }
 
-  private emitEnded(row: { id: string; organizationId: string }) {
+  /** Fin ou disparition d'un live, seulement s'il a pu être vu (validé par Eclesify). */
+  private emitEnded(row: {
+    id: string;
+    organizationId: string;
+    reviewStatus: LiveReviewStatus;
+  }) {
+    if (row.reviewStatus !== LiveReviewStatus.APPROVED) return;
     this.realtime.broadcast(REALTIME_EVENTS.ended, {
       id: row.id,
       organizationId: row.organizationId,

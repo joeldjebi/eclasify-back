@@ -28,6 +28,12 @@ export const DEFAULT_THEMES = [
   },
   { slug: 'sagesse', name: 'Sagesse', iconKey: 'wisdom' },
   { slug: 'vie-chretienne', name: 'Vie chrétienne', iconKey: 'christian-life' },
+  // « Pour ce que vous vivez » (voir la migration 20261215140000_testimonies)
+  { slug: 'deuil', name: 'Deuil & perte', iconKey: 'grief' },
+  { slug: 'anxiete-peur', name: 'Anxiété & peur', iconKey: 'anxiety' },
+  { slug: 'doute-questions', name: 'Doute & questions', iconKey: 'doubt' },
+  { slug: 'pardon', name: 'Pardon', iconKey: 'forgiveness' },
+  { slug: 'nouveau-croyant', name: 'Nouveau croyant', iconKey: 'new-believer' },
 ].map((theme, index) => ({ ...theme, sortOrder: (index + 1) * 10 }));
 
 /** Nombre maximal de thèmes par enseignement. */

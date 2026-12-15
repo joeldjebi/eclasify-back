@@ -211,6 +211,7 @@ export class PreachersService {
     });
     const seriesRows = await this.prisma.series.findMany({
       where: {
+        isDraft: false,
         teachings: { some: { AND: [visibleTeaching(), { preacherId: id }] } },
       },
       select: {

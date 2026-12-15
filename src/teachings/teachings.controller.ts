@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -35,6 +36,11 @@ import { AudienceService } from './audience.service';
 import { DashboardService } from './dashboard.service';
 import { AudienceQueryDto } from './dto/audience-query.dto';
 import { DashboardQueryDto } from './dto/dashboard-query.dto';
+import {
+  PublishSeriesDraftDto,
+  SaveSeriesDraftDto,
+} from './dto/series-draft.dto';
+import { SeriesDraftsService } from './series-drafts.service';
 import { SeriesService } from './series.service';
 import { TeachingsService } from './teachings.service';
 
@@ -46,6 +52,7 @@ export class TeachingsController {
   constructor(
     private readonly teachings: TeachingsService,
     private readonly series: SeriesService,
+    private readonly seriesDrafts: SeriesDraftsService,
     private readonly dashboard: DashboardService,
     private readonly audience: AudienceService,
   ) {}
@@ -122,6 +129,62 @@ export class TeachingsController {
     @Body() dto: ReorderEpisodesDto,
   ) {
     return this.series.reorderEpisodes(user.id, id, dto);
+  }
+
+  // ── Envoi groupé d'épisodes (brouillon enregistré à chaque étape) ──
+
+  /** Mes envois groupés en cours dans l'organisation (« Reprendre le brouillon… »). */
+  @Get('organizations/:orgId/series-drafts')
+  listSeriesDrafts(
+    @CurrentUser() user: AuthUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ) {
+    return this.seriesDrafts.listMine(user.id, orgId);
+  }
+
+  /** Mon brouillon d'envoi groupé pour cette série : `{ draft }` (null s'il n'y en a pas). */
+  @Get('series/:id/draft')
+  async getSeriesDraft(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return { draft: await this.seriesDrafts.get(user.id, id) };
+  }
+
+  /**
+   * Enregistrer le brouillon : liste complète des épisodes dans l'ordre (id renvoyé = mise à
+   * jour, sans id = création), choix de publication et valeurs par défaut. Idempotent.
+   */
+  @Put('series/:id/draft')
+  saveSeriesDraft(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SaveSeriesDraftDto,
+  ) {
+    return this.seriesDrafts.save(user.id, id, dto);
+  }
+
+  /** Abandonner le brouillon (épisodes brouillons supprimés, série vide créée pour l'envoi aussi). */
+  @Delete('series/:id/draft')
+  discardSeriesDraft(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.seriesDrafts.discard(user.id, id);
+  }
+
+  /**
+   * Envoi final, en une transaction : tous les épisodes publiés ou programmés (dates
+   * enregistrées), ou en attente de validation si l'église mère l'exige.
+   */
+  @Post('series/:id/draft/publish')
+  @HttpCode(200)
+  publishSeriesDraft(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PublishSeriesDraftDto,
+  ) {
+    return this.seriesDrafts.publish(user.id, id, dto);
   }
 
   // ── Enseignements ───────────────────────────

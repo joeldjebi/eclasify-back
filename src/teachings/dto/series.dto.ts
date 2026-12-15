@@ -1,9 +1,10 @@
-import { PartialType } from '@nestjs/swagger';
+import { OmitType, PartialType } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsIn,
   IsOptional,
@@ -35,9 +36,19 @@ export class CreateSeriesDto {
   @IsOptional()
   @IsUUID()
   coverId?: string | null;
+
+  /**
+   * Série préparée dans l'envoi groupé : invisible dans l'app tant que ses épisodes ne sont pas
+   * envoyés (POST /series/:id/draft/publish).
+   */
+  @IsOptional()
+  @IsBoolean()
+  draft?: boolean;
 }
 
-export class UpdateSeriesDto extends PartialType(CreateSeriesDto) {}
+export class UpdateSeriesDto extends PartialType(
+  OmitType(CreateSeriesDto, ['draft'] as const),
+) {}
 
 /** Colonnes de tri de la liste des séries. */
 export const SERIES_SORTS = ['createdAt', 'title', 'teachings'] as const;

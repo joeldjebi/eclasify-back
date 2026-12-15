@@ -1,4 +1,5 @@
 import {
+  LiveReviewStatus,
   LiveStatus,
   Prisma,
   VerificationStatus,
@@ -29,12 +30,16 @@ export const liveSelect = {
   hiddenByAdmin: true,
   adminHiddenReason: true,
   adminHiddenAt: true,
+  reviewStatus: true,
+  reviewReason: true,
+  reviewedAt: true,
   organization: {
     select: {
       id: true,
       name: true,
       slug: true,
       verificationStatus: true,
+      liveTrusted: true,
       ...organizationDisplaySelect,
     },
   },
@@ -45,8 +50,12 @@ export type LiveRow = Prisma.LiveStreamGetPayload<{
   select: typeof liveSelect;
 }>;
 
-/** Un live est visible des fidèles : ministère vérifié, non masqué, branche active (ou tout le ministère). */
+/**
+ * Un live est visible des fidèles : validé par Eclesify (ou église autorisée), ministère vérifié,
+ * non masqué, branche active (ou tout le ministère).
+ */
 export const visibleLive = (): Prisma.LiveStreamWhereInput => ({
+  reviewStatus: LiveReviewStatus.APPROVED,
   hiddenByAdmin: false,
   organization: { verificationStatus: VerificationStatus.VERIFIED },
   OR: [{ branchId: null }, { branch: { isActive: true } }],
@@ -54,6 +63,7 @@ export const visibleLive = (): Prisma.LiveStreamWhereInput => ({
 
 export function isPubliclyVisible(row: LiveRow): boolean {
   return (
+    row.reviewStatus === LiveReviewStatus.APPROVED &&
     !row.hiddenByAdmin &&
     row.organization.verificationStatus === VerificationStatus.VERIFIED &&
     (!row.branch || row.branch.isActive)
@@ -105,6 +115,10 @@ export async function presentManagedLive(
     hiddenByAdmin: row.hiddenByAdmin,
     adminHiddenReason: row.adminHiddenReason,
     adminHiddenAt: row.adminHiddenAt,
+    /** Validation Eclesify : PENDING (en attente), APPROVED, REJECTED (motif dans reviewReason) */
+    reviewStatus: row.reviewStatus,
+    reviewReason: row.reviewReason,
+    reviewedAt: row.reviewedAt,
   };
 }
 
