@@ -66,6 +66,12 @@ export const withTheme = (slug?: string): Prisma.TeachingWhereInput =>
  * Un enseignement est visible s'il est publié, daté du passé, dans une branche active d'un ministère vérifié,
  * avec un audio prêt, et s'il n'a pas été masqué par le Super Admin (modération plateforme).
  */
+/** Série visible dans l'app : pas en préparation (envoi groupé), dans une branche active d'un ministère visible. */
+export const visibleSeries = (): Prisma.SeriesWhereInput => ({
+  isDraft: false,
+  branch: { isActive: true, organization: visibleOrganization },
+});
+
 export const visibleTeaching = (): Prisma.TeachingWhereInput => ({
   status: TeachingStatus.PUBLISHED,
   hiddenByAdmin: false,
@@ -87,7 +93,7 @@ const publicOrganizationSelect = {
   _count: { select: { follows: true } },
 } satisfies Prisma.OrganizationSelect;
 
-const visibleOrganization: Prisma.OrganizationWhereInput = {
+export const visibleOrganization: Prisma.OrganizationWhereInput = {
   verificationStatus: VerificationStatus.VERIFIED,
 };
 
@@ -482,8 +488,9 @@ export class CatalogService {
     };
     let rows: PublicTeachingRow[];
     let total: number;
-    if (query.seed && !query.seriesId) {
-      // Ordre aléatoire stable ; dans une série, les épisodes restent dans l'ordre de publication
+    if (query.seed && !query.seriesId && !query.search) {
+      // Ordre aléatoire stable ; dans une série, les épisodes restent dans l'ordre de publication,
+      // et une recherche garde son ordre
       const ids = await this.prisma.teaching.findMany({
         where,
         select: { id: true },
@@ -523,15 +530,8 @@ export class CatalogService {
 
   async findSeries(id: string, viewerId?: string) {
     const series = await this.prisma.series.findFirst({
-      where: {
-        id,
-        // Série en cours de préparation (envoi groupé pas encore envoyé) : introuvable dans l'app
-        isDraft: false,
-        branch: {
-          isActive: true,
-          organization: visibleOrganization,
-        },
-      },
+      // Série en cours de préparation (envoi groupé pas encore envoyé) : introuvable dans l'app
+      where: { AND: [visibleSeries(), { id }] },
       select: {
         id: true,
         title: true,
@@ -568,6 +568,7 @@ export class CatalogService {
     );
     return {
       ...rest,
+      shareCount: (await this.counters.shareCountBySeries([id])).get(id) ?? 0,
       branch: { ...rest.branch, organization },
       // Série : sa couverture → l'image du premier épisode vidéo → le logo du ministère
       ...(await resolveCover(this.storage, {

@@ -16,6 +16,7 @@ import { LivesModule } from './lives/lives.module';
 import { MailModule } from './mail/mail.module';
 import { MediaModule } from './media/media.module';
 import { OrganizationsModule } from './organizations/organizations.module';
+import { PrayerModule } from './prayer/prayer.module';
 import { PlaybackModule } from './playback/playback.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { SmsModule } from './sms/sms.module';
@@ -53,6 +54,7 @@ import { UsersModule } from './users/users.module';
     CommentsModule,
     LivesModule,
     TestimoniesModule,
+    PrayerModule,
     AdminModule,
   ],
   providers: [

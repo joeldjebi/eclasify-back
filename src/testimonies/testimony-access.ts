@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AccessService } from '../access/access.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
-import { Prisma } from '../generated/prisma/client';
+import { BranchRoleType, Prisma } from '../generated/prisma/client';
 import { PUBLISHER_ROLES } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { visibleTeaching } from '../teachings/catalog.service';
@@ -48,7 +48,11 @@ export class TestimonyAccess {
   async isStaff(userId: string, ctx: ImpactTeachingContext): Promise<boolean> {
     if (ctx.preacherId === userId) return true;
     const n = await this.prisma.branchRole.count({
-      where: { userId, branch: { organizationId: ctx.organizationId } },
+      where: {
+        userId,
+        role: { not: BranchRoleType.PRAYER_TEAM },
+        branch: { organizationId: ctx.organizationId },
+      },
     });
     return n > 0;
   }
@@ -68,7 +72,7 @@ export class TestimonyAccess {
   async canViewStats(user: AuthUser, branchId: string) {
     if (user.isSuperAdmin) return true;
     const roles = await this.access.rolesOnBranch(user.id, branchId);
-    return roles.length > 0;
+    return roles.some((r) => r !== BranchRoleType.PRAYER_TEAM);
   }
 
   /** Branches d'une organisation dont l'utilisateur modère les témoignages. */

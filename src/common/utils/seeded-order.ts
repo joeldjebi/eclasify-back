@@ -38,3 +38,13 @@ export async function seededPage<T extends { id: string }>(
   const byId = new Map(rows.map((r) => [r.id, r]));
   return pageIds.flatMap((id) => byId.get(id) ?? []);
 }
+
+/**
+ * Décalage circulaire déterminé par la graine : l'ordre relatif est conservé,
+ * seul l'élément de départ change d'une visite à l'autre.
+ */
+export function rotateBySeed<T>(items: T[], seed: string): T[] {
+  if (items.length < 2) return items;
+  const start = parseInt(rank('rotate', seed).slice(0, 8), 16) % items.length;
+  return [...items.slice(start), ...items.slice(0, start)];
+}

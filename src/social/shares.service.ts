@@ -5,7 +5,11 @@ import { Env } from '../config/env.validation';
 import { utcDay, VisitorHasher } from '../engagement/visitor-hasher';
 import { Prisma, ShareChannel } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { CatalogService, visibleTeaching } from '../teachings/catalog.service';
+import {
+  CatalogService,
+  visibleSeries,
+  visibleTeaching,
+} from '../teachings/catalog.service';
 
 const CODE_ALPHABET =
   'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -71,18 +75,55 @@ export class SharesService {
     return `${this.deepLinkBase}/t/${teachingId}`;
   }
 
+  deepLinkSeries(seriesId: string) {
+    return `${this.deepLinkBase}/series/${seriesId}`;
+  }
+
   /** Crée un lien de partage pour un enseignement visible. */
   async create(teachingId: string, who: Visitor, channel?: ShareChannel) {
     const visible = await this.prisma.teaching.count({
       where: { AND: [visibleTeaching(), { id: teachingId }] },
     });
     if (!visible) throw new NotFoundException('Enseignement introuvable.');
+    const share = await this.insertShare({ teachingId }, who, channel);
+    return {
+      ...share,
+      teachingId,
+      url: this.shareUrl(share.code),
+      deepLink: this.deepLink(teachingId),
+    };
+  }
+
+  /** Crée un lien de partage pour une série ou un podcast visible. */
+  async createForSeries(
+    seriesId: string,
+    who: Visitor,
+    channel?: ShareChannel,
+  ) {
+    const visible = await this.prisma.series.count({
+      where: { AND: [visibleSeries(), { id: seriesId }] },
+    });
+    if (!visible) throw new NotFoundException('Série introuvable.');
+    const share = await this.insertShare({ seriesId }, who, channel);
+    return {
+      ...share,
+      seriesId,
+      url: this.shareUrl(share.code),
+      deepLink: this.deepLinkSeries(seriesId),
+    };
+  }
+
+  private async insertShare(
+    target: { teachingId: string } | { seriesId: string },
+    who: Visitor,
+    channel?: ShareChannel,
+  ) {
     for (let attempt = 0; ; attempt++) {
       try {
-        const share = await this.prisma.share.create({
+        return await this.prisma.share.create({
           data: {
             code: randomCode(),
-            teachingId,
+            ...target,
             userId: who.userId ?? null,
             deviceHash: this.hasher.device(who.deviceId),
             ipHash: this.hasher.ip(who.ip),
@@ -90,12 +131,6 @@ export class SharesService {
           },
           select: { code: true, channel: true, createdAt: true },
         });
-        return {
-          ...share,
-          teachingId,
-          url: this.shareUrl(share.code),
-          deepLink: this.deepLink(teachingId),
-        };
       } catch (error) {
         // Collision de code (très improbable) : on réessaie
         const collision =
@@ -106,14 +141,18 @@ export class SharesService {
     }
   }
 
-  /** Lien de partage d'un enseignement encore visible, ou null. */
+  /** Lien de partage d'un enseignement ou d'une série encore visible, ou null. */
   private async findVisible(code: string) {
     if (!SHARE_CODE_PATTERN.test(code)) return null;
     return this.prisma.share.findFirst({
-      where: { code, teaching: visibleTeaching() },
+      where: {
+        code,
+        OR: [{ teaching: visibleTeaching() }, { series: visibleSeries() }],
+      },
       select: {
         id: true,
         teachingId: true,
+        seriesId: true,
         userId: true,
         deviceHash: true,
         ipHash: true,
@@ -163,12 +202,26 @@ export class SharesService {
     const share = await this.findVisible(code);
     if (!share) throw new NotFoundException('Lien de partage introuvable.');
     await this.recordOpen(share, who);
+    if (share.seriesId) {
+      return {
+        code,
+        teachingId: null,
+        seriesId: share.seriesId,
+        deepLink: this.deepLinkSeries(share.seriesId),
+        series: await this.catalog.findSeries(
+          share.seriesId,
+          who.userId ?? undefined,
+        ),
+      };
+    }
+    const teachingId = share.teachingId!;
     return {
       code,
-      teachingId: share.teachingId,
-      deepLink: this.deepLink(share.teachingId),
+      teachingId,
+      seriesId: null,
+      deepLink: this.deepLink(teachingId),
       teaching: await this.catalog.findTeaching(
-        share.teachingId,
+        teachingId,
         who.userId ?? undefined,
       ),
     };
@@ -179,11 +232,28 @@ export class SharesService {
     const share = await this.findVisible(code);
     if (!share) return null;
     await this.recordOpen(share, who);
+    if (share.seriesId) {
+      const series = await this.catalog.findSeries(share.seriesId);
+      return {
+        kind:
+          series.type === 'PODCAST'
+            ? ('podcast' as const)
+            : ('series' as const),
+        title: series.title,
+        preacherName: '',
+        churchName: series.branch.organization.name,
+        episodeCount: series.teachings.length,
+        imageUrl: series.coverWideUrl ?? series.coverUrl,
+        pageUrl: this.shareUrl(code),
+        deepLink: this.deepLinkSeries(share.seriesId),
+      };
+    }
     const [teaching] = [
-      ...(await this.catalog.presentVisibleByIds([share.teachingId])).values(),
+      ...(await this.catalog.presentVisibleByIds([share.teachingId!])).values(),
     ];
     if (!teaching) return null;
     return {
+      kind: 'teaching' as const,
       title: teaching.title,
       preacherName: teaching.preacher.title
         ? `${teaching.preacher.title} ${teaching.preacher.name}`
@@ -191,7 +261,7 @@ export class SharesService {
       churchName: teaching.branch.organization.name,
       imageUrl: teaching.coverWideUrl ?? teaching.coverUrl,
       pageUrl: this.shareUrl(code),
-      deepLink: this.deepLink(share.teachingId),
+      deepLink: this.deepLink(share.teachingId!),
     };
   }
 }

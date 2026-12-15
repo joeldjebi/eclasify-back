@@ -1,4 +1,4 @@
-import { seededPage, seededShuffle } from './seeded-order';
+import { rotateBySeed, seededPage, seededShuffle } from './seeded-order';
 
 const items = Array.from({ length: 20 }, (_, i) => ({ id: `id-${i}` }));
 
@@ -25,5 +25,28 @@ describe('seededPage', () => {
       [0, 7, 14].map((skip) => seededPage(items, 's', { skip, take: 7 }, load)),
     );
     expect(pages.flat()).toEqual(seededShuffle(items, 's'));
+  });
+});
+
+describe('rotateBySeed', () => {
+  const heroes = ['a', 'b', 'c', 'd'];
+
+  it('garde l’ordre relatif (décalage circulaire) et reste stable', () => {
+    const r = rotateBySeed(heroes, 's1');
+    expect(r).toEqual(rotateBySeed(heroes, 's1'));
+    expect([...r, ...r].join('')).toContain(heroes.join(''));
+    expect([...r].sort()).toEqual(heroes);
+  });
+
+  it('change l’élément de départ selon la graine', () => {
+    const firsts = new Set(
+      Array.from({ length: 30 }, (_, i) => rotateBySeed(heroes, `g${i}`)[0]),
+    );
+    expect(firsts.size).toBeGreaterThan(1);
+  });
+
+  it('ne touche pas à une liste de 0 ou 1 élément', () => {
+    expect(rotateBySeed([], 'x')).toEqual([]);
+    expect(rotateBySeed(['a'], 'x')).toEqual(['a']);
   });
 });

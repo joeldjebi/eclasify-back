@@ -174,6 +174,41 @@ describe('Catalogue : ordre aléatoire stable (e2e)', () => {
     );
   });
 
+  it('ne mélange pas les résultats de recherche (pertinence conservée)', async () => {
+    const path = '/api/v1/catalog/teachings';
+    const query = { organizationId: firstOrgId, search: tag, limit: 20 };
+    const plain = await api().get(path).query(query).expect(200);
+    const seeded = await api()
+      .get(path)
+      .query({ ...query, seed: 'recherche' })
+      .expect(200);
+    expect(seeded.body.items.map((t: { id: string }) => t.id)).toEqual(
+      plain.body.items.map((t: { id: string }) => t.id),
+    );
+  });
+
+  it('accepte la graine sur « À la une » et sur la page d’un pasteur', async () => {
+    await api()
+      .get('/api/v1/catalog/featured')
+      .query({ seed: 'a1' })
+      .expect(200);
+    await api()
+      .get('/api/v1/catalog/featured')
+      .query({ seed: 'a b' })
+      .expect(400);
+    const pastors = await api()
+      .get('/api/v1/catalog/preachers')
+      .query({ limit: 1 })
+      .expect(200);
+    const id = pastors.body.items[0]?.id as string | undefined;
+    if (id) {
+      await api()
+        .get(`/api/v1/catalog/preachers/${id}`)
+        .query({ seed: 'a1' })
+        .expect(200);
+    }
+  });
+
   it('refuse une graine invalide', async () => {
     await api()
       .get('/api/v1/catalog/organizations')

@@ -182,6 +182,19 @@ class EnvironmentVariables {
   @Max(90)
   ACCOUNT_DELETION_GRACE_DAYS: number = 30;
 
+  // ── Demandes de prière ──
+  /**
+   * Clé de chiffrement des demandes de prière (AES-256-GCM) : 32 octets en base64
+   * (openssl rand -base64 32) ou 64 caractères hexadécimaux. Ne jamais la perdre ni la changer :
+   * les demandes déjà chiffrées deviendraient illisibles.
+   */
+  @IsString()
+  @Matches(/^([A-Za-z0-9+/]{43}=|[0-9a-fA-F]{64})$/, {
+    message:
+      'PRAYER_ENCRYPTION_KEY doit être une clé de 32 octets en base64 (openssl rand -base64 32).',
+  })
+  PRAYER_ENCRYPTION_KEY!: string;
+
   // ── Sécurité HTTP ──
   /** Origines web autorisées à appeler l'API (back-office), séparées par des virgules */
   @IsString()

@@ -4,6 +4,10 @@
  */
 
 export type SharePageData = {
+  /** Ce qui est partagé : un message, une série ou un podcast */
+  kind?: 'teaching' | 'series' | 'podcast';
+  /** Nombre d'épisodes (série ou podcast) */
+  episodeCount?: number;
   title: string;
   preacherName: string;
   churchName: string;
@@ -38,8 +42,12 @@ const LOGO = `<svg class="brand" xmlns="http://www.w3.org/2000/svg" viewBox="0 1
 /** Page de partage. `nonce` autorise le seul script en ligne (redirection vers l'app). */
 export function renderSharePage(data: SharePageData, nonce: string): string {
   const title = escapeHtml(data.title);
+  const episodes =
+    data.kind === 'teaching' || data.episodeCount === undefined
+      ? ''
+      : `${data.episodeCount} ${data.episodeCount > 1 ? 'épisodes' : 'épisode'}`;
   const subtitle = escapeHtml(
-    [data.preacherName, data.churchName].filter(Boolean).join(' · '),
+    [data.preacherName, data.churchName, episodes].filter(Boolean).join(' · '),
   );
   const image = data.imageUrl ? escapeHtml(data.imageUrl) : null;
   const deepLink = escapeHtml(data.deepLink);
@@ -74,7 +82,7 @@ ${LOGO}
 ${image ? `<img src="${image}" alt="">` : ''}
 <h1>${title}</h1>
 <p>${subtitle}</p>
-<a class="cta" href="${deepLink}">Écouter dans l'app Eclesify</a>
+<a class="cta" href="${deepLink}">${data.kind === 'teaching' || !data.kind ? "Écouter dans l'app Eclesify" : data.kind === 'podcast' ? "Ouvrir le podcast dans l'app Eclesify" : "Ouvrir la série dans l'app Eclesify"}</a>
 <p class="stores">${
     stores.length
       ? `Pas encore l'app ? Téléchargez-la : ${stores.join('')}`
@@ -91,6 +99,6 @@ export function renderShareNotFound(): string {
   return `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>Eclesify</title><style>${STYLE}</style></head>
-<body><main>${LOGO}<h1>Ce message n'est plus disponible</h1>
-<p>Le lien est peut-être incorrect, ou l'enseignement a été retiré par son église.</p></main></body></html>`;
+<body><main>${LOGO}<h1>Ce contenu n'est plus disponible</h1>
+<p>Le lien est peut-être incorrect, ou son contenu a été retiré par son église.</p></main></body></html>`;
 }

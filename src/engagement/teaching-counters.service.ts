@@ -49,6 +49,21 @@ export class TeachingCountersService {
     return new Map(rows.map((r) => [r.id, r.n]));
   }
 
+  /** Liens de partage créés par série (même règle que pour un enseignement : hors équipe). */
+  async shareCountBySeries(seriesIds: string[]): Promise<Map<string, number>> {
+    const ids = [...new Set(seriesIds)];
+    if (ids.length === 0) return new Map();
+    const rows = await this.prisma.$queryRaw<{ id: string; n: number }[]>`
+      SELECT s.series_id::text AS id, COUNT(*)::int AS n
+      FROM shares s
+      JOIN series se ON se.id = s.series_id
+      JOIN branches sb ON sb.id = se.branch_id
+      WHERE s.series_id = ANY(${ids}::uuid[])
+        AND ${notStaffOf(Prisma.raw('s.user_id'), Prisma.raw('sb.organization_id'))}
+      GROUP BY s.series_id`;
+    return new Map(rows.map((r) => [r.id, r.n]));
+  }
+
   async downloadCountByTeaching(
     teachingIds: string[],
   ): Promise<Map<string, number>> {

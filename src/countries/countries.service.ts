@@ -26,6 +26,7 @@ const publicCountrySelect = {
   timezone: true,
   defaultLocale: true,
   flag: true,
+  helpLines: true,
   suggestedAmounts: true,
   minAmount: true,
   maxAmount: true,
@@ -69,6 +70,19 @@ export class CountriesService {
 
   // ── Super Admin ─────────────────────────────
 
+  /** undefined : inchangé ; null ou vide : effacé ; sinon la liste nettoyée. */
+  private helpLinesData(
+    lines: CreateCountryDto['helpLines'],
+  ): Prisma.InputJsonValue | typeof Prisma.DbNull | undefined {
+    if (lines === undefined) return undefined;
+    if (!lines || lines.length === 0) return Prisma.DbNull;
+    return lines.map((l) => ({
+      label: l.label.trim(),
+      ...(l.labelEn?.trim() ? { labelEn: l.labelEn.trim() } : {}),
+      phone: l.phone.trim(),
+    }));
+  }
+
   listAll() {
     return this.prisma.country.findMany({
       include: { paymentMethods: { orderBy: { name: 'asc' } } },
@@ -86,14 +100,18 @@ export class CountriesService {
   async create(dto: CreateCountryDto, actorId: string) {
     this.checkRules(dto);
     const country = await this.prisma.country.create({
-      data: { ...dto, nameEn: dto.nameEn?.trim() || null },
+      data: {
+        ...dto,
+        nameEn: dto.nameEn?.trim() || null,
+        helpLines: this.helpLinesData(dto.helpLines),
+      },
     });
     await this.audit.log({
       actorId,
       action: 'country.create',
       entityType: 'country',
       entityId: country.id,
-      data: { ...dto },
+      data: JSON.parse(JSON.stringify(dto)) as Prisma.InputJsonValue,
     });
     return country;
   }
@@ -113,6 +131,7 @@ export class CountriesService {
         ...dto,
         nameEn:
           dto.nameEn === undefined ? undefined : dto.nameEn?.trim() || null,
+        helpLines: this.helpLinesData(dto.helpLines),
       },
     });
     await this.audit.log({
@@ -120,7 +139,7 @@ export class CountriesService {
       action: 'country.update',
       entityType: 'country',
       entityId: id,
-      data: { ...dto },
+      data: JSON.parse(JSON.stringify(dto)) as Prisma.InputJsonValue,
     });
     return country;
   }
@@ -159,7 +178,7 @@ export class CountriesService {
       action: 'payment_method.update',
       entityType: 'country_payment_method',
       entityId: id,
-      data: { ...dto },
+      data: JSON.parse(JSON.stringify(dto)) as Prisma.InputJsonValue,
     });
     return method;
   }

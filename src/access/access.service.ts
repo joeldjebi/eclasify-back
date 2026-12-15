@@ -101,8 +101,13 @@ export class AccessService {
     userId: string,
     organizationId: string,
   ): Promise<string[]> {
+    // L'équipe de prière n'a accès qu'aux demandes de prière : aucune branche ne lui est ouverte
     const roles = await this.prisma.branchRole.findMany({
-      where: { userId, branch: { organizationId } },
+      where: {
+        userId,
+        role: { not: BranchRoleType.PRAYER_TEAM },
+        branch: { organizationId },
+      },
       select: { branchId: true },
     });
     return this.descendantIds([...new Set(roles.map((r) => r.branchId))]);

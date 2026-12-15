@@ -25,6 +25,40 @@ export const DEFAULT_MESSAGES_EN: Record<number, string> = {
 
 /** Message français montré → message anglais. */
 export const EN_MESSAGES: Record<string, string> = {
+  // ── Demandes de prière et mur de prière ──
+  'Choisissez l’église qui recevra votre demande.':
+    'Choose the church that will receive your request.',
+  'Écrivez votre demande de prière.': 'Write your prayer request.',
+  'Choisissez qui peut lire votre demande.':
+    'Choose who can read your request.',
+  'Choisissez comment vous recontacter : appel ou WhatsApp.':
+    'Choose how to reach you: call or WhatsApp.',
+  'Pour être recontacté(e), la demande ne peut pas être anonyme.':
+    'To be contacted, the request can’t be anonymous.',
+  'Ajoutez un numéro de téléphone à votre profil pour être recontacté(e).':
+    'Add a phone number to your profile to be contacted.',
+  'Église introuvable.': 'Church not found.',
+  'Ce sujet n’existe pas.': 'This topic doesn’t exist.',
+  'Vous avez envoyé 3 demandes de prière aujourd’hui. Vous pourrez en envoyer une nouvelle demain.':
+    'You’ve sent 3 prayer requests today. You’ll be able to send a new one tomorrow.',
+  'Demande de prière introuvable.': 'Prayer request not found.',
+  'Les demandes de prière sont réservées à l’équipe autorisée de cette église.':
+    'Prayer requests are reserved for this church’s authorized team.',
+  'Cette demande est réservée au pasteur et aux administrateurs.':
+    'This request is reserved for the pastor and administrators.',
+  'Cette demande est déjà terminée.': 'This request is already completed.',
+  'Seuls le pasteur et les administrateurs peuvent confier une demande.':
+    'Only the pastor and administrators can assign a request.',
+  'Ce membre ne peut pas lire cette demande. Choisissez quelqu’un de l’équipe autorisée.':
+    'This member can’t read this request. Choose someone from the authorized team.',
+  'Publication introuvable.': 'Post not found.',
+  'C’est votre propre demande : les autres fidèles peuvent prier pour vous.':
+    'This is your own request: other believers can pray for you.',
+  'Vous pouvez retirer votre propre publication à tout moment.':
+    'You can remove your own post at any time.',
+  'La validation du mur de prière est réservée au pasteur et aux administrateurs.':
+    'Approving the prayer wall is reserved for the pastor and administrators.',
+
   // ── Session, connexion et code SMS ──
   'Pour continuer, connectez-vous en un instant.':
     'To continue, please sign in. It only takes a moment.',
@@ -456,6 +490,23 @@ export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
   [
     /^Votre témoignage ne peut pas dépasser (\d+) caractères\.$/,
     (_, max) => `Your testimony can’t be longer than ${max} characters.`,
+  ],
+  [
+    /^Votre demande ne peut pas dépasser (\d+) caractères\.$/,
+    (_, max) => `Your request can’t be longer than ${max} characters.`,
+  ],
+  [
+    /^La version publique ne peut pas dépasser (\d+) caractères\.$/,
+    (_, max) => `The public version can’t be longer than ${max} characters.`,
+  ],
+  [
+    /^La note ne peut pas dépasser (\d+) caractères\.$/,
+    (_, max) => `The note can’t be longer than ${max} characters.`,
+  ],
+  [
+    /^Résumez votre demande en (\d+) caractères pour la publier sur le mur\.$/,
+    (_, max) =>
+      `Summarize your request in ${max} characters to post it on the wall.`,
   ],
   [/^type : (.+)\.$/, (_, types) => `Document type: ${types}.`],
   [

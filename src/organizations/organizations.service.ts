@@ -145,9 +145,19 @@ export class OrganizationsService {
       organizationId,
     );
     if (accessible.length === 0) {
-      throw new ForbiddenException(
-        "Vous n'avez pas accès à cette organisation.",
-      );
+      // L'équipe de prière ouvre l'espace de l'église (nom, logo) mais rien d'autre
+      const prayerTeam = await this.prisma.branchRole.count({
+        where: {
+          userId,
+          role: BranchRoleType.PRAYER_TEAM,
+          branch: { organizationId },
+        },
+      });
+      if (prayerTeam === 0) {
+        throw new ForbiddenException(
+          "Vous n'avez pas accès à cette organisation.",
+        );
+      }
     }
     const org = await this.prisma.organization.findUniqueOrThrow({
       where: { id: organizationId },

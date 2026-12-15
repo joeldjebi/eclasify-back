@@ -401,6 +401,11 @@ export class AccountDeletionService
           data: { payerPhone: null, message: null },
         });
 
+        // Demandes de prière et publications du mur : supprimées avec le compte
+        await tx.prayerWallPost.deleteMany({ where: { userId } });
+        await tx.prayerRequest.deleteMany({ where: { userId } });
+        await tx.prayerQuotaEvent.deleteMany({ where: { userId } });
+
         // Rôles d'équipe, codes
         await tx.branchRole.deleteMany({ where: { userId } });
         await tx.recoveryCode.deleteMany({ where: { userId } });

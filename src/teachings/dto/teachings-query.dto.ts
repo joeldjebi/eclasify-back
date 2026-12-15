@@ -180,7 +180,7 @@ export class PublicTeachingsQueryDto extends PaginationQueryDto {
   @LanguageFilterField()
   language?: ContentLanguage;
 
-  /** Ordre aléatoire stable (ignoré avec seriesId : les épisodes restent dans l'ordre) */
+  /** Ordre aléatoire stable (ignoré avec seriesId : les épisodes restent dans l'ordre ; ignoré avec search : pertinence) */
   @SeedField()
   seed?: string;
 }
@@ -202,8 +202,9 @@ export class PublicOrganizationsQueryDto extends PaginationQueryDto {
   seed?: string;
 }
 
+/** Graine seule : ordre aléatoire stable d'une page (séries du ministère ou du pasteur, « À la une »). */
 export class PublicOrganizationQueryDto {
-  /** Ordre aléatoire stable des séries du ministère ; sans graine, les plus récentes d'abord */
+  /** Ordre aléatoire stable ; sans graine, ordre habituel (les séries les plus récentes d'abord) */
   @SeedField()
   seed?: string;
 }

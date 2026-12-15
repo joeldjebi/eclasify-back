@@ -24,6 +24,7 @@ import {
 import { Public } from '../common/decorators/public.decorator';
 import { SuperAdmin } from '../common/decorators/super-admin.decorator';
 import { MEDIA_RULES } from '../media/media-rules';
+import { PublicOrganizationQueryDto } from '../teachings/dto/teachings-query.dto';
 import { AdminAuditLogsService } from './admin-audit-logs.service';
 import { AdminOrganizationInsightsService } from './admin-organization-insights.service';
 import { AdminStatsService } from './admin-stats.service';
@@ -354,7 +355,10 @@ export class CatalogFeaturedController {
    * leurs enseignements (même format que le catalogue).
    */
   @Get('featured')
-  get(@CurrentUser() user: AuthUser | undefined) {
-    return this.featured.publicFeatured(user?.id);
+  get(
+    @Query() query: PublicOrganizationQueryDto,
+    @CurrentUser() user: AuthUser | undefined,
+  ) {
+    return this.featured.publicFeatured(user?.id, query.seed);
   }
 }

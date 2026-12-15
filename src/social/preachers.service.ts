@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { AccessService } from '../access/access.service';
 import { AuditService } from '../common/audit/audit.service';
 import { paginate } from '../common/dto/pagination-query.dto';
-import { seededPage } from '../common/utils/seeded-order';
+import { seededPage, seededShuffle } from '../common/utils/seeded-order';
 import { BranchRoleType, Prisma } from '../generated/prisma/client';
 import {
   organizationDisplaySelect,
@@ -195,7 +195,7 @@ export class PreachersService {
   }
 
   /** Page Pasteur : profil, enseignements récents et séries. */
-  async findOne(id: string, viewerId?: string) {
+  async findOne(id: string, viewerId?: string, seed?: string) {
     const row = await this.prisma.user.findFirst({
       where: { AND: [{ id }, publicPreacher()] },
       select: preacherCardSelect,
@@ -251,7 +251,7 @@ export class PreachersService {
     return {
       ...card,
       teachings: await this.catalog.presentMany(teachingRows, viewerId),
-      series,
+      series: seed ? seededShuffle(series, seed) : series,
     };
   }
 

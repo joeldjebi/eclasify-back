@@ -18,6 +18,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { CatalogService } from '../teachings/catalog.service';
 import { coverImageSelect, resolveCover } from '../teachings/cover';
+import { rotateBySeed } from '../common/utils/seeded-order';
 import { AdminTeachingsService } from './admin-teachings.service';
 import {
   CreateCollectionDto,
@@ -78,7 +79,7 @@ export class FeaturedService {
    * (null si aucun choix : l'app garde son choix automatique) et sélections en cours,
    * avec leurs enseignements visibles, dans l'ordre choisi.
    */
-  async publicFeatured(viewerId?: string) {
+  async publicFeatured(viewerId?: string, seed?: string) {
     const now = new Date();
     const [heroRows, collections] = await Promise.all([
       this.prisma.featuredTeaching.findMany({
@@ -98,10 +99,13 @@ export class FeaturedService {
       ]),
     ];
     const visible = await this.catalog.presentVisibleByIds(ids, viewerId);
-    const heroes = heroRows.flatMap((h) => {
+    const ordered = heroRows.flatMap((h) => {
       const t = visible.get(h.teachingId);
       return t ? [t] : [];
     });
+    // Ordre voulu par le Super Admin conservé ; avec une graine, seul le premier montré
+    // tourne (décalage circulaire), pour que « À la une » ne soit pas toujours le même.
+    const heroes = seed ? rotateBySeed(ordered, seed) : ordered;
     const presented = await Promise.all(
       collections.map(async (c) => ({
         id: c.id,

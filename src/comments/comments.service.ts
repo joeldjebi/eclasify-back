@@ -79,6 +79,7 @@ export class CommentsService {
       ? await this.prisma.branchRole.findMany({
           where: {
             userId: { in: ids },
+            role: { not: 'PRAYER_TEAM' },
             branch: { organizationId: ctx.organizationId },
           },
           select: { userId: true },

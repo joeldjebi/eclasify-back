@@ -65,6 +65,15 @@ export class RealtimeGateway implements OnGatewayConnection {
     return { event: 'pong', data: { at: new Date().toISOString() } };
   }
 
+  /** Envoie un événement aux appareils connectés d'un utilisateur (jamais d'échec côté appelant). */
+  emitToUser(userId: string, event: string, payload: unknown) {
+    try {
+      this.server?.to(`user:${userId}`).emit(event, payload);
+    } catch (error) {
+      this.logger.warn(`Envoi ${event} impossible : ${String(error)}`);
+    }
+  }
+
   /** Diffuse un événement à tous les clients connectés (sans jamais faire échouer l'appelant). */
   broadcast(event: string, payload: unknown) {
     try {

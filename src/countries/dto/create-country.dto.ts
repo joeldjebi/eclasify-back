@@ -14,7 +14,26 @@ import {
   MaxLength,
   MinLength,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
+
+export class HelpLineDto {
+  /** Nom du service, ex : « Ligne d'écoute » */
+  @IsString()
+  @MinLength(2)
+  @MaxLength(80)
+  label!: string;
+
+  /** Nom anglais (facultatif) */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  labelEn?: string;
+
+  /** Numéro à appeler */
+  @Matches(/^[+\d\s().-]{3,20}$/)
+  phone!: string;
+}
 
 export class CreateCountryDto {
   /** Code ISO à 2 lettres, ex : CI */
@@ -94,6 +113,18 @@ export class CreateCountryDto {
   @Min(0)
   @Max(100)
   commissionRate?: number;
+
+  /**
+   * Numéros d'aide affichés en cas de détresse (facultatif). Aucun numéro n'est fourni par défaut :
+   * le Super Admin saisit ceux qu'il a vérifiés pour le pays.
+   */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsArray()
+  @ArrayMaxSize(6)
+  @ValidateNested({ each: true })
+  @Type(() => HelpLineDto)
+  helpLines?: HelpLineDto[] | null;
 
   /** Pays ouvert aux inscriptions et paiements */
   @IsOptional()

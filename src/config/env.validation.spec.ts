@@ -8,6 +8,7 @@ const base = {
   OTP_SECRET: 'y'.repeat(40),
   STORAGE_SIGNING_SECRET: 'z'.repeat(40),
   CORS_ORIGINS: 'https://bo.eclesify.com',
+  PRAYER_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
 };
 const withSms = {
   ...base,
@@ -43,6 +44,21 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...base, JWT_ACCESS_SECRET: 'court' })).toThrow(
       /JWT_ACCESS_SECRET/,
     );
+  });
+});
+
+describe('validateEnv — demandes de prière', () => {
+  it('exige une clé de chiffrement de 32 octets', () => {
+    const { PRAYER_ENCRYPTION_KEY: _k, ...sansCle } = {
+      ...base,
+      SMS_DRIVER: 'http',
+      SMS_HTTP_URL: 'https://sms.example.com/send',
+    };
+    void _k;
+    expect(() => validateEnv(sansCle)).toThrow(/PRAYER_ENCRYPTION_KEY/);
+    expect(() =>
+      validateEnv({ ...withSms, PRAYER_ENCRYPTION_KEY: 'trop-courte' }),
+    ).toThrow(/PRAYER_ENCRYPTION_KEY/);
   });
 });
 

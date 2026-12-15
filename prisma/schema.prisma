@@ -29,6 +29,9 @@ model Country {
   timezone         String // ex : "Africa/Abidjan"
   defaultLocale    String    @default("fr") @map("default_locale")
   flag             String?
+  // Numéros d'aide affichés en cas de détresse (facultatif, saisi par le Super Admin) :
+  // [{ "label": "…", "labelEn": "…", "phone": "…" }]
+  helpLines        Json?     @map("help_lines")
   suggestedAmounts Decimal[] @map("suggested_amounts") @db.Decimal(18, 2)
   minAmount        Decimal   @map("min_amount") @db.Decimal(18, 2)
   maxAmount        Decimal   @map("max_amount") @db.Decimal(18, 2)
@@ -132,6 +135,13 @@ model User {
   testimonies          Testimony[]        @relation("TestimonyAuthor")
   testimoniesModerated Testimony[]        @relation("TestimonyModerator")
   testimonyReports     TestimonyReport[]
+  prayerRequests       PrayerRequest[]    @relation("PrayerAuthor")
+  prayerAssigned       PrayerRequest[]    @relation("PrayerAssignee")
+  prayerQuotaEvents    PrayerQuotaEvent[]
+  prayerWallPosts      PrayerWallPost[]   @relation("PrayerWallAuthor")
+  prayerWallModerated  PrayerWallPost[]   @relation("PrayerWallModerator")
+  prayerWallPrayers    PrayerWallPrayer[]
+  prayerWallReports    PrayerWallReport[]
 
   @@index([deletionScheduledAt])
   @@map("users")
@@ -223,14 +233,16 @@ model Organization {
   createdAt              DateTime           @default(now()) @map("created_at")
   updatedAt              DateTime           @updatedAt @map("updated_at")
 
-  country   Country                @relation(fields: [countryId], references: [id])
-  createdBy User?                  @relation("OrganizationCreator", fields: [createdById], references: [id])
-  branches  Branch[]
-  documents OrganizationDocument[]
-  follows   Follow[]
-  media     MediaFile[]            @relation("OrganizationMedia")
-  logo      MediaFile?             @relation("OrganizationLogo", fields: [logoMediaId], references: [id], onDelete: SetNull)
-  lives     LiveStream[]
+  country         Country                @relation(fields: [countryId], references: [id])
+  createdBy       User?                  @relation("OrganizationCreator", fields: [createdById], references: [id])
+  branches        Branch[]
+  documents       OrganizationDocument[]
+  follows         Follow[]
+  media           MediaFile[]            @relation("OrganizationMedia")
+  logo            MediaFile?             @relation("OrganizationLogo", fields: [logoMediaId], references: [id], onDelete: SetNull)
+  lives           LiveStream[]
+  prayerRequests  PrayerRequest[]
+  prayerWallPosts PrayerWallPost[]
 
   @@index([verificationStatus])
   @@map("organizations")
@@ -292,6 +304,7 @@ enum BranchRoleType {
   BRANCH_ADMIN
   PREACHER
   TREASURER
+  PRAYER_TEAM // équipe de prière : lit seulement les demandes de prière de visibilité PRAYER_TEAM
 }
 
 model BranchRole {
@@ -381,6 +394,7 @@ model Series {
   cover       MediaFile?         @relation(fields: [coverId], references: [id])
   teachings   Teaching[]
   batchDrafts SeriesBatchDraft[]
+  shares      Share[]
 
   @@map("series")
 }
@@ -638,18 +652,21 @@ enum ShareChannel {
 model Share {
   id         String        @id @default(uuid()) @db.Uuid
   code       String        @unique @db.VarChar(16)
-  teachingId String        @map("teaching_id") @db.Uuid
+  teachingId String?       @map("teaching_id") @db.Uuid // partage d'un enseignement…
+  seriesId   String?       @map("series_id") @db.Uuid // …ou d'une série / d'un podcast (un seul des deux)
   userId     String?       @map("user_id") @db.Uuid // auteur du partage, s'il est connecté
   deviceHash String?       @map("device_hash") @db.VarChar(64) // empreinte de l'appareil (jamais l'identifiant brut)
   ipHash     String?       @map("ip_hash") @db.VarChar(64) // empreinte de l'adresse IP (jamais l'adresse brute)
   channel    ShareChannel?
   createdAt  DateTime      @default(now()) @map("created_at")
 
-  teaching Teaching    @relation(fields: [teachingId], references: [id], onDelete: Cascade)
+  teaching Teaching?   @relation(fields: [teachingId], references: [id], onDelete: Cascade)
+  series   Series?     @relation(fields: [seriesId], references: [id], onDelete: Cascade)
   user     User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
   opens    ShareOpen[]
 
   @@index([teachingId, createdAt])
+  @@index([seriesId, createdAt])
   @@map("shares")
 }
 
@@ -1128,7 +1145,148 @@ model LifeNeed {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  theme Theme @relation(fields: [themeId], references: [id], onDelete: Cascade)
+  theme          Theme           @relation(fields: [themeId], references: [id], onDelete: Cascade)
+  prayerRequests PrayerRequest[]
 
   @@map("life_needs")
+}
+
+// ─────────────────────────────────────────────
+// Demandes de prière et mur de prière
+// ─────────────────────────────────────────────
+
+enum PrayerVisibility {
+  PASTOR_ONLY // le pasteur et les administrateurs
+  PRAYER_TEAM // en plus, l'équipe de prière
+}
+
+enum PrayerStatus {
+  RECEIVED
+  PRAYED
+  ANSWERED
+  CLOSED
+}
+
+enum PrayerContactChannel {
+  CALL
+  WHATSAPP
+}
+
+enum PrayerWallStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// Demande de prière privée. Le texte et la note interne sont chiffrés (AES-256-GCM) :
+/// jamais de texte en clair en base, jamais visibles du Super Admin.
+model PrayerRequest {
+  id                String                @id @default(uuid()) @db.Uuid
+  userId            String                @map("user_id") @db.Uuid
+  organizationId    String                @map("organization_id") @db.Uuid
+  needId            String?               @map("need_id") @db.Uuid // null = « Autre »
+  textEnc           String                @map("text_enc") // v1.iv.tag.texte chiffré (base64)
+  visibility        PrayerVisibility      @default(PASTOR_ONLY)
+  anonymous         Boolean               @default(false)
+  contactMe         Boolean               @default(false) @map("contact_me")
+  contactChannel    PrayerContactChannel? @map("contact_channel")
+  status            PrayerStatus          @default(RECEIVED)
+  prayedCount       Int                   @default(0) @map("prayed_count")
+  lastPrayedAt      DateTime?             @map("last_prayed_at")
+  firstViewedAt     DateTime?             @map("first_viewed_at") // null = nouvelle pour l'église
+  noteEnc           String?               @map("note_enc") // note interne chiffrée (jamais montrée au fidèle)
+  assignedToId      String?               @map("assigned_to_id") @db.Uuid
+  abuseReportedAt   DateTime?             @map("abuse_reported_at")
+  abuseReportedById String?               @map("abuse_reported_by_id") @db.Uuid
+  answeredAt        DateTime?             @map("answered_at")
+  closedAt          DateTime?             @map("closed_at")
+  lastActivityAt    DateTime              @default(now()) @map("last_activity_at") // sert à la conservation (6 mois)
+  createdAt         DateTime              @default(now()) @map("created_at")
+  updatedAt         DateTime              @updatedAt @map("updated_at")
+
+  user         User            @relation("PrayerAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  need         LifeNeed?       @relation(fields: [needId], references: [id], onDelete: SetNull)
+  assignedTo   User?           @relation("PrayerAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  wallPost     PrayerWallPost?
+
+  @@index([organizationId, status, createdAt])
+  @@index([userId, createdAt])
+  @@index([status, lastActivityAt])
+  @@map("prayer_requests")
+}
+
+/// Une demande créée (sans contenu) : compte les 3 demandes par 24 h même si le fidèle supprime la sienne
+model PrayerQuotaEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("prayer_quota_events")
+}
+
+/// Version publique d'une demande (280 caractères, non chiffrée), validée par l'église
+model PrayerWallPost {
+  id              String           @id @default(uuid()) @db.Uuid
+  userId          String           @map("user_id") @db.Uuid
+  organizationId  String           @map("organization_id") @db.Uuid
+  requestId       String?          @unique @map("request_id") @db.Uuid
+  text            String           @db.VarChar(280)
+  anonymous       Boolean          @default(false)
+  status          PrayerWallStatus @default(PENDING)
+  rejectionReason String?          @map("rejection_reason") @db.VarChar(500)
+  moderatedById   String?          @map("moderated_by_id") @db.Uuid
+  moderatedAt     DateTime?        @map("moderated_at")
+  prayCount       Int              @default(0) @map("pray_count")
+  isHidden        Boolean          @default(false) @map("is_hidden")
+  hiddenByAdmin   Boolean          @default(false) @map("hidden_by_admin")
+  hiddenReason    String?          @map("hidden_reason") @db.VarChar(500)
+  hiddenAt        DateTime?        @map("hidden_at")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  user         User               @relation("PrayerWallAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  request      PrayerRequest?     @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  moderatedBy  User?              @relation("PrayerWallModerator", fields: [moderatedById], references: [id], onDelete: SetNull)
+  prayers      PrayerWallPrayer[]
+  reports      PrayerWallReport[]
+
+  @@index([status, isHidden, createdAt])
+  @@index([organizationId, status, isHidden, createdAt])
+  @@index([userId])
+  @@map("prayer_wall_posts")
+}
+
+/// « Je prie » : une fois par fidèle et par publication
+model PrayerWallPrayer {
+  postId    String   @map("post_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  post PrayerWallPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([postId, userId])
+  @@map("prayer_wall_prayers")
+}
+
+/// Signalement d'une publication du mur (un par fidèle) ; masquage automatique à 3
+model PrayerWallReport {
+  id         String    @id @default(uuid()) @db.Uuid
+  postId     String    @map("post_id") @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  reason     String?   @db.VarChar(500)
+  createdAt  DateTime  @default(now()) @map("created_at")
+  resolvedAt DateTime? @map("resolved_at")
+
+  post PrayerWallPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([postId, resolvedAt])
+  @@map("prayer_wall_reports")
 }

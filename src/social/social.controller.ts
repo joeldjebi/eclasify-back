@@ -37,6 +37,7 @@ import { LikesService } from './likes.service';
 import { PreachersService } from './preachers.service';
 import { RankingsService } from './rankings.service';
 import { renderShareNotFound, renderSharePage } from './share-page';
+import { PublicOrganizationQueryDto } from '../teachings/dto/teachings-query.dto';
 import { SharesService } from './shares.service';
 
 /** J'aime et abonnements du fidèle connecté (app mobile). */
@@ -151,9 +152,10 @@ export class CatalogSocialController {
   @Get('preachers/:id')
   findPreacher(
     @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: PublicOrganizationQueryDto,
     @CurrentUser() user: AuthUser | undefined,
   ) {
-    return this.preachers.findOne(id, user?.id);
+    return this.preachers.findOne(id, user?.id, query.seed);
   }
 
   /**
@@ -174,6 +176,25 @@ export class CatalogSocialController {
       dto.channel,
     );
   }
+
+  /**
+   * Créer un lien de partage pour une série ou un podcast : renvoie
+   * `{ code, url, deepLink, seriesId, channel }`. Même règle de comptage que pour un message.
+   */
+  @Post('series/:id/shares')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  createSeriesShare(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateShareDto,
+    @CurrentUser() user: AuthUser | undefined,
+    @Req() req: Request,
+  ) {
+    return this.shares.createForSeries(
+      id,
+      { userId: user?.id, deviceId: dto.deviceId, ip: req.ip },
+      dto.channel,
+    );
+  }
 }
 
 /** Ouverture d'un lien de partage depuis l'app (lien universel) : JSON. */
@@ -183,7 +204,7 @@ export class CatalogSocialController {
 export class ShareResolveController {
   constructor(private readonly shares: SharesService) {}
 
-  /** Résout un code : `{ code, teachingId, deepLink, teaching }`, et compte l'ouverture. */
+  /** Résout un code : `{ code, teachingId, seriesId, deepLink, teaching }` (ou `series` pour un lien de série), et compte l'ouverture. */
   @Get(':code')
   resolve(
     @Param('code') code: string,
