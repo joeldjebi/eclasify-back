@@ -19,6 +19,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   CatalogService,
   visibleTeaching,
+  withLanguage,
   withTheme,
 } from '../teachings/catalog.service';
 import { RankingsQueryDto } from './dto/social.dto';
@@ -68,6 +69,7 @@ export class RankingsService {
     return {
       AND: [
         withTheme(query.theme),
+        withLanguage(query.language),
         query.organizationId || query.city
           ? {
               branch: {
@@ -91,6 +93,7 @@ export class RankingsService {
       query.theme ?? null,
       query.city?.trim().toLowerCase() ?? null,
       query.organizationId ?? null,
+      query.language ?? null,
     ]);
     const cached = this.cache.get(key);
     if (cached && cached.expiresAt > Date.now()) return cached;

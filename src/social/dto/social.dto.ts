@@ -20,9 +20,11 @@ import {
 import { ShareChannel } from '../../generated/prisma/client';
 import {
   DeviceIdField,
+  LanguageFilterField,
   SeedField,
   THEME_SLUG_PATTERN,
 } from '../../teachings/dto/teachings-query.dto';
+import type { ContentLanguage } from '../../common/i18n/language';
 
 const trimOrNull = () =>
   Transform(({ value }: { value: unknown }) =>
@@ -88,6 +90,10 @@ export class RankingsQueryDto {
   @IsOptional()
   @IsUUID()
   organizationId?: string;
+
+  /** Langue du contenu (fr, en) ; sans valeur, toutes les langues */
+  @LanguageFilterField()
+  language?: ContentLanguage;
 }
 
 export class PreachersQueryDto extends PaginationQueryDto {

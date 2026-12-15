@@ -4,6 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AuditService } from '../common/audit/audit.service';
+import { AppLanguage } from '../common/i18n/language';
+import { localizeName } from '../common/i18n/reference-data';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCountryDto } from './dto/create-country.dto';
@@ -15,6 +17,7 @@ import { UpdatePaymentMethodDto } from './dto/update-payment-method.dto';
 const publicCountrySelect = {
   iso2: true,
   name: true,
+  nameEn: true,
   phoneCode: true,
   phoneLength: true,
   currencyCode: true,
@@ -43,21 +46,25 @@ export class CountriesService {
 
   // ── Public ──────────────────────────────────
 
-  listActive() {
-    return this.prisma.country.findMany({
+  /** `name` dans la langue de la requête (français si la traduction manque). */
+  async listActive(lang: AppLanguage = 'fr') {
+    const rows = await this.prisma.country.findMany({
       where: { isActive: true },
       select: publicCountrySelect,
       orderBy: { name: 'asc' },
     });
+    return rows
+      .map((c) => localizeName(c, lang))
+      .sort((a, b) => a.name.localeCompare(b.name, lang));
   }
 
-  async findActive(iso2: string) {
+  async findActive(iso2: string, lang: AppLanguage = 'fr') {
     const country = await this.prisma.country.findFirst({
       where: { iso2: iso2.toUpperCase(), isActive: true },
       select: publicCountrySelect,
     });
     if (!country) throw new NotFoundException('Pays indisponible.');
-    return country;
+    return localizeName(country, lang);
   }
 
   // ── Super Admin ─────────────────────────────
@@ -78,7 +85,9 @@ export class CountriesService {
 
   async create(dto: CreateCountryDto, actorId: string) {
     this.checkRules(dto);
-    const country = await this.prisma.country.create({ data: dto });
+    const country = await this.prisma.country.create({
+      data: { ...dto, nameEn: dto.nameEn?.trim() || null },
+    });
     await this.audit.log({
       actorId,
       action: 'country.create',
@@ -100,7 +109,11 @@ export class CountriesService {
     });
     const country = await this.prisma.country.update({
       where: { id },
-      data: dto,
+      data: {
+        ...dto,
+        nameEn:
+          dto.nameEn === undefined ? undefined : dto.nameEn?.trim() || null,
+      },
     });
     await this.audit.log({
       actorId,

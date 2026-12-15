@@ -1,5 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AuditService } from '../common/audit/audit.service';
+import { AppLanguage } from '../common/i18n/language';
+import { localizeName } from '../common/i18n/reference-data';
 import { PrismaService } from '../prisma/prisma.service';
 import { visibleTeaching } from '../teachings/catalog.service';
 import { CreateThemeDto, UpdateThemeDto } from './dto/theme.dto';
@@ -8,6 +10,7 @@ const themeSelect = {
   id: true,
   slug: true,
   name: true,
+  nameEn: true,
   iconKey: true,
   sortOrder: true,
   isActive: true,
@@ -25,8 +28,9 @@ export class ThemesService {
    * Thèmes actifs, avec le nombre d'enseignements visibles de chacun.
    * [nonEmpty] : seulement les thèmes qui ont au moins un enseignement visible
    * (publié, non masqué, ministère vérifié, média prêt).
+   * `name` est dans la langue de la requête (français si la traduction manque).
    */
-  async listPublic(nonEmpty = false) {
+  async listPublic(nonEmpty = false, lang: AppLanguage = 'fr') {
     const rows = await this.prisma.theme.findMany({
       where: {
         isActive: true,
@@ -38,6 +42,7 @@ export class ThemesService {
         id: true,
         slug: true,
         name: true,
+        nameEn: true,
         iconKey: true,
         _count: {
           select: { teachings: { where: { teaching: visibleTeaching() } } },
@@ -46,7 +51,7 @@ export class ThemesService {
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     });
     return rows.map(({ _count, ...t }) => ({
-      ...t,
+      ...localizeName(t, lang),
       teachingCount: _count.teachings,
     }));
   }
@@ -65,7 +70,11 @@ export class ThemesService {
 
   async create(dto: CreateThemeDto, actorId: string) {
     const theme = await this.prisma.theme.create({
-      data: { ...dto, name: dto.name.trim() },
+      data: {
+        ...dto,
+        name: dto.name.trim(),
+        nameEn: dto.nameEn?.trim() || null,
+      },
       select: themeSelect,
     });
     await this.audit.log({
@@ -82,7 +91,12 @@ export class ThemesService {
     await this.findOrThrow(id);
     const theme = await this.prisma.theme.update({
       where: { id },
-      data: { ...dto, name: dto.name?.trim() },
+      data: {
+        ...dto,
+        name: dto.name?.trim(),
+        nameEn:
+          dto.nameEn === undefined ? undefined : dto.nameEn?.trim() || null,
+      },
       select: themeSelect,
     });
     await this.audit.log({

@@ -41,6 +41,7 @@ export class ProfileService {
         email,
         preacherTitle: dto.preacherTitle,
         bio: dto.bio,
+        locale: dto.locale,
       },
     });
     await this.audit.log({

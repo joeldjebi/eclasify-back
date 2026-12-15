@@ -16,6 +16,10 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import {
+  CONTENT_LANGUAGES,
+  type ContentLanguage,
+} from '../../common/i18n/language';
 
 /** Nombre maximal d'épisodes dans un même envoi groupé. */
 export const MAX_BATCH_EPISODES = 100;
@@ -87,6 +91,11 @@ export class SeriesDraftEpisodeDto {
   @IsString()
   @MaxLength(5000)
   description?: string;
+
+  /** Langue de l'épisode (fr, en) ; par défaut, celle de la série */
+  @IsOptional()
+  @IsIn(CONTENT_LANGUAGES)
+  language?: ContentLanguage;
 
   /** Audio ou vidéo déjà envoyé (POST /branches/:branchId/media) */
   @IsUUID()

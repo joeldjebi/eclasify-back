@@ -6,6 +6,7 @@ import {
   IsArray,
   IsBoolean,
   IsDate,
+  IsIn,
   IsInt,
   IsISO8601,
   IsOptional,
@@ -15,6 +16,10 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import {
+  CONTENT_LANGUAGES,
+  type ContentLanguage,
+} from '../../common/i18n/language';
 
 export class CreateTeachingDto {
   @IsString()
@@ -26,6 +31,11 @@ export class CreateTeachingDto {
   @IsString()
   @MaxLength(5000)
   description?: string;
+
+  /** Langue du message (fr, en ; fr par défaut, ou celle de la série pour un épisode) */
+  @IsOptional()
+  @IsIn(CONTENT_LANGUAGES)
+  language?: ContentLanguage;
 
   /** Prédicateur (par défaut : moi). Le désigner pour quelqu'un d'autre est réservé aux administrateurs. */
   @IsOptional()

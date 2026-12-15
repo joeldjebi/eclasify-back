@@ -1,6 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { countedComments } from '../comments/comment-rules';
 import { paginate } from '../common/dto/pagination-query.dto';
+import {
+  localizedThemeSelect,
+  localizeName,
+} from '../common/i18n/reference-data';
+import { currentLanguage } from '../common/i18n/request-language';
 import { seededPage, seededShuffle } from '../common/utils/seeded-order';
 import {
   ListenerIdentity,
@@ -37,14 +42,21 @@ import {
   PublicTeachingsQueryDto,
 } from './dto/teachings-query.dto';
 
-/** Thèmes actifs d'un enseignement, dans l'ordre défini par le Super Admin. */
+/**
+ * Thèmes actifs d'un enseignement, dans l'ordre défini par le Super Admin
+ * (avec le nom anglais : voir localizeName).
+ */
 export const teachingThemesSelect = {
   where: { theme: { isActive: true } },
   orderBy: { theme: { sortOrder: 'asc' } },
   select: {
-    theme: { select: { id: true, slug: true, name: true, iconKey: true } },
+    theme: { select: localizedThemeSelect },
   },
 } satisfies Prisma.Teaching$themesArgs;
+
+/** Filtre « langue du contenu » (fr, en) ; sans valeur, toutes les langues. */
+export const withLanguage = (language?: string): Prisma.TeachingWhereInput =>
+  language ? { language } : {};
 
 /** Filtre « thème » (slug d'un thème actif). */
 export const withTheme = (slug?: string): Prisma.TeachingWhereInput =>
@@ -71,7 +83,7 @@ const publicOrganizationSelect = {
   slug: true,
   description: true,
   ...organizationDisplaySelect,
-  country: { select: { iso2: true, name: true } },
+  country: { select: { iso2: true, name: true, nameEn: true } },
   _count: { select: { follows: true } },
 } satisfies Prisma.OrganizationSelect;
 
@@ -83,6 +95,8 @@ export const publicTeachingSelect = {
   id: true,
   title: true,
   description: true,
+  /** Langue dans laquelle le message a été prêché (fr, en) : jamais traduit */
+  language: true,
   bibleReferences: true,
   episodeNumber: true,
   publishedAt: true,
@@ -95,6 +109,7 @@ export const publicTeachingSelect = {
       id: true,
       title: true,
       type: true,
+      language: true,
       cover: { select: coverImageSelect },
     },
   },
@@ -187,12 +202,19 @@ export class CatalogService {
       rest.branch.organization,
     );
     const seriesInfo = series
-      ? { id: series.id, title: series.title, type: series.type }
+      ? {
+          id: series.id,
+          title: series.title,
+          type: series.type,
+          language: series.language,
+        }
       : null;
+    const lang = currentLanguage();
     return {
       ...rest,
       preacher: await presentPreacher(this.storage, preacher),
-      themes: themes.map((t) => t.theme),
+      // Noms des thèmes dans la langue de la requête (français si la traduction manque)
+      themes: themes.map((t) => localizeName(t.theme, lang)),
       likeCount: _count.likes,
       likedByMe,
       /** Écoutes qualifiées depuis toujours, hors équipe de l'église (« 1,2 k écoutes ») */
@@ -277,17 +299,25 @@ export class CatalogService {
   private async presentOrganization<
     T extends {
       id: string;
+      country?: {
+        iso2: string;
+        name: string;
+        nameEn: string | null;
+        currencyCode?: string;
+      } | null;
       logoUrl: string | null;
       logo: { originalPath: string } | null;
       _count: { follows: number };
     },
   >(org: T, followed: Set<string | null>, live: Set<string>) {
-    const { _count, ...rest } = await presentOrganizationLogo(
+    const { _count, country, ...rest } = await presentOrganizationLogo(
       this.storage,
       org,
     );
     return {
       ...rest,
+      // Nom du pays dans la langue de la requête
+      country: country ? localizeName(country, currentLanguage()) : country,
       followerCount: _count.follows,
       followedByMe: followed.has(org.id),
       isLive: live.has(org.id),
@@ -365,7 +395,9 @@ export class CatalogService {
         youtubeChannelUrl: true,
         facebookPageUrl: true,
         tiktokUsername: true,
-        country: { select: { iso2: true, name: true, currencyCode: true } },
+        country: {
+          select: { iso2: true, name: true, nameEn: true, currencyCode: true },
+        },
         branches: {
           where: { isActive: true },
           select: { id: true, name: true, city: true, parentId: true },
@@ -385,6 +417,7 @@ export class CatalogService {
         id: true,
         title: true,
         type: true,
+        language: true,
         branchId: true,
         cover: { select: coverImageSelect },
         teachings: firstVideoEpisode(),
@@ -444,6 +477,7 @@ export class CatalogService {
             : undefined,
         },
         withTheme(query.theme),
+        withLanguage(query.language),
       ],
     };
     let rows: PublicTeachingRow[];
@@ -503,6 +537,7 @@ export class CatalogService {
         title: true,
         description: true,
         type: true,
+        language: true,
         cover: { select: coverImageSelect },
         branch: {
           select: {

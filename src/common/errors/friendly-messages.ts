@@ -1,10 +1,17 @@
 import { HttpStatus } from '@nestjs/common';
+import { AppLanguage } from '../i18n/language';
+import {
+  DEFAULT_MESSAGES_EN,
+  EN_MESSAGES,
+  EN_PATTERNS,
+} from './friendly-messages.en';
 
 /**
  * Catalogue des messages montrés aux utilisateurs (app mobile, back-office, console).
  *
  * Règle d'Eclesify : jamais de message technique ni alarmant. Chaque réponse d'erreur
- * porte un message rassurant, en français, avec une piste pour continuer. Le détail
+ * porte un message rassurant, avec une piste pour continuer : en français par défaut,
+ * en anglais si la requête le demande (voir friendly-messages.en.ts). Le détail
  * technique reste dans les journaux du serveur (identifiant de requête `requestId`).
  */
 
@@ -52,11 +59,15 @@ export const DEFAULT_MESSAGES: Record<number, string> = {
     'Eclesify fait une courte pause. Réessayez dans un instant.',
 };
 
-export function defaultMessage(status: number): string {
-  if (DEFAULT_MESSAGES[status]) return DEFAULT_MESSAGES[status];
+export function defaultMessage(
+  status: number,
+  lang: AppLanguage = 'fr',
+): string {
+  const messages = lang === 'en' ? DEFAULT_MESSAGES_EN : DEFAULT_MESSAGES;
+  if (messages[status]) return messages[status];
   return status >= 500
-    ? DEFAULT_MESSAGES[HttpStatus.INTERNAL_SERVER_ERROR]
-    : DEFAULT_MESSAGES[HttpStatus.BAD_REQUEST];
+    ? messages[HttpStatus.INTERNAL_SERVER_ERROR]
+    : messages[HttpStatus.BAD_REQUEST];
 }
 
 const CODES_BY_STATUS: Record<number, ErrorCode> = {
@@ -215,10 +226,44 @@ export function looksTechnical(message: string): boolean {
 }
 
 /**
- * Message à montrer pour un statut et un message d'origine (peut être vide).
- * Les messages métier français sont conservés, adoucis s'ils figurent au catalogue.
+ * Message à montrer pour un statut et un message d'origine (peut être vide), dans la
+ * langue demandée. Les messages métier français sont conservés, adoucis s'ils figurent
+ * au catalogue ; en anglais, ils sont traduits (friendly-messages.en.ts), ou remplacés
+ * par le message par défaut du statut s'ils ne sont pas encore traduits.
  */
-export function friendlyMessage(status: number, raw?: string | null): string {
+export function friendlyMessage(
+  status: number,
+  raw?: string | null,
+  lang: AppLanguage = 'fr',
+): string {
+  const french = friendlyFrench(status, raw);
+  return lang === 'en' ? toEnglish(status, french) : french;
+}
+
+/** Message français montré → anglais (repli : message par défaut du statut). */
+export function toEnglish(status: number, french: string): string {
+  if (EN_MESSAGES[french]) return EN_MESSAGES[french];
+  const fallback = Object.entries(DEFAULT_MESSAGES).find(
+    ([, message]) => message === french,
+  );
+  if (fallback) return defaultMessage(Number(fallback[0]), 'en');
+  for (const [re, build] of EN_PATTERNS) {
+    const m = re.exec(french);
+    if (m) return build(...m);
+  }
+  return defaultMessage(status, 'en');
+}
+
+/** Vrai si le message français a une traduction anglaise dédiée. */
+export function hasEnglish(french: string): boolean {
+  return (
+    Boolean(EN_MESSAGES[french]) ||
+    Object.values(DEFAULT_MESSAGES).includes(french) ||
+    EN_PATTERNS.some(([re]) => re.test(french))
+  );
+}
+
+function friendlyFrench(status: number, raw?: string | null): string {
   if (status >= 500) return defaultMessage(status);
   const message = (raw ?? '').trim();
   if (!message || looksTechnical(message)) return defaultMessage(status);

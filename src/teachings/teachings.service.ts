@@ -419,6 +419,17 @@ export class TeachingsService {
     await this.checkPreacher(userId, myRoles, branchId, preacherId);
     await this.checkLinks(branchId, branch.organizationId, dto);
     const themeIds = await this.checkThemes(dto.themeIds);
+    // Langue : celle choisie, sinon celle de la série, sinon fr (valeur par défaut en base)
+    const language =
+      dto.language ??
+      (dto.seriesId
+        ? (
+            await this.prisma.series.findUnique({
+              where: { id: dto.seriesId },
+              select: { language: true },
+            })
+          )?.language
+        : undefined);
 
     const teaching = await this.prisma.teaching.create({
       data: {
@@ -427,6 +438,7 @@ export class TeachingsService {
         createdById: userId,
         title: dto.title,
         description: dto.description,
+        language,
         seriesId: dto.seriesId,
         episodeNumber: dto.seriesId ? dto.episodeNumber : null,
         preachedOn: toDay(dto.preachedOn),

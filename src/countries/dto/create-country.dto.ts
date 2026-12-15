@@ -11,7 +11,9 @@ import {
   Matches,
   Max,
   Min,
+  MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export class CreateCountryDto {
@@ -26,6 +28,13 @@ export class CreateCountryDto {
   @IsString()
   @MinLength(2)
   name!: string;
+
+  /** Nom anglais, ex : Ivory Coast ; vide ou null : le nom français est utilisé */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(80)
+  nameEn?: string | null;
 
   /** Indicatif téléphonique, ex : +225 */
   @Matches(/^\+\d{1,4}$/)

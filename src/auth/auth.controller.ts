@@ -113,7 +113,10 @@ export class AuthController {
 
   // ── Mon profil ──────────────────────────────
 
-  /** Modifier prénom, nom, e-mail, titre de prédicateur (preacherTitle) ou bio. */
+  /**
+   * Modifier prénom, nom, e-mail, titre de prédicateur (preacherTitle), bio ou langue
+   * (`locale` : fr, en, ou null pour suivre l'appareil).
+   */
   @ApiBearerAuth()
   @Patch('me')
   async updateMe(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto) {

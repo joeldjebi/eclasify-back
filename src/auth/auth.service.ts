@@ -1,3 +1,5 @@
+import { localizeName } from '../common/i18n/reference-data';
+import { currentLanguage } from '../common/i18n/request-language';
 import {
   ConflictException,
   ForbiddenException,
@@ -116,12 +118,16 @@ export class AuthService {
         lastName: true,
         preacherTitle: true,
         bio: true,
+        // Langue choisie par le fidèle (fr, en) ; null = celle de l'appareil
+        locale: true,
         ...userAvatarSelect,
         isSuperAdmin: true,
         passwordHash: true,
         // Suppression programmée (null sinon) : la reconnexion l'annule
         deletionScheduledAt: true,
-        country: { select: { iso2: true, name: true, currencyCode: true } },
+        country: {
+          select: { iso2: true, name: true, nameEn: true, currencyCode: true },
+        },
         branchRoles: {
           select: {
             role: true,
@@ -148,6 +154,13 @@ export class AuthService {
       this.storage,
       user,
     );
-    return { ...rest, hasPassword: passwordHash !== null };
+    return {
+      ...rest,
+      // Nom du pays dans la langue de la requête
+      country: rest.country
+        ? localizeName(rest.country, currentLanguage())
+        : null,
+      hasPassword: passwordHash !== null,
+    };
   }
 }

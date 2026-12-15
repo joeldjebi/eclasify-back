@@ -14,6 +14,11 @@ import {
   friendlyMessage,
   prismaErrorToHttp,
 } from '../errors/friendly-messages';
+import {
+  FriendlyValidationException,
+  friendlyValidation,
+} from '../errors/friendly-validation';
+import { requestLanguage } from '../i18n/request-language';
 
 /** Messages d'origine qui signifient « session à renouveler ». */
 const SESSION_MESSAGES = new Set([
@@ -37,7 +42,8 @@ interface Normalized {
  *
  * `{ statusCode, error, message, errorCode, requestId, ...champs métier (code, retryAfterSec…) }`
  *
- * - `message` : phrase française rassurante, prête à être affichée ;
+ * - `message` : phrase rassurante, prête à être affichée, dans la langue de la requête
+ *   (`?lang`, Accept-Language, langue du compte ; français par défaut) ;
  * - `errorCode` : code stable pour les applications (`code` métier s'il existe) ;
  * - `requestId` : identifiant à communiquer au support, retrouvé dans les journaux.
  * Le détail (pile d'appels, erreur Prisma) part uniquement dans les journaux.
@@ -60,6 +66,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const requestId =
       request.id ?? (response.getHeader('X-Request-Id') as string | undefined);
     const { status, raw, extras } = this.normalize(exception);
+    const lang = requestLanguage(request);
 
     if (status >= 500) {
       const detail =
@@ -88,6 +95,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const safeExtras = status >= 500 ? {} : extras;
     delete safeExtras.errorCode;
 
+    let message = friendlyMessage(status, raw, lang);
+    // Erreurs de validation : phrases réécrites champ par champ dans la langue demandée
+    if (lang !== 'fr' && exception instanceof FriendlyValidationException) {
+      const translated = friendlyValidation(exception.validationErrors, lang);
+      message = translated.message;
+      safeExtras.fields = translated.fields;
+    }
+
     response.status(status).json({
       statusCode: status,
       error: (HttpStatus[status] ?? 'Error')
@@ -96,7 +111,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         .split('_')
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
         .join(' '),
-      message: friendlyMessage(status, raw),
+      message,
       errorCode,
       requestId,
       ...safeExtras,

@@ -4,6 +4,8 @@ import { Request } from 'express';
 export interface AuthUser {
   id: string;
   isSuperAdmin: boolean;
+  /** Langue choisie par le fidèle (fr, en), null = celle de l'appareil */
+  locale?: string | null;
 }
 
 export interface AuthenticatedRequest extends Request {

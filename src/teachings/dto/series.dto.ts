@@ -15,6 +15,10 @@ import {
 } from 'class-validator';
 import { SORT_ORDERS, type SortOrder } from '../../common/dto/sort-query';
 import { SeriesType } from '../../generated/prisma/client';
+import {
+  CONTENT_LANGUAGES,
+  type ContentLanguage,
+} from '../../common/i18n/language';
 
 export class CreateSeriesDto {
   @IsString()
@@ -31,6 +35,11 @@ export class CreateSeriesDto {
   @IsOptional()
   @IsEnum(SeriesType)
   type?: SeriesType;
+
+  /** Langue de la série (fr, en ; fr par défaut) : langue proposée pour ses épisodes */
+  @IsOptional()
+  @IsIn(CONTENT_LANGUAGES)
+  language?: ContentLanguage;
 
   /** Image de couverture (média IMAGE déjà envoyé) ; null pour la retirer */
   @IsOptional()

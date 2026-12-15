@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { AuditService } from '../common/audit/audit.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
+import { AppLanguage, translated } from '../common/i18n/language';
 import { seededShuffle } from '../common/utils/seeded-order';
 import { Prisma, TestimonyStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -22,7 +23,8 @@ import {
   FEATURED_WINDOW_DAYS,
   TESTIMONY_AUTO_HIDDEN_REASON,
   TESTIMONY_AUTO_HIDE_REPORTS,
-  TESTIMONY_CHARTER,
+  impactReasons,
+  testimonyCharter,
   testimonyDisplayName,
 } from './testimony-rules';
 
@@ -175,8 +177,9 @@ export class TestimoniesService {
     return { reported: true as const };
   }
 
-  charter() {
-    return { text: TESTIMONY_CHARTER };
+  /** Charte et raisons de « Ce message m'a aidé », dans la langue de la requête. */
+  charter(lang: AppLanguage = 'fr') {
+    return { text: testimonyCharter(lang), reasons: impactReasons(lang) };
   }
 
   /**
@@ -184,7 +187,7 @@ export class TestimoniesService {
    * avec le nombre d'enseignements visibles de ce thème (`teachingCount`).
    * [nonEmpty] : seulement les besoins dont le thème a au moins un enseignement visible.
    */
-  async needs(nonEmpty = false) {
+  async needs(nonEmpty = false, lang: AppLanguage = 'fr') {
     const rows = await this.prisma.lifeNeed.findMany({
       where: {
         isActive: true,
@@ -198,12 +201,15 @@ export class TestimoniesService {
       select: {
         slug: true,
         label: true,
+        labelEn: true,
         shortLabel: true,
+        shortLabelEn: true,
         iconKey: true,
         theme: {
           select: {
             slug: true,
             name: true,
+            nameEn: true,
             _count: {
               select: { teachings: { where: { teaching: visibleTeaching() } } },
             },
@@ -215,11 +221,11 @@ export class TestimoniesService {
     return {
       items: rows.map((r) => ({
         slug: r.slug,
-        label: r.label,
-        shortLabel: r.shortLabel,
+        label: translated(lang, r.label, r.labelEn),
+        shortLabel: translated(lang, r.shortLabel, r.shortLabelEn),
         icon: r.iconKey,
         themeSlug: r.theme.slug,
-        themeName: r.theme.name,
+        themeName: translated(lang, r.theme.name, r.theme.nameEn),
         teachingCount: r.theme._count.teachings,
       })),
     };

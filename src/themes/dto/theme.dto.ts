@@ -9,6 +9,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { THEME_SLUG_PATTERN } from '../../teachings/dto/teachings-query.dto';
 
@@ -25,6 +26,13 @@ export class CreateThemeDto {
   @MinLength(2)
   @MaxLength(60)
   name!: string;
+
+  /** Nom anglais, ex : « Family & Marriage » ; vide ou null : le nom français est utilisé */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(60)
+  nameEn?: string | null;
 
   /** Nom d'icône interprété par les applications, ex : « family » */
   @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, {

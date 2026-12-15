@@ -1,4 +1,5 @@
 import { BadRequestException, ValidationError } from '@nestjs/common';
+import { AppLanguage } from '../i18n/language';
 import { ErrorCode } from './friendly-messages';
 
 /** Libellé français d'un champ : avec article, et genre (accords « long » / « longue »). */
@@ -94,6 +95,78 @@ const FIELD_LABELS: Record<string, Label> = {
   durationSec: f('la durée'),
   secondsListened: f('la durée d’écoute'),
   refreshToken: f('la session'),
+  language: f('la langue du message'),
+  locale: f('la langue'),
+  nameEn: m('le nom en anglais'),
+  labelEn: m('le libellé en anglais'),
+  shortLabelEn: m('le libellé court en anglais'),
+};
+
+/** Libellés anglais des champs (même clés) ; « this field » par défaut. */
+const FIELD_LABELS_EN: Record<string, string> = {
+  title: 'the title',
+  description: 'the description',
+  name: 'the name',
+  firstName: 'the first name',
+  lastName: 'the last name',
+  email: 'the email address',
+  phone: 'the phone number',
+  newPhone: 'the new number',
+  phoneCode: 'the dialing code',
+  phoneLength: 'the number of digits',
+  password: 'the password',
+  newPassword: 'the new password',
+  currentPassword: 'the current password',
+  code: 'the code',
+  body: 'the comment',
+  reason: 'the reason',
+  reasons: 'the reasons',
+  note: 'the note',
+  message: 'the message',
+  city: 'the city',
+  address: 'the address',
+  bio: 'the bio',
+  slug: 'the web address',
+  country: 'the country',
+  countryCode: 'the country',
+  preacherTitle: 'the preacher title',
+  theme: 'the topic',
+  themeId: 'the topic',
+  themeIds: 'the topics',
+  seriesId: 'the series',
+  organizationId: 'the ministry',
+  preacherId: 'the preacher',
+  teachingId: 'the message',
+  mediaId: 'the file',
+  search: 'the search',
+  page: 'the page',
+  limit: 'the number of items',
+  sort: 'the sort order',
+  order: 'the sort order',
+  days: 'the period',
+  value: 'the value',
+  channel: 'the channel',
+  deviceId: 'the device identifier',
+  seed: 'the shuffle order',
+  positionSec: 'the playback position',
+  durationSec: 'the duration',
+  secondsListened: 'the listening time',
+  refreshToken: 'the session',
+  language: 'the message language',
+  locale: 'the language',
+  nameEn: 'the English name',
+  labelEn: 'the English label',
+  shortLabelEn: 'the English short label',
+};
+
+const REQUIRED_HINTS_EN: Record<string, string> = {
+  title: 'Add a title so people can find your message.',
+  name: 'Add a name to continue.',
+  body: 'Write a few words before posting.',
+  email: 'Add your email address to continue.',
+  password: 'Enter your password to continue.',
+  phone: 'Enter your phone number to continue.',
+  code: 'Enter the code you received to continue.',
 };
 
 /** Message « champ obligatoire » adapté à certains champs. */
@@ -124,12 +197,14 @@ function isDefaultMessage(message: string): boolean {
   return /\b(must|should|has to|conform to|is not|are not)\b/.test(message);
 }
 
-/** Phrase française pour une contrainte non respectée. */
+/** Phrase (française par défaut) pour une contrainte non respectée. */
 export function constraintSentence(
   property: string,
   constraint: string,
   original?: string,
+  lang: AppLanguage = 'fr',
 ): string {
+  if (lang === 'en') return englishSentence(property, constraint, original);
   // Message personnalisé du DTO (déjà en français) : on remplace seulement le nom technique
   if (original && !isDefaultMessage(original)) {
     const prefix = new RegExp(`^${property}\\s*:\\s*`);
@@ -186,10 +261,71 @@ export function constraintSentence(
   }
 }
 
+/** Phrase anglaise pour une contrainte non respectée. */
+function englishSentence(
+  property: string,
+  constraint: string,
+  original?: string,
+): string {
+  const label = FIELD_LABELS_EN[property] ?? 'this field';
+  const n = original && isDefaultMessage(original) ? numberIn(original) : '';
+  switch (constraint) {
+    case 'whitelistValidation':
+      return 'Some unexpected information was sent. Refresh the page and try again.';
+    case 'isNotEmpty':
+    case 'isDefined':
+    case 'arrayNotEmpty':
+      return REQUIRED_HINTS_EN[property] ?? `Add ${label} to continue.`;
+    case 'maxLength':
+      return n
+        ? `${cap(label)} is a little long (${n} characters max).`
+        : `${cap(label)} is a little long.`;
+    case 'minLength':
+      return n
+        ? `${cap(label)} is a little short (${n} characters min).`
+        : `${cap(label)} is a little short.`;
+    case 'isLength':
+      return `${cap(label)} doesn’t have the right length.`;
+    case 'isEmail':
+      return 'This email address looks incomplete. Please check it.';
+    case 'isEnum':
+    case 'isIn':
+      return `Choose ${label} from the options provided.`;
+    case 'min':
+      return n
+        ? `${cap(label)} must be at least ${n}.`
+        : `${cap(label)} is too small.`;
+    case 'max':
+      return n
+        ? `${cap(label)} can’t be more than ${n}.`
+        : `${cap(label)} is too large.`;
+    case 'arrayMaxSize':
+      return n ? `${cap(label)}: ${n} at most.` : `${cap(label)}: too many.`;
+    case 'arrayMinSize':
+      return n
+        ? `${cap(label)}: add at least ${n}.`
+        : `${cap(label)}: add more.`;
+    case 'isPhoneNumber':
+      return 'This phone number looks incomplete. Please check it.';
+    case 'isDateString':
+    case 'isISO8601':
+    case 'isDate':
+      return `${cap(label)} isn’t a recognized date. Please check it.`;
+    case 'isUrl':
+      return `${cap(label)} must be a full web link (https://…).`;
+    case 'isUUID':
+    case 'isMongoId':
+      return `${cap(label)} is no longer available. Refresh the page and try again.`;
+    default:
+      return `Please check ${label}: the value isn’t recognized.`;
+  }
+}
+
 /** Parcourt les erreurs (et leurs enfants) : champ → première phrase. */
 function collect(
   errors: ValidationError[],
   out: Map<string, string>,
+  lang: AppLanguage,
   parent = '',
 ): void {
   for (const error of errors) {
@@ -197,36 +333,54 @@ function collect(
     const constraints = error.constraints ?? {};
     const [key] = Object.keys(constraints);
     if (key && !out.has(path)) {
-      out.set(path, constraintSentence(error.property, key, constraints[key]));
+      out.set(
+        path,
+        constraintSentence(error.property, key, constraints[key], lang),
+      );
     }
-    if (error.children?.length) collect(error.children, out, path);
+    if (error.children?.length) collect(error.children, out, lang, path);
   }
 }
 
-/** Phrases françaises pour une liste d'erreurs de validation (une par champ). */
-export function friendlyValidation(errors: ValidationError[]): {
+/** Phrases (françaises par défaut) pour une liste d'erreurs de validation (une par champ). */
+export function friendlyValidation(
+  errors: ValidationError[],
+  lang: AppLanguage = 'fr',
+): {
   message: string;
   fields: Record<string, string>;
 } {
   const fields = new Map<string, string>();
-  collect(errors, fields);
+  collect(errors, fields, lang);
   const sentences = [...new Set(fields.values())];
   return {
     message:
       sentences.slice(0, 3).join(' ') ||
-      'Certaines informations sont à vérifier. Corrigez-les puis réessayez.',
+      (lang === 'en'
+        ? 'Some details need checking. Please correct them and try again.'
+        : 'Certaines informations sont à vérifier. Corrigez-les puis réessayez.'),
     fields: Object.fromEntries(fields),
   };
 }
 
-/** `exceptionFactory` du ValidationPipe global : 400 avec phrases françaises. */
+/**
+ * Erreur de validation : le corps est en français ; les erreurs d'origine sont gardées
+ * pour que le filtre d'exceptions réécrive les phrases dans la langue de la requête.
+ */
+export class FriendlyValidationException extends BadRequestException {
+  constructor(readonly validationErrors: ValidationError[]) {
+    const { message, fields } = friendlyValidation(validationErrors);
+    super({
+      statusCode: 400,
+      error: 'Bad Request',
+      errorCode: ErrorCode.ValidationFailed,
+      message,
+      fields,
+    });
+  }
+}
+
+/** `exceptionFactory` du ValidationPipe global : 400 avec des phrases lisibles. */
 export function validationExceptionFactory(errors: ValidationError[]) {
-  const { message, fields } = friendlyValidation(errors);
-  return new BadRequestException({
-    statusCode: 400,
-    error: 'Bad Request',
-    errorCode: ErrorCode.ValidationFailed,
-    message,
-    fields,
-  });
+  return new FriendlyValidationException(errors);
 }

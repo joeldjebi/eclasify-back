@@ -16,6 +16,8 @@ import {
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
+import { AppLanguage } from '../common/i18n/language';
+import { Lang } from '../common/i18n/request-language';
 import { NonEmptyQueryDto } from '../common/dto/non-empty-query.dto';
 import { SuperAdmin } from '../common/decorators/super-admin.decorator';
 import {
@@ -30,6 +32,7 @@ import {
 } from './dto/testimonies.dto';
 import { ImpactService } from './impact.service';
 import { TestimoniesService } from './testimonies.service';
+import { impactReasons } from './testimony-rules';
 import { TestimonyModerationService } from './testimony-moderation.service';
 
 /** « Ce message m'a aidé », témoignages publiés et « Pour ce que vous vivez » (app et site). */
@@ -105,11 +108,21 @@ export class TestimoniesController {
     return this.testimonies.featured(query, user);
   }
 
-  /** Charte affichée avant d'écrire un témoignage : `{ text }`. */
+  /**
+   * Charte affichée avant d'écrire un témoignage, et raisons de « Ce message m'a aidé » :
+   * `{ text, reasons: [{ code, label }] }`, dans la langue de la requête (fr par défaut).
+   */
   @Public()
   @Get('testimonies/charter')
-  charter() {
-    return this.testimonies.charter();
+  charter(@Lang() lang: AppLanguage) {
+    return this.testimonies.charter(lang);
+  }
+
+  /** Raisons de « Ce message m'a aidé » : `{ items: [{ code, label }] }`, libellés traduits. */
+  @Public()
+  @Get('testimonies/reasons')
+  reasons(@Lang() lang: AppLanguage) {
+    return { items: impactReasons(lang) };
   }
 
   /** Signaler un témoignage publié : `{ reported: true }` (masqué à 3 signalements). */
@@ -155,12 +168,13 @@ export class TestimoniesController {
   /**
    * « Pour ce que vous vivez » : `{ items: [{ slug, label, shortLabel, icon, themeSlug,
    * themeName, teachingCount }] }`. `?nonEmpty=true` : seulement les besoins dont le thème
-   * a au moins un enseignement visible (onglets de l'accueil).
+   * a au moins un enseignement visible (onglets de l'accueil). Libellés et nom du thème
+   * dans la langue de la requête (`?lang`, Accept-Language…).
    */
   @Public()
   @Get('catalog/needs')
-  needs(@Query() query: NonEmptyQueryDto) {
-    return this.testimonies.needs(query.nonEmpty === true);
+  needs(@Query() query: NonEmptyQueryDto, @Lang() lang: AppLanguage) {
+    return this.testimonies.needs(query.nonEmpty === true, lang);
   }
 }
 

@@ -218,6 +218,7 @@ export class PreachersService {
         id: true,
         title: true,
         type: true,
+        language: true,
         cover: { select: coverImageSelect },
         teachings: firstVideoEpisode(),
         branch: {

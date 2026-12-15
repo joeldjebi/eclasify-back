@@ -69,11 +69,15 @@ export class JwtAuthGuard implements CanActivate {
     // Relu en base à chaque requête : une suspension prend effet immédiatement
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, isSuperAdmin: true, status: true },
+      select: { id: true, isSuperAdmin: true, status: true, locale: true },
     });
     if (!user || user.status !== 'ACTIVE') {
       throw new UnauthorizedException('Compte indisponible.');
     }
-    return { id: user.id, isSuperAdmin: user.isSuperAdmin };
+    return {
+      id: user.id,
+      isSuperAdmin: user.isSuperAdmin,
+      locale: user.locale,
+    };
   }
 }

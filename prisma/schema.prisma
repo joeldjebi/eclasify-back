@@ -20,6 +20,7 @@ model Country {
   iso2             String    @unique @db.Char(2)
   iso3             String    @unique @db.Char(3)
   name             String
+  nameEn           String?   @map("name_en") // nom anglais (repli sur name s'il est vide)
   phoneCode        String    @map("phone_code") // ex : "+225"
   phoneLength      Int       @map("phone_length") // nombre de chiffres du numéro national
   currencyCode     String    @map("currency_code") @db.Char(3) // ex : "XOF"
@@ -90,6 +91,8 @@ model User {
   avatarMediaId       String?    @unique @map("avatar_media_id") @db.Uuid // photo de profil (MediaFile IMAGE, carrée 512 px)
   preacherTitle       String?    @map("preacher_title") @db.VarChar(80) // titre public du prédicateur, ex : « Pasteur principal »
   bio                 String?    @db.VarChar(1000) // présentation publique du prédicateur
+  // Langue choisie par le fidèle (fr, en) ; null = suivre l'appareil
+  locale              String?    @db.VarChar(5)
   isSuperAdmin        Boolean    @default(false) @map("is_super_admin")
   status              UserStatus @default(ACTIVE)
   // Suppression demandée : le compte sera anonymisé à cette date (annulée par une reconnexion)
@@ -367,6 +370,7 @@ model Series {
   type        SeriesType @default(SERIES)
   title       String
   description String?
+  language    String     @default("fr") @db.VarChar(5) // langue du contenu (fr, en)
   coverId     String?    @map("cover_id") @db.Uuid
   // Créée depuis l'envoi groupé et pas encore envoyée : invisible dans l'app (même par lien direct)
   isDraft     Boolean    @default(false) @map("is_draft")
@@ -420,6 +424,7 @@ model Teaching {
   batchDraftId      String?        @map("batch_draft_id") @db.Uuid // épisode d'un envoi groupé pas encore envoyé
   title             String
   description       String?
+  language          String         @default("fr") @db.VarChar(5) // langue du message (fr, en)
   // Jour où le message a été prêché (culte, réunion…) ; distinct de la date de publication
   preachedOn        DateTime?      @map("preached_on") @db.Date
   bibleReferences   String[]       @map("bible_references")
@@ -498,6 +503,7 @@ model Theme {
   id        String   @id @default(uuid()) @db.Uuid
   slug      String   @unique
   name      String
+  nameEn    String?  @map("name_en") // nom anglais (repli sur name s'il est vide)
   iconKey   String   @map("icon_key") // nom d'icône interprété par les applications
   sortOrder Int      @default(0) @map("sort_order")
   isActive  Boolean  @default(true) @map("is_active")
@@ -1109,16 +1115,18 @@ model TestimonyReport {
 
 /// « Pour ce que vous vivez » : situations de vie qui ouvrent la page d'un thème existant
 model LifeNeed {
-  id         String   @id @default(uuid()) @db.Uuid
-  slug       String   @unique
-  label      String // ex : « Je traverse un deuil »
-  shortLabel String   @map("short_label") // ex : « Deuil »
-  iconKey    String   @map("icon_key")
-  themeId    String   @map("theme_id") @db.Uuid
-  sortOrder  Int      @default(0) @map("sort_order")
-  isActive   Boolean  @default(true) @map("is_active")
-  createdAt  DateTime @default(now()) @map("created_at")
-  updatedAt  DateTime @updatedAt @map("updated_at")
+  id           String   @id @default(uuid()) @db.Uuid
+  slug         String   @unique
+  label        String // ex : « Je traverse un deuil »
+  shortLabel   String   @map("short_label") // ex : « Deuil »
+  labelEn      String?  @map("label_en") // ex : « I'm grieving » (repli sur label)
+  shortLabelEn String?  @map("short_label_en") // ex : « Grief » (repli sur shortLabel)
+  iconKey      String   @map("icon_key")
+  themeId      String   @map("theme_id") @db.Uuid
+  sortOrder    Int      @default(0) @map("sort_order")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
   theme Theme @relation(fields: [themeId], references: [id], onDelete: Cascade)
 

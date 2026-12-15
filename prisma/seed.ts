@@ -20,6 +20,7 @@ async function main() {
     iso2: 'CI',
     iso3: 'CIV',
     name: "Côte d'Ivoire",
+    nameEn: "Côte d'Ivoire",
     phoneCode: '+225',
     phoneLength: 10,
     currencyCode: 'XOF',

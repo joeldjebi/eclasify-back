@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { LanguageInterceptor } from './common/i18n/request-language';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AppThrottlerGuard } from './common/guards/app-throttler.guard';
 import { AccessModule } from './access/access.module';
@@ -54,6 +55,10 @@ import { UsersModule } from './users/users.module';
     TestimoniesModule,
     AdminModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
+  providers: [
+    { provide: APP_GUARD, useClass: AppThrottlerGuard },
+    // Langue de la réponse (?lang, Accept-Language, users.locale, fr)
+    { provide: APP_INTERCEPTOR, useClass: LanguageInterceptor },
+  ],
 })
 export class AppModule {}

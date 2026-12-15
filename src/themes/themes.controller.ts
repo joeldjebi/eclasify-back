@@ -16,6 +16,8 @@ import {
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
+import { AppLanguage } from '../common/i18n/language';
+import { Lang } from '../common/i18n/request-language';
 import { NonEmptyQueryDto } from '../common/dto/non-empty-query.dto';
 import { SuperAdmin } from '../common/decorators/super-admin.decorator';
 import { CreateThemeDto, UpdateThemeDto } from './dto/theme.dto';
@@ -32,10 +34,11 @@ export class CatalogThemesController {
    * Thèmes actifs, dans l'ordre, avec `teachingCount` (enseignements visibles).
    * `?nonEmpty=true` : seulement ceux qui ont au moins un enseignement visible (Explorer, accueil).
    * Sans paramètre, tous les thèmes actifs (choix des thèmes dans le back-office).
+   * `name` est dans la langue de la requête (`?lang`, Accept-Language…).
    */
   @Get()
-  list(@Query() query: NonEmptyQueryDto) {
-    return this.themes.listPublic(query.nonEmpty === true);
+  list(@Query() query: NonEmptyQueryDto, @Lang() lang: AppLanguage) {
+    return this.themes.listPublic(query.nonEmpty === true, lang);
   }
 }
 

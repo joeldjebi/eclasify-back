@@ -124,3 +124,66 @@ describe('friendlyValidation', () => {
     );
   });
 });
+
+describe('friendlyMessage en anglais', () => {
+  it('traduit les messages du catalogue', () => {
+    expect(friendlyMessage(404, 'Enseignement introuvable.', 'en')).toBe(
+      'This message is no longer available. Discover other messages.',
+    );
+    expect(friendlyMessage(401, 'Code invalide ou expiré.', 'en')).toMatch(
+      /^This code doesn’t match/,
+    );
+    expect(
+      friendlyMessage(
+        429,
+        'Patientez 42 s avant de demander un nouveau code.',
+        'en',
+      ),
+    ).toBe('Wait 42 s before requesting a new code.');
+    expect(
+      friendlyMessage(
+        429,
+        'Trop de commentaires : 5 par minute au maximum. Réessayez plus tard.',
+        'en',
+      ),
+    ).toBe(
+      'Easy there 🙂 5 comments per minute at most. Wait a little before the next one.',
+    );
+  });
+
+  it('remplace un message technique ou non traduit par le message par défaut', () => {
+    expect(friendlyMessage(500, 'boom', 'en')).toBe(
+      'Something went wrong on our side. Please try again in a moment.',
+    );
+    expect(friendlyMessage(400, 'Trois thèmes au maximum.', 'en')).toBe(
+      'Some details need checking. Please correct them and try again.',
+    );
+  });
+
+  it('a une traduction pour chaque message par défaut', () => {
+    for (const status of [400, 401, 403, 404, 409, 413, 415, 429, 500, 503]) {
+      expect(friendlyMessage(status, '', 'en')).not.toMatch(/[éèàùç]/);
+    }
+  });
+});
+
+describe('friendlyValidation en anglais', () => {
+  it('écrit les phrases en anglais', () => {
+    const errors = [
+      {
+        property: 'title',
+        constraints: { isNotEmpty: 'title should not be empty' },
+      },
+      {
+        property: 'language',
+        constraints: { isIn: 'language must be one of the following values' },
+      },
+    ] as ValidationError[];
+    const { message, fields } = friendlyValidation(errors, 'en');
+    expect(fields.title).toBe('Add a title so people can find your message.');
+    expect(fields.language).toBe(
+      'Choose the message language from the options provided.',
+    );
+    expect(message).toMatch(/^Add a title/);
+  });
+});

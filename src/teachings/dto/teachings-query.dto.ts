@@ -22,6 +22,10 @@ import {
 import { SEED_PATTERN } from '../../common/utils/seeded-order';
 import { DEVICE_ID_PATTERN } from '../../engagement/visitor-hasher';
 import { MediaKind, TeachingStatus } from '../../generated/prisma/client';
+import {
+  CONTENT_LANGUAGES,
+  type ContentLanguage,
+} from '../../common/i18n/language';
 
 /**
  * Graine d'ordre aléatoire (ex : générée par l'app à chaque ouverture) :
@@ -35,6 +39,11 @@ export function SeedField() {
       message: 'seed : 1 à 64 lettres, chiffres, « - » ou « _ ».',
     }),
   );
+}
+
+/** Filtre facultatif « langue du contenu » des listes publiques (fr, en). */
+export function LanguageFilterField() {
+  return applyDecorators(IsOptional(), IsIn(CONTENT_LANGUAGES));
 }
 
 /** Slug de thème : minuscules, chiffres et tirets. */
@@ -166,6 +175,10 @@ export class PublicTeachingsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @Matches(THEME_SLUG_PATTERN, { message: 'theme : slug de thème invalide.' })
   theme?: string;
+
+  /** Langue du contenu (fr, en) ; sans valeur, toutes les langues */
+  @LanguageFilterField()
+  language?: ContentLanguage;
 
   /** Ordre aléatoire stable (ignoré avec seriesId : les épisodes restent dans l'ordre) */
   @SeedField()

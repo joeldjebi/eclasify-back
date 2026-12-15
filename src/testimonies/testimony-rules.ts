@@ -1,3 +1,4 @@
+import { AppLanguage } from '../common/i18n/language';
 import { ImpactReason } from '../generated/prisma/client';
 
 /** Règles de « Ce message m'a aidé » et des témoignages (pures, testées unitairement). */
@@ -9,6 +10,24 @@ export const IMPACT_REASON_LABELS: Record<ImpactReason, string> = {
   MOVED_FORWARD: "M'a fait avancer",
   ANSWERED: 'A répondu à ma question',
 };
+
+/** Libellés anglais des raisons (app en anglais). */
+export const IMPACT_REASON_LABELS_EN: Record<ImpactReason, string> = {
+  CONSOLED: 'It comforted me',
+  STRENGTHENED: 'It strengthened me',
+  FREED: 'It set me free',
+  MOVED_FORWARD: 'It helped me move forward',
+  ANSWERED: 'It answered my question',
+};
+
+/** Raisons de « Ce message m'a aidé », dans l'ordre, avec leur libellé dans la langue demandée. */
+export function impactReasons(lang: AppLanguage = 'fr') {
+  const labels = lang === 'en' ? IMPACT_REASON_LABELS_EN : IMPACT_REASON_LABELS;
+  return (Object.keys(IMPACT_REASON_LABELS) as ImpactReason[]).map((code) => ({
+    code,
+    label: labels[code] || IMPACT_REASON_LABELS[code],
+  }));
+}
 
 export const IMPACT_MAX_REASONS = 3;
 export const TESTIMONY_MIN_LENGTH = 20;
@@ -38,6 +57,19 @@ export const TESTIMONY_CHARTER = [
   '• Restez respectueux envers chacun, y compris les autres églises.',
   '• Votre église relit chaque témoignage avant de le publier ; vous pouvez rester anonyme.',
 ].join('\n');
+
+export const TESTIMONY_CHARTER_EN = [
+  'Thank you for sharing what this message changed for you. So that every testimony builds others up:',
+  '• Tell your own experience, without promising healing or giving medical advice (never replace a treatment).',
+  '• Don’t share personal information about other people (name, place, situation).',
+  '• Be respectful toward everyone, including other churches.',
+  '• Your church reviews each testimony before publishing it; you can stay anonymous.',
+].join('\n');
+
+/** Charte dans la langue demandée (français par défaut). */
+export function testimonyCharter(lang: AppLanguage = 'fr'): string {
+  return lang === 'en' ? TESTIMONY_CHARTER_EN : TESTIMONY_CHARTER;
+}
 
 /** Nom public de l'auteur : prénom seul, « Un fidèle » si anonyme ou sans prénom. */
 export function testimonyDisplayName(

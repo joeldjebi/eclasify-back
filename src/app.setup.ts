@@ -1,8 +1,4 @@
-import {
-  INestApplication,
-  RequestMethod,
-  ValidationPipe,
-} from '@nestjs/common';
+import { INestApplication, RequestMethod } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -10,6 +6,7 @@ import helmet from 'helmet';
 import { validationExceptionFactory } from './common/errors/friendly-validation';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { requestIdMiddleware } from './common/http/request-id.middleware';
+import { AppValidationPipe } from './common/i18n/request-language';
 import { Env, NodeEnv } from './config/env.validation';
 
 // Les BigInt (tailles de fichiers) ne sont pas sérialisables en JSON par défaut
@@ -65,11 +62,12 @@ export function configureApp(app: INestApplication) {
     exclude: [{ path: 's/:code', method: RequestMethod.GET }],
   });
   app.useGlobalPipes(
-    new ValidationPipe({
+    // `?lang` est accepté partout (langue de la réponse), sans être déclaré dans chaque DTO
+    new AppValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
-      // Phrases françaises lisibles plutôt que les messages techniques de class-validator
+      // Phrases lisibles (français ou anglais selon la langue) plutôt que les messages techniques de class-validator
       exceptionFactory: validationExceptionFactory,
     }),
   );
