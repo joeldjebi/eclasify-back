@@ -1,6 +1,6 @@
 import { BadRequestException, ValidationError } from '@nestjs/common';
 import { AppLanguage } from '../i18n/language';
-import { ErrorCode } from './friendly-messages';
+import { ErrorCode, hasEnglish, toEnglish } from './friendly-messages';
 
 /** Libellé français d'un champ : avec article, et genre (accords « long » / « longue »). */
 interface Label {
@@ -12,7 +12,7 @@ const m = (text: string): Label => ({ text });
 const f = (text: string): Label => ({ text, feminine: true });
 
 /** Noms des champs des DTO → libellés montrés aux utilisateurs. */
-const FIELD_LABELS: Record<string, Label> = {
+export const FIELD_LABELS: Record<string, Label> = {
   title: m('le titre'),
   description: f('la description'),
   name: m('le nom'),
@@ -103,7 +103,7 @@ const FIELD_LABELS: Record<string, Label> = {
 };
 
 /** Libellés anglais des champs (même clés) ; « this field » par défaut. */
-const FIELD_LABELS_EN: Record<string, string> = {
+export const FIELD_LABELS_EN: Record<string, string> = {
   title: 'the title',
   description: 'the description',
   name: 'the name',
@@ -157,6 +157,59 @@ const FIELD_LABELS_EN: Record<string, string> = {
   nameEn: 'the English name',
   labelEn: 'the English label',
   shortLabelEn: 'the English short label',
+  acronym: 'the acronym',
+  mainBranchName: 'the main church name',
+  role: 'the role',
+  status: 'the status',
+  type: 'the type',
+  kind: 'the type',
+  branchId: 'the branch',
+  parentId: 'the parent branch',
+  teachingIds: 'the messages',
+  coverId: 'the cover image',
+  logoMediaId: 'the logo',
+  bibleReferences: 'the Bible references',
+  scheduledAt: 'the publication date',
+  activeFrom: 'the start date',
+  activeTo: 'the end date',
+  from: 'the start date',
+  to: 'the end date',
+  episodeNumber: 'the episode number',
+  episodes: 'the episodes',
+  position: 'the position',
+  sortOrder: 'the order',
+  amount: 'the amount',
+  minAmount: 'the minimum amount',
+  maxAmount: 'the maximum amount',
+  suggestedAmounts: 'the suggested amounts',
+  currencyCode: 'the currency',
+  currencySymbol: 'the currency symbol',
+  currencyDecimals: 'the number of decimals',
+  feeRate: 'the fee rate',
+  commissionRate: 'the commission rate',
+  timezone: 'the time zone',
+  defaultLocale: 'the language',
+  iconKey: 'the icon',
+  action: 'the action',
+  entityType: 'the item type',
+  entityId: 'the item',
+  preachedOn: 'the message date',
+  platform: 'the platform',
+  url: 'the link',
+  testimony: 'the testimony',
+  startDate: 'the start date',
+  time: 'the time',
+  rhythm: 'the publishing rhythm',
+  financialMode: 'the financial mode',
+  youtubeChannelUrl: 'the YouTube channel link',
+  facebookPageUrl: 'the Facebook page link',
+  tiktokUsername: 'the TikTok username',
+  commentsEnabled: 'the comments setting',
+  requireContentApproval: 'the approval setting',
+  reviewStatus: 'the review status',
+  hidden: 'the visibility',
+  mode: 'the mode',
+  format: 'the format',
 };
 
 const REQUIRED_HINTS_EN: Record<string, string> = {
@@ -267,6 +320,10 @@ function englishSentence(
   constraint: string,
   original?: string,
 ): string {
+  // Message personnalisé du DTO (français) : sa traduction du catalogue, s'il y en a une
+  if (original && !isDefaultMessage(original) && hasEnglish(original)) {
+    return toEnglish(400, original);
+  }
   const label = FIELD_LABELS_EN[property] ?? 'this field';
   const n = original && isDefaultMessage(original) ? numberIn(original) : '';
   switch (constraint) {

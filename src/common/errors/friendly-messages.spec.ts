@@ -155,9 +155,9 @@ describe('friendlyMessage en anglais', () => {
     expect(friendlyMessage(500, 'boom', 'en')).toBe(
       'Something went wrong on our side. Please try again in a moment.',
     );
-    expect(friendlyMessage(400, 'Trois thèmes au maximum.', 'en')).toBe(
-      'Some details need checking. Please correct them and try again.',
-    );
+    expect(
+      friendlyMessage(400, 'Un message métier pas encore traduit.', 'en'),
+    ).toBe('Some details need checking. Please correct them and try again.');
   });
 
   it('a une traduction pour chaque message par défaut', () => {

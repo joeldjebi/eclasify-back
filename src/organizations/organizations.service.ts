@@ -16,6 +16,7 @@ import {
 import { MEDIA_RULES } from '../media/media-rules';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { currentLanguage } from '../common/i18n/request-language';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
 import {
@@ -67,7 +68,10 @@ export class OrganizationsService {
       const main = await tx.branch.create({
         data: {
           organizationId: org.id,
-          name: dto.mainBranchName ?? 'Église mère',
+          // Nom par défaut dans la langue de l'église qui s'inscrit
+          name:
+            dto.mainBranchName ??
+            (currentLanguage() === 'en' ? 'Main church' : 'Église mère'),
           city: dto.city,
           address: dto.address,
         },

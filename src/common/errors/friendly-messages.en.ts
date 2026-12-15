@@ -149,6 +149,199 @@ export const EN_MESSAGES: Record<string, string> = {
     'One of the reasons you chose isn’t recognized.',
   'Vous ne pouvez pas vous suivre vous-même.': 'You can’t follow yourself.',
 
+  // ── Back-office des églises : compte et équipe ──
+  'Le compte Super Admin ne peut pas être supprimé depuis l’application.':
+    'The Super Admin account can’t be deleted from the app.',
+  'Cette branche est désactivée.': 'This branch is deactivated.',
+  "Le rôle administrateur s'attribue uniquement sur l'église mère.":
+    'The administrator role can only be given on the main church.',
+  "Impossible de retirer le dernier administrateur de l'organisation.":
+    'The ministry’s last administrator can’t be removed. Name another administrator first.',
+  "Ce prédicateur n'appartient pas à l'équipe de l'organisation.":
+    'This preacher isn’t part of the ministry’s team.',
+
+  'Seul un administrateur de l’organisation peut nommer un administrateur.':
+    'Only a ministry administrator can appoint an administrator.',
+  'Seul un administrateur de l’organisation peut retirer un administrateur.':
+    'Only a ministry administrator can remove an administrator.',
+
+  // ── Branches ──
+  "La branche parente n'appartient pas à cette organisation.":
+    'The parent branch doesn’t belong to this ministry.',
+  'La branche parente est désactivée.': 'The parent branch is deactivated.',
+  "L'église mère ne peut pas être déplacée.": 'The main church can’t be moved.',
+  'Une branche ne peut pas être placée sous elle-même ou sous une de ses sous-branches.':
+    'A branch can’t be placed under itself or under one of its sub-branches.',
+  "L'église mère ne peut pas être désactivée.":
+    'The main church can’t be deactivated.',
+  "Désactivez d'abord les sous-branches de cette branche.":
+    'Deactivate this branch’s sub-branches first.',
+
+  // ── Vérification du ministère et logo ──
+  'Format non accepté : envoyez un PDF ou une photo (JPEG ou PNG).':
+    'This format isn’t supported: send a PDF or a photo (JPEG or PNG).',
+  'Votre ministère est vérifié : ses pièces ne peuvent plus être supprimées.':
+    'Your ministry is verified: its documents can no longer be deleted.',
+  'Cette pièce a été acceptée : elle ne peut plus être supprimée.':
+    'This document has been accepted: it can no longer be deleted.',
+  'Indiquez le motif (3 caractères au moins).':
+    'Give a reason (at least 3 characters).',
+  'Logo invalide : choisissez une image JPEG, PNG ou WebP envoyée par ce ministère.':
+    'This logo can’t be used: choose a JPEG, PNG or WebP image uploaded by this ministry.',
+
+  // ── Messages (enseignements) ──
+  'Un enseignement archivé ne peut pas être modifié.':
+    'An archived message can’t be edited.',
+  'Seul un brouillon ou un enseignement archivé peut être publié.':
+    'Only a draft or an archived message can be published.',
+  'La date de publication programmée doit être dans le futur.':
+    'The scheduled publication date must be in the future.',
+  'Seul le prédicateur ou un responsable de la branche peut modifier cet enseignement.':
+    'Only the preacher or a branch leader can edit this message.',
+  "Cet enseignement n'est pas en attente.":
+    'This message isn’t awaiting approval.',
+  'Seul un responsable peut publier au nom d’un autre prédicateur.':
+    'Only a leader can publish on behalf of another preacher.',
+  "Ce prédicateur n'a pas de rôle dans cette branche.":
+    'This preacher has no role in this branch.',
+  'Trois thèmes au maximum.': 'Three topics at most.',
+  'Thème inconnu ou désactivé.':
+    'This topic isn’t recognized or is no longer active.',
+  'La série doit appartenir à la même branche.':
+    'The series must belong to the same branch.',
+  "Le fichier audio n'a pas pu être traité : envoyez-en un autre.":
+    'The audio file couldn’t be processed: upload another one.',
+  'Le fichier audio est encore en cours de traitement.':
+    'The audio file is still being processed.',
+  'Ajoutez un fichier audio avant de publier.':
+    'Add an audio file before publishing.',
+  'Indiquez la date du message au format AAAA-MM-JJ.':
+    'Enter the message date in the YYYY-MM-DD format.',
+  'theme : slug de thème invalide.': 'This topic isn’t recognized.',
+
+  // ── Séries et envoi groupé ──
+  'Cette série contient encore des enseignements : retirez-les ou archivez-les dans une autre série avant de la supprimer.':
+    'This series still contains messages: remove them or move them to another series before deleting it.',
+  'La liste doit contenir exactement les enseignements de la série.':
+    'The list must contain exactly the messages of the series.',
+  'Le même fichier apparaît dans deux épisodes : retirez le doublon.':
+    'The same file appears in two episodes: remove the duplicate.',
+  'Aucun envoi en cours pour cette série : il a peut-être déjà été envoyé.':
+    'There’s no upload in progress for this series: it may already have been sent.',
+  'Ajoutez au moins un épisode avant d’envoyer.':
+    'Add at least one episode before sending.',
+  'La liste des épisodes a changé entre-temps : vérifiez-la puis renvoyez.':
+    'The episode list has changed in the meantime: check it, then send again.',
+
+  // ── Médiathèque ──
+  'Image de couverture illisible ou corrompue : choisissez-en une autre.':
+    'We couldn’t read this cover image: choose another one.',
+  "Seul l'administrateur du ministère ou la personne qui a envoyé ce fichier peut le gérer.":
+    'Only the ministry administrator or the person who uploaded this file can manage it.',
+  'Seul un audio ou une vidéo en échec peut être relancé.':
+    'Only a failed audio or video can be retried.',
+  'Ce fichier est en cours de traitement : réessayez dans quelques minutes.':
+    'This file is being processed: try again in a few minutes.',
+
+  // ── Lives ──
+  "Ce lien n'est pas reconnu. Collez le lien du live tel qu'il apparaît sur YouTube (youtube.com/watch… ou youtu.be/…), Facebook (…/videos/… ou fb.watch/…) ou TikTok (tiktok.com/@compte/live).":
+    'This link isn’t recognized. Paste the live link as it appears on YouTube (youtube.com/watch… or youtu.be/…), Facebook (…/videos/… or fb.watch/…) or TikTok (tiktok.com/@account/live).',
+  "Ce live n'est plus disponible. Il a peut-être été retiré par l'église.":
+    'This live is no longer available. The church may have removed it.',
+  "Cette branche n'appartient pas à ce ministère ou n'est plus active.":
+    'This branch doesn’t belong to this ministry or is no longer active.',
+  "Vous n'avez pas les droits pour gérer les lives de ce ministère.":
+    'You don’t have permission to manage this ministry’s lives.',
+  "L'heure prévue est déjà passée : choisissez une date à venir, ou « Maintenant ».":
+    'The scheduled time has already passed: choose an upcoming date, or “Now”.',
+  "L'heure prévue est trop lointaine : programmez le live dans l'année qui vient.":
+    'The scheduled time is too far away: schedule the live within the next year.',
+  'Indiquez la date et l’heure du live, ou choisissez « Maintenant ».':
+    'Enter the date and time of the live, or choose “Now”.',
+  'Ce live est déjà en direct : inutile de le reprogrammer.':
+    'This live is already on air: no need to reschedule it.',
+  'Ce live est terminé : créez un nouveau live pour le reprogrammer.':
+    'This live has ended: create a new live to schedule it again.',
+  'Ce live est terminé. Pour une nouvelle diffusion, créez un nouveau live.':
+    'This live has ended. For a new broadcast, create a new live.',
+  "Indiquez le motif du refus : il sera communiqué à l'église.":
+    'Give the reason for declining: it will be shared with the church.',
+  'Collez le lien du live.': 'Paste the live link.',
+  'Ce lien est trop long.': 'This link is too long.',
+  'Donnez un titre au live (2 caractères minimum).':
+    'Give the live a title (at least 2 characters).',
+  'Le titre est trop long (160 caractères maximum).':
+    'The title is too long (160 characters max).',
+  'La description est trop longue (2000 caractères maximum).':
+    'The description is too long (2,000 characters max).',
+  'Date et heure du live invalides.':
+    'The date and time of the live aren’t valid.',
+  'Indiquez le motif du masquage.': 'Give the reason for hiding it.',
+  'Indiquez le motif du masquage (3 caractères minimum).':
+    'Give the reason for hiding it (at least 3 characters).',
+  'Le motif est trop long (500 caractères maximum).':
+    'The reason is too long (500 characters max).',
+  'Indiquez le motif du refus.': 'Give the reason for declining.',
+  'Indiquez le motif du refus (3 caractères minimum).':
+    'Give the reason for declining (at least 3 characters).',
+
+  // ── Modération des commentaires ──
+  "Vous n'avez pas le droit de modérer les commentaires de cette organisation.":
+    'You don’t have permission to moderate this ministry’s comments.',
+  "Vous n'avez pas le droit de modérer ce commentaire.":
+    'You don’t have permission to moderate this comment.',
+  "Ce commentaire n'est pas masqué.": 'This comment isn’t hidden.',
+  'Seul un commentaire principal peut être épinglé.':
+    'Only a top-level comment can be pinned.',
+  'Un commentaire masqué ne peut pas être épinglé.':
+    'A hidden comment can’t be pinned.',
+  'Le commentaire est vide.': 'The comment is empty.',
+
+  // ── Témoignages côté église et statistiques ──
+  "Merci pour votre cœur ! Comme vous faites partie de l'équipe de cette église, vous ne pouvez pas publier de témoignage sur ses prédications. Votre « m'a aidé » reste bien sûr possible.":
+    'Thank you for your heart! As a member of this church’s team, you can’t post a testimony on its messages. You can of course still say it helped you.',
+  "Ces statistiques sont réservées à l'équipe de l'église.":
+    'These statistics are reserved for the church’s team.',
+  "La relecture des témoignages est réservée aux responsables et prédicateurs de l'église.":
+    'Reviewing testimonies is reserved for the church’s leaders and preachers.',
+  'Indiquez le motif du refus : il aidera le fidèle à comprendre.':
+    'Give the reason for declining: it will help the believer understand.',
+  "Ce témoignage a été retiré par l'équipe Eclesify : il ne peut pas être republié depuis l'église.":
+    'This testimony was removed by the Eclesify team: it can’t be republished by the church.',
+  'Indiquez le motif du masquage : il sera visible par l’église.':
+    'Give the reason for hiding it: the church will see it.',
+  'Choisissez ce que ce message vous a apporté.':
+    'Choose what this message brought you.',
+  'Choisissez au moins une raison.': 'Choose at least one reason.',
+
+  // ── Messages personnalisés des DTO ──
+  'Code invalide.': 'This code isn’t valid.',
+  'Code SMS invalide.': 'This text message code isn’t valid.',
+  'Adresse e-mail invalide.': 'This email address isn’t valid.',
+  'nonEmpty : true ou false.': 'Choose true or false.',
+  'Indiquez true ou false.': 'Choose true or false.',
+  'Plateforme inconnue : YouTube, Facebook ou TikTok.':
+    'Unknown platform: YouTube, Facebook or TikTok.',
+  'Donnez un titre au live.': 'Give the live a title.',
+  'Branche invalide.': 'This branch isn’t valid.',
+  'Statut attendu : LIVE ou SCHEDULED.': 'Expected status: LIVE or SCHEDULED.',
+  'Statut attendu : SCHEDULED, LIVE ou ENDED.':
+    'Expected status: SCHEDULED, LIVE or ENDED.',
+  'Action attendue : end, hide ou unhide.':
+    'Expected action: end, hide or unhide.',
+  'Action attendue : approve ou reject.': 'Expected action: approve or reject.',
+  'action : format invalide.': 'The action format isn’t valid.',
+  'slug : minuscules, chiffres et tirets uniquement.':
+    'Web address: lowercase letters, numbers and hyphens only.',
+  'iconKey : minuscules, chiffres et tirets uniquement.':
+    'Icon: lowercase letters, numbers and hyphens only.',
+
+  // ── Console (pays) et connexion ──
+  'Le montant minimum doit être inférieur au montant maximum.':
+    'The minimum amount must be lower than the maximum amount.',
+  'Le code reçu par e-mail compte 6 chiffres.':
+    'The code you received by email has 6 digits.',
+
   // ── Erreurs de base de données (prismaErrorToHttp) ──
   'Un des textes est un peu long. Raccourcissez-le puis réessayez.':
     'One of the texts is a little long. Shorten it and try again.',
@@ -200,6 +393,76 @@ export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
     /^(\d+) liens au maximum par commentaire\.$/,
     (_, max) => `${max} links at most per comment.`,
   ],
+  [
+    /^Vous êtes le seul administrateur de : (.+)\. Nommez d’abord un autre administrateur \(Équipe → Ajouter un membre\), puis réessayez\.$/,
+    (_, names) =>
+      `You’re the only administrator of: ${names}. First name another administrator (Team → Add a member), then try again.`,
+  ],
+  [
+    /^Ce lien est un lien (.+), pas (.+)\. Vérifiez la plateforme choisie ou collez le bon lien\.$/,
+    (_, actual, expected) =>
+      `This is a ${actual} link, not ${expected}. Check the chosen platform or paste the right link.`,
+  ],
+  [
+    /^Ce fichier est utilisé par (.+) : retirez-le d'abord\.$/,
+    (_, usedBy) =>
+      `This file is used by ${usedBy}: remove it from there first.`,
+  ],
+  [
+    /^Vous avez déjà envoyé (\d+) pièces : supprimez-en une avant d'en ajouter\.$/,
+    (_, max) =>
+      `You’ve already sent ${max} documents: delete one before adding another.`,
+  ],
+  [
+    /^Le fichier de l’épisode (\d+) n’est pas un audio ou une vidéo de votre ministère\.$/,
+    (_, n) =>
+      `The file for episode ${n} isn’t an audio or video from your ministry.`,
+  ],
+  [
+    /^L’épisode « (.*) » a déjà été envoyé ou supprimé : actualisez la page\.$/,
+    (_, title) =>
+      `The episode “${title}” has already been sent or deleted: refresh the page.`,
+  ],
+  [
+    /^Ce fichier est déjà l’épisode « (.*) » de la série\.$/,
+    (_, title) => `This file is already the episode “${title}” of the series.`,
+  ],
+  [
+    /^Ajoutez le fichier de l’épisode (\d+)\.$/,
+    (_, n) => `Add the file for episode ${n}.`,
+  ],
+  [
+    /^Le fichier de l’épisode (\d+) \(« (.*) »\) n’a pas pu être lu : remplacez-le\.$/,
+    (_, n, title) =>
+      `The file for episode ${n} (“${title}”) couldn’t be read: replace it.`,
+  ],
+  [
+    /^La date de publication de l’épisode (\d+) \(« (.*) »\) est passée : choisissez une nouvelle date\.$/,
+    (_, n, title) =>
+      `The publication date of episode ${n} (“${title}”) has passed: choose a new date.`,
+  ],
+  [
+    /^(\d+) épisodes au maximum par envoi\.$/,
+    (_, max) => `${max} episodes at most per upload.`,
+  ],
+  [
+    /^Le commentaire ne peut pas dépasser (\d+) caractères\.$/,
+    (_, max) => `The comment can’t be longer than ${max} characters.`,
+  ],
+  [
+    /^Votre témoignage est un peu court : (\d+) caractères au minimum\.$/,
+    (_, min) => `Your testimony is a little short: at least ${min} characters.`,
+  ],
+  [
+    /^Votre témoignage ne peut pas dépasser (\d+) caractères\.$/,
+    (_, max) => `Your testimony can’t be longer than ${max} characters.`,
+  ],
+  [/^type : (.+)\.$/, (_, types) => `Document type: ${types}.`],
+  [
+    /^Choisissez (\d+) raisons au maximum\.$/,
+    (_, max) => `Choose ${max} reasons at most.`,
+  ],
+  [/^Fuseau horaire inconnu : (.+)$/, (_, tz) => `Unknown time zone: ${tz}`],
   [
     /^Numéro invalide : (\d+) chiffres attendus pour (.+)\.$/,
     (_, digits, country) =>

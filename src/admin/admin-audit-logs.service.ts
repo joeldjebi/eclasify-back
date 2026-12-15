@@ -162,6 +162,7 @@ export class AdminAuditLogsService {
       collections,
       documents,
       testimonies,
+      needs,
     ] = await Promise.all([
       this.prisma.organization.findMany({
         where: { id: { in: ids('organization') } },
@@ -215,8 +216,13 @@ export class AdminAuditLogsService {
         where: { id: { in: ids('testimony') } },
         select: { id: true, teaching: { select: { title: true } } },
       }),
+      this.prisma.lifeNeed.findMany({
+        where: { id: { in: ids('life_need') } },
+        select: { id: true, shortLabel: true },
+      }),
     ]);
     const labels = new Map<string, string>();
+    needs.forEach((n) => labels.set(n.id, n.shortLabel));
     organizations.forEach((o) => labels.set(o.id, o.name));
     teachings.forEach((t) => labels.set(t.id, t.title));
     series.forEach((s) => labels.set(s.id, s.title));
