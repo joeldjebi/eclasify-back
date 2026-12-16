@@ -7,7 +7,12 @@ import {
   sanitizeNotification,
 } from './fineopay.adapter';
 import { isValidCallbackToken, presentedToken } from './callback-token';
-import { newReceiptNumber, newReference, splitCommission } from './seed-rules';
+import {
+  newReceiptNumber,
+  newReference,
+  seedPeriodWhere,
+  splitCommission,
+} from './seed-rules';
 
 describe('adaptateur FineoPay', () => {
   it('lit l’URL de paiement sous plusieurs formes et refuse http', () => {
@@ -99,5 +104,38 @@ describe('règles des semences', () => {
     expect(newReceiptNumber(new Date('2026-12-21T10:00:00Z'))).toMatch(
       /^REC-202612-[A-Z2-9]{8}$/,
     );
+  });
+});
+
+describe('période de « Mes semences »', () => {
+  it('sans borne : aucun filtre', () => {
+    expect(seedPeriodWhere()).toEqual({});
+  });
+
+  it('borne le mois (début inclus, fin exclue) sur la date de paiement ou de création', () => {
+    const w = seedPeriodWhere(
+      '2026-12-01T00:00:00.000Z',
+      '2027-01-01T00:00:00.000Z',
+    );
+    const range = {
+      gte: new Date('2026-12-01T00:00:00.000Z'),
+      lt: new Date('2027-01-01T00:00:00.000Z'),
+    };
+    expect(w).toEqual({
+      OR: [{ paidAt: range }, { paidAt: null, createdAt: range }],
+    });
+  });
+
+  it('accepte une seule borne', () => {
+    const w = seedPeriodWhere(undefined, '2027-01-01T00:00:00.000Z');
+    expect(w).toEqual({
+      OR: [
+        { paidAt: { lt: new Date('2027-01-01T00:00:00.000Z') } },
+        {
+          paidAt: null,
+          createdAt: { lt: new Date('2027-01-01T00:00:00.000Z') },
+        },
+      ],
+    });
   });
 });

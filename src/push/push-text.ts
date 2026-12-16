@@ -21,13 +21,14 @@ export function personalize(
     .trim();
 }
 
-/** Données envoyées à l'app avec la notification (FCM n'accepte que du texte). */
+/** Données envoyées à l'app avec la notification (FCM n'accepte que du texte) ; type : campaign | teaching | live. */
 export function pushData(
   campaignId: string | null,
   route: string | null | undefined,
+  type = 'campaign',
 ): Record<string, string> {
   return {
-    type: 'campaign',
+    type,
     ...(route ? { route } : {}),
     ...(campaignId ? { campaignId } : {}),
   };

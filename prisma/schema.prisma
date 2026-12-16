@@ -108,6 +108,9 @@ model User {
   deletedAt           DateTime?  @map("deleted_at") // anonymisation effectuée
   // Le fidèle accepte les notifications push (false : aucune campagne ne lui est envoyée)
   pushEnabled         Boolean    @default(true) @map("push_enabled")
+  // Acceptation des CGU et de la politique de confidentialité (app mobile, à la première connexion)
+  termsAcceptedAt     DateTime?  @map("terms_accepted_at")
+  termsVersion        String?    @map("terms_version") @db.VarChar(20)
   createdAt           DateTime   @default(now()) @map("created_at")
   updatedAt           DateTime   @updatedAt @map("updated_at")
 
@@ -594,6 +597,8 @@ model Teaching {
   hiddenByAdmin     Boolean        @default(false) @map("hidden_by_admin")
   adminHiddenReason String?        @map("admin_hidden_reason") @db.VarChar(500)
   adminHiddenAt     DateTime?      @map("admin_hidden_at")
+  // Notification push automatique de publication prise en charge (une seule fois)
+  autoPushedAt      DateTime?      @map("auto_pushed_at")
   createdAt         DateTime       @default(now()) @map("created_at")
   updatedAt         DateTime       @updatedAt @map("updated_at")
 
@@ -1178,6 +1183,8 @@ model LiveStream {
   adminHiddenReason String?          @map("admin_hidden_reason") @db.VarChar(500)
   adminHiddenAt     DateTime?        @map("admin_hidden_at")
   youtubeCheckedAt  DateTime?        @map("youtube_checked_at") // dernière vérification YouTube (si clé API)
+  // Notification push automatique « en direct » prise en charge (une seule fois)
+  autoPushedAt      DateTime?        @map("auto_pushed_at")
   // Validation Eclesify : les lives existants restent approuvés
   reviewStatus      LiveReviewStatus @default(APPROVED) @map("review_status")
   reviewReason      String?          @map("review_reason") @db.VarChar(500)
@@ -1503,7 +1510,13 @@ enum PushDeliveryStatus {
   FAILED
 }
 
-// Notification push envoyée par le Super Admin
+enum PushCampaignKind {
+  MANUAL // envoyée depuis la console Super Admin
+  AUTO // automatique : publication / live d'une église ou d'un prédicateur suivi
+  AUTO_DISCOVERY // automatique : fidèle sans abonnement, églises/prédicateurs les plus suivis
+}
+
+// Notification push : envoyée par le Super Admin, ou automatique (publication, direct)
 model PushCampaign {
   id             String             @id @default(uuid()) @db.Uuid
   createdById    String?            @map("created_by_id") @db.Uuid
@@ -1512,6 +1525,10 @@ model PushCampaign {
   imageUrl       String?            @map("image_url") @db.VarChar(500)
   route          String?            @db.VarChar(300) // lien d'ouverture, ex : eclesify://app/t/<id>
   lang           String?            @db.VarChar(5) // langue du message ; vide = toutes les langues
+  kind           PushCampaignKind   @default(MANUAL)
+  titleEn        String?            @map("title_en") @db.VarChar(100) // automatiques : texte anglais pour les appareils en « en »
+  bodyEn         String?            @map("body_en") @db.VarChar(500)
+  dataType       String?            @map("data_type") @db.VarChar(20) // automatiques : teaching | live (défaut : campaign)
   filters        Json // critères d'audience
   status         PushCampaignStatus @default(QUEUED)
   scheduledAt    DateTime?          @map("scheduled_at")
@@ -1531,6 +1548,7 @@ model PushCampaign {
 
   @@index([createdAt])
   @@index([status, scheduledAt])
+  @@index([kind, createdAt])
   @@map("push_campaigns")
 }
 
@@ -1540,6 +1558,7 @@ model PushDelivery {
   campaignId String             @map("campaign_id") @db.Uuid
   userId     String             @map("user_id") @db.Uuid
   token      String             @db.VarChar(4096)
+  locale     String?            @db.VarChar(5) // langue de l'appareil au moment de la remise en file
   status     PushDeliveryStatus @default(PENDING)
   attempts   Int                @default(0)
   error      String?            @db.VarChar(300)
@@ -1551,6 +1570,7 @@ model PushDelivery {
 
   @@unique([campaignId, token])
   @@index([campaignId, status])
+  @@index([userId, createdAt])
   @@map("push_deliveries")
 }
 

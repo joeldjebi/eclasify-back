@@ -10,6 +10,7 @@ import { Env } from '../config/env.validation';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushAudience, PushAudienceService } from './push-audience';
+import { PushAutoService } from './push-auto.service';
 import { personalize, pushData } from './push-text';
 import { PUSH_SENDER, PushSender } from './push.types';
 
@@ -39,6 +40,7 @@ export class PushWorker
   constructor(
     private readonly prisma: PrismaService,
     private readonly audience: PushAudienceService,
+    private readonly auto: PushAutoService,
     private readonly config: ConfigService<Env, true>,
     @Inject(PUSH_SENDER) private readonly sender: PushSender,
   ) {}
@@ -85,6 +87,8 @@ export class PushWorker
 
   private async run() {
     while (!this.stopped) {
+      // Notifications automatiques (publications, lives) : créent des campagnes déjà figées
+      await this.auto.scan();
       await this.promoteScheduled();
       await this.materializeNext();
       const worked = await this.sendBatch();
@@ -165,7 +169,13 @@ export class PushWorker
   private async sendBatch(): Promise<boolean> {
     const size = this.config.get('PUSH_BATCH_SIZE', { infer: true });
     const claimed = await this.prisma.$queryRaw<
-      { id: string; campaign_id: string; token: string; user_id: string }[]
+      {
+        id: string;
+        campaign_id: string;
+        token: string;
+        user_id: string;
+        locale: string | null;
+      }[]
     >(Prisma.sql`
       UPDATE push_deliveries
       SET status = 'SENDING', claimed_at = now(), attempts = attempts + 1
@@ -177,7 +187,7 @@ export class PushWorker
         FOR UPDATE OF d SKIP LOCKED
         LIMIT ${size}
       )
-      RETURNING id::text AS id, campaign_id::text AS campaign_id, token, user_id::text AS user_id`);
+      RETURNING id::text AS id, campaign_id::text AS campaign_id, token, user_id::text AS user_id, locale`);
     if (claimed.length === 0) return false;
 
     const campaignIds = [...new Set(claimed.map((c) => c.campaign_id))];
@@ -220,12 +230,22 @@ export class PushWorker
         const row = claimed[index++];
         const campaign = campaigns.get(row.campaign_id)!;
         const person = users.get(row.user_id) ?? {};
+        // Automatiques : texte anglais pour les appareils réglés en « en »
+        const english =
+          row.locale === 'en' && campaign.titleEn && campaign.bodyEn;
         const result = await this.sender.send({
           token: row.token,
-          title: personalize(campaign.title, person),
-          body: personalize(campaign.body, person),
+          title: personalize(
+            english ? campaign.titleEn! : campaign.title,
+            person,
+          ),
+          body: personalize(english ? campaign.bodyEn! : campaign.body, person),
           ...(campaign.imageUrl ? { imageUrl: campaign.imageUrl } : {}),
-          data: pushData(campaign.id, campaign.route),
+          data: pushData(
+            campaign.id,
+            campaign.route,
+            campaign.dataType ?? 'campaign',
+          ),
         });
         if (result.ok) {
           sent.push(row.id);

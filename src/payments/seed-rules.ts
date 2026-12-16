@@ -42,3 +42,18 @@ export function formatMoney(amount: number, symbol: string): string {
     .replace(/\s/g, ' ');
   return `${grouped} ${symbol}`;
 }
+
+/**
+ * Filtre Prisma d'une période (from inclus, to exclu) sur la date de paiement, ou de création
+ * tant que le paiement n'a pas abouti. Sans borne : aucun filtre.
+ */
+export function seedPeriodWhere(from?: string, to?: string) {
+  if (!from && !to) return {};
+  const range = {
+    ...(from ? { gte: new Date(from) } : {}),
+    ...(to ? { lt: new Date(to) } : {}),
+  };
+  return {
+    OR: [{ paidAt: range }, { paidAt: null, createdAt: range }],
+  };
+}

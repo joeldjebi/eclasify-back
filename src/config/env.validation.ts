@@ -282,6 +282,32 @@ class EnvironmentVariables {
   @Max(1000)
   PUSH_MAX_CAMPAIGNS_PER_DAY: number = 20;
 
+  /**
+   * Notifications automatiques (nouvel enseignement, live qui démarre). Par défaut : actives
+   * partout sauf en tests. false : aucune notification automatique n'est créée.
+   */
+  @IsOptional()
+  @IsBoolean()
+  PUSH_AUTO_ENABLED?: boolean;
+
+  /** Plafond d'automatiques par fidèle sur 24 h glissantes (tous types confondus) */
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  PUSH_AUTO_MAX_PER_DAY: number = 5;
+
+  /** Fenêtre de regroupement des publications d'une même église, en minutes (0 : aucun regroupement) */
+  @IsInt()
+  @Min(0)
+  @Max(60)
+  PUSH_AUTO_GROUP_WINDOW_MIN: number = 3;
+
+  /** Fidèles sans abonnement : seules les N églises et N prédicateurs les plus suivis les concernent (0 : désactivé) */
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  PUSH_AUTO_DISCOVERY_TOP: number = 10;
+
   // ── Suppression de compte ──
   /** Délai de grâce avant l'anonymisation d'un compte dont la suppression est demandée, en jours */
   @IsInt()
@@ -506,6 +532,9 @@ export function validateEnv(config: Record<string, unknown>): Env {
   }
   if (typeof cleaned.PUSH_WORKER === 'string') {
     cleaned.PUSH_WORKER = cleaned.PUSH_WORKER === 'true';
+  }
+  if (typeof cleaned.PUSH_AUTO_ENABLED === 'string') {
+    cleaned.PUSH_AUTO_ENABLED = cleaned.PUSH_AUTO_ENABLED === 'true';
   }
   if (typeof cleaned.HLS_ENABLED === 'string') {
     cleaned.HLS_ENABLED = cleaned.HLS_ENABLED === 'true';

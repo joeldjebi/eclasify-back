@@ -125,8 +125,7 @@ export class CountriesService {
       minAmount: dto.minAmount ?? current.minAmount.toNumber(),
       maxAmount: dto.maxAmount ?? current.maxAmount.toNumber(),
       suggestedAmounts:
-        dto.suggestedAmounts ??
-        current.suggestedAmounts.map((a) => Number(a)),
+        dto.suggestedAmounts ?? current.suggestedAmounts.map((a) => Number(a)),
     });
     const country = await this.prisma.country.update({
       where: { id },
@@ -212,8 +211,7 @@ export class CountriesService {
     // Un montant suggéré hors des limites serait proposé puis refusé au paiement
     const { minAmount: min, maxAmount: max } = values;
     const outside = (values.suggestedAmounts ?? []).filter(
-      (a) =>
-        (min !== undefined && a < min) || (max !== undefined && a > max),
+      (a) => (min !== undefined && a < min) || (max !== undefined && a > max),
     );
     if (outside.length) {
       throw new BadRequestException(

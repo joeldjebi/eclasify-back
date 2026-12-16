@@ -24,8 +24,8 @@ import { Env } from '../config/env.validation';
 import { isValidCallbackToken, presentedToken } from './callback-token';
 import {
   CreateSeedDto,
+  MySeedListQueryDto,
   OrgSeedListQueryDto,
-  SeedListQueryDto,
 } from './dto/seeds.dto';
 import { OrgSeedsService } from './org-seeds.service';
 import { PaymentCallbackService } from './payment-callback.service';
@@ -46,7 +46,7 @@ export class SeedsController {
   }
 
   @Get('me/seeds')
-  mine(@CurrentUser() user: AuthUser, @Query() query: SeedListQueryDto) {
+  mine(@CurrentUser() user: AuthUser, @Query() query: MySeedListQueryDto) {
     return this.seeds.listMine(user, query);
   }
 

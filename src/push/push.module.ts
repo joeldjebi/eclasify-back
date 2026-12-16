@@ -4,6 +4,7 @@ import { Env, NodeEnv } from '../config/env.validation';
 import { FcmPushSender } from './fcm.sender';
 import { LogPushSender } from './log.sender';
 import { PushAudienceService } from './push-audience';
+import { PushAutoService } from './push-auto.service';
 import { PushController } from './push.controller';
 import { PushService } from './push.service';
 import { PUSH_SENDER, PushSender } from './push.types';
@@ -36,6 +37,7 @@ export function createPushSender(config: ConfigService<Env, true>): PushSender {
     },
     PushService,
     PushAudienceService,
+    PushAutoService,
     PushWorker,
   ],
   exports: [PUSH_SENDER, PushAudienceService, PushWorker],

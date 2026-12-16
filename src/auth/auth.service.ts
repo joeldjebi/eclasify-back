@@ -21,6 +21,9 @@ import { TokenService } from './token.service';
 import { AccountDeletionService } from './account-deletion.service';
 import { EmailAuthService } from './email-auth.service';
 
+/** Version en vigueur des CGU et de la politique de confidentialité (enregistrée avec l'acceptation). */
+export const TERMS_VERSION = '2026-12';
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -65,11 +68,22 @@ export class AuthService {
       throw new UnauthorizedException('Code invalide ou expiré.');
     }
 
-    const user = await this.prisma.user.upsert({
+    const accepted = dto.acceptTerms === true;
+    const terms = accepted
+      ? { termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION }
+      : {};
+    let user = await this.prisma.user.upsert({
       where: { phone },
       update: {},
-      create: { phone, countryId: country.id },
+      create: { phone, countryId: country.id, ...terms },
     });
+    // Compte existant sans acceptation enregistrée : on l'enregistre si la case a été cochée
+    if (accepted && !user.termsAcceptedAt) {
+      user = await this.prisma.user.update({
+        where: { id: user.id },
+        data: terms,
+      });
+    }
     if (user.status !== 'ACTIVE') {
       throw new ForbiddenException('Ce compte est suspendu.');
     }

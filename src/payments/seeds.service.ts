@@ -19,7 +19,8 @@ import {
   VerificationStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateSeedDto, SeedListQueryDto } from './dto/seeds.dto';
+import { CreateSeedDto, MySeedListQueryDto } from './dto/seeds.dto';
+import { seedPeriodWhere } from './seed-rules';
 import { FineoPayClient } from './fineopay.client';
 import { formatMoney, newReference, splitCommission } from './seed-rules';
 import { presentSeed, SEED_INCLUDE } from './seeds.presenter';
@@ -261,14 +262,16 @@ export class SeedsService {
     return presentSeed(row);
   }
 
-  /** « Mes semences » : les plus récentes d'abord, paiements abandonnés exclus (INITIATED). */
-  async listMine(user: AuthUser, query: SeedListQueryDto) {
+  /** « Mes semences » : les plus récentes d'abord, paiements abandonnés exclus (INITIATED) ;
+   * `from` (inclus) / `to` (exclu) limitent à une période (date de paiement, sinon de création). */
+  async listMine(user: AuthUser, query: MySeedListQueryDto) {
     const limit = query.limit ?? 20;
     const rows = await this.prisma.payment.findMany({
       where: {
         payerId: user.id,
         type: PaymentType.SEED,
         status: { not: PaymentStatus.INITIATED },
+        ...seedPeriodWhere(query.from, query.to),
       },
       include: SEED_INCLUDE,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

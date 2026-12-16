@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsDateString,
   IsIn,
   IsInt,
   IsOptional,
@@ -65,6 +66,22 @@ export class SeedListQueryDto {
   @IsOptional()
   @IsUUID()
   cursor?: string;
+}
+
+/** « Mes semences » : filtre facultatif par période (ex. le mois en cours de l'app). */
+export class MySeedListQueryDto extends SeedListQueryDto {
+  @ApiPropertyOptional({
+    description:
+      'Début de période inclus (ISO 8601) : date de paiement, sinon de création',
+  })
+  @IsOptional()
+  @IsDateString({}, { message: 'Date invalide (format ISO 8601).' })
+  from?: string;
+
+  @ApiPropertyOptional({ description: 'Fin de période exclue (ISO 8601)' })
+  @IsOptional()
+  @IsDateString({}, { message: 'Date invalide (format ISO 8601).' })
+  to?: string;
 }
 
 export class OrgSeedListQueryDto extends SeedListQueryDto {

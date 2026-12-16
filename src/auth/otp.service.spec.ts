@@ -6,19 +6,21 @@ function setup(env: Record<string, unknown>) {
   const tx = {
     $executeRaw: jest.fn(),
     otpCode: {
-      findMany: jest.fn(async () => []),
+      findMany: jest.fn(() => Promise.resolve([])),
       updateMany: jest.fn(),
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
         const row = { id: String(codes.length + 1), attempts: 0, ...data };
         codes.push(row);
-        return row;
+        return Promise.resolve(row);
       }),
     },
   };
   const prisma = {
-    $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
+    $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) =>
+      fn(tx),
+    ),
     otpCode: {
-      findFirst: jest.fn(async () => codes.at(-1) ?? null),
+      findFirst: jest.fn(() => Promise.resolve(codes.at(-1) ?? null)),
       update: jest.fn(),
     },
   };
@@ -33,13 +35,20 @@ function setup(env: Record<string, unknown>) {
   };
   const config = { get: (k: string) => values[k] };
   const sms = { queue: jest.fn() };
-  const service = new OtpService(prisma as never, sms as never, config as never);
+  const service = new OtpService(
+    prisma as never,
+    sms as never,
+    config as never,
+  );
   return { service, sms };
 }
 
 describe('OtpService : comptes de revue des stores', () => {
   const REVIEW = '+2250100000001';
-  const env = { REVIEW_PHONES: `${REVIEW},+2250100000002`, REVIEW_OTP_CODE: '1357' };
+  const env = {
+    REVIEW_PHONES: `${REVIEW},+2250100000002`,
+    REVIEW_OTP_CODE: '1357',
+  };
 
   it('numéro de revue : aucun SMS, le code fixe est accepté', async () => {
     const { service, sms } = setup(env);
@@ -59,7 +68,8 @@ describe('OtpService : comptes de revue des stores', () => {
     const phone = '+2250700000009';
     await service.send(phone);
     expect(sms.queue).toHaveBeenCalledTimes(1);
-    const message = String(sms.queue.mock.calls[0][1]);
+    const calls = sms.queue.mock.calls as unknown[][];
+    const message = String(calls[0][1]);
     const sent = /code est (\d{4})/.exec(message)?.[1];
     if (sent !== '1357') {
       expect(await service.verify(phone, '1357')).toBe(false);

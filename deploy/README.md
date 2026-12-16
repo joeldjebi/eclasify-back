@@ -284,6 +284,12 @@ ssh root@SERVEUR 'chown eclesify:eclesify /home/eclesify/secrets/firebase-sa.jso
   que FCM déclare invalide (UNREGISTERED) est supprimé automatiquement. Les campagnes programmées
   sont déclenchées par l'API (vérification toutes les 30 s) : rien à planifier. Un seul processus API.
 - Le contrat pour l'app mobile est dans `docs/push-notifications.md`.
+- **Notifications automatiques** (nouvel enseignement, live qui démarre) : migration `push_auto_terms`
+  (`npm run prisma:deploy`), aucune tâche à planifier (même file que les campagnes). Les contenus
+  déjà publiés au moment de la migration ne sont jamais annoncés. Variables : `PUSH_AUTO_ENABLED`
+  (`false` coupe tout), `PUSH_AUTO_MAX_PER_DAY` (5), `PUSH_AUTO_GROUP_WINDOW_MIN` (3),
+  `PUSH_AUTO_DISCOVERY_TOP` (10 ; 0 coupe l'envoi aux fidèles sans abonnement). Règles complètes :
+  `docs/push-notifications.md`.
 
 ## Avant la vraie production
 

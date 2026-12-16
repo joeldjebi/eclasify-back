@@ -61,6 +61,7 @@ import { PushCampaignsService } from './push-campaigns.service';
 import {
   CreatePushCampaignDto,
   PushAudienceRequestDto,
+  PushCampaignListQueryDto,
   PushCampaignQueryDto,
   PushMessageDto,
 } from './dto/push.dto';
@@ -479,7 +480,7 @@ export class AdminPushController {
   }
 
   @Get('campaigns')
-  list(@Query() query: PaginationQueryDto) {
+  list(@Query() query: PushCampaignListQueryDto) {
     return this.push.list(query);
   }
 

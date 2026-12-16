@@ -421,6 +421,7 @@ export const EN_MESSAGES: Record<string, string> = {
 
   // ── Messages personnalisés des DTO ──
   'Code invalide.': 'This code isn’t valid.',
+  'Date invalide (format ISO 8601).': 'Invalid date (ISO 8601 format).',
   'Code SMS invalide.': 'This text message code isn’t valid.',
   'Adresse e-mail invalide.': 'This email address isn’t valid.',
   'nonEmpty : true ou false.': 'Choose true or false.',

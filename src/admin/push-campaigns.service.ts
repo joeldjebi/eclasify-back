@@ -11,10 +11,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditService } from '../common/audit/audit.service';
-import {
-  paginate,
-  PaginationQueryDto,
-} from '../common/dto/pagination-query.dto';
+import { paginate } from '../common/dto/pagination-query.dto';
 import { Env } from '../config/env.validation';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -25,6 +22,7 @@ import { PUSH_SENDER, PushSender } from '../push/push.types';
 import {
   CreatePushCampaignDto,
   PushAudienceDto,
+  PushCampaignListQueryDto,
   PushCampaignQueryDto,
   PushMessageDto,
 } from './dto/push.dto';
@@ -320,9 +318,16 @@ export class PushCampaignsService {
     };
   }
 
-  async list(query: PaginationQueryDto) {
+  async list(query: PushCampaignListQueryDto) {
+    const where: Prisma.PushCampaignWhereInput =
+      query.kind === 'manual'
+        ? { kind: 'MANUAL' }
+        : query.kind === 'auto'
+          ? { kind: { not: 'MANUAL' } }
+          : {};
     const [rows, total] = await Promise.all([
       this.prisma.pushCampaign.findMany({
+        where,
         orderBy: { createdAt: 'desc' },
         ...paginate(query),
         include: {
@@ -331,7 +336,7 @@ export class PushCampaignsService {
           },
         },
       }),
-      this.prisma.pushCampaign.count(),
+      this.prisma.pushCampaign.count({ where }),
     ]);
     return {
       items: rows.map((r) => this.present(r)),

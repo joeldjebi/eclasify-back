@@ -146,6 +146,13 @@ export class CreatePushCampaignDto extends PushMessageDto {
   scheduledAt?: string;
 }
 
+/** Historique : filtre manuelles (console) / automatiques (publications, directs). */
+export class PushCampaignListQueryDto extends PaginationQueryDto {
+  @IsOptional()
+  @IsIn(['manual', 'auto'])
+  kind?: 'manual' | 'auto';
+}
+
 export class PushCampaignQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(PushDeliveryStatus)
