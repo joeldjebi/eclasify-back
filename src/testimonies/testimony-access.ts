@@ -11,6 +11,8 @@ export type ImpactTeachingContext = {
   preacherId: string;
   branchId: string;
   organizationId: string;
+  /** Série ou podcast dont ce message est un épisode */
+  seriesId: string | null;
 };
 
 /** Accès partagé : prédication, équipe de l'église, droits de modération. */
@@ -32,6 +34,7 @@ export class TestimonyAccess {
         id: true,
         preacherId: true,
         branchId: true,
+        seriesId: true,
         branch: { select: { organizationId: true } },
       },
     });
@@ -40,6 +43,7 @@ export class TestimonyAccess {
       id: row.id,
       preacherId: row.preacherId,
       branchId: row.branchId,
+      seriesId: row.seriesId,
       organizationId: row.branch.organizationId,
     };
   }

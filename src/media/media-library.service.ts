@@ -43,6 +43,7 @@ const librarySelect = {
   sizeBytes: true,
   durationSec: true,
   error: true,
+  hlsStatus: true,
   createdAt: true,
   updatedAt: true,
   uploadedBy: { select: { id: true, firstName: true, lastName: true } },
@@ -224,6 +225,8 @@ export class MediaLibraryService {
         videoPath: true,
         thumbnailPath: true,
         thumbnailSquarePath: true,
+        hlsPrefix: true,
+        downloadPath: true,
         avatarOf: { select: { id: true } },
         documents: { select: { id: true } },
       },
@@ -296,8 +299,24 @@ export class MediaLibraryService {
       media.thumbnailPath,
       media.thumbnailSquarePath,
     ].filter((k): k is string => Boolean(k));
-    await Promise.all(
-      keys.map((key) =>
+    // HLS : dossier hls/ (segments, playlists) et fichier léger hors-ligne
+    const hlsDeletions = [
+      media.hlsPrefix
+        ? this.storage.deletePrefix(media.hlsPrefix)
+        : Promise.resolve(),
+      media.downloadPath
+        ? this.storage.delete(media.downloadPath)
+        : Promise.resolve(),
+    ].map((p) =>
+      p.catch((error: unknown) =>
+        this.logger.warn(
+          `Fichiers HLS non supprimés du stockage : ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      ),
+    );
+    await Promise.all([
+      ...hlsDeletions,
+      ...keys.map((key) =>
         this.storage
           .delete(key)
           .catch((error: unknown) =>
@@ -306,7 +325,7 @@ export class MediaLibraryService {
             ),
           ),
       ),
-    );
+    ]);
     await this.audit.log({
       actorId: userId,
       action: 'media.delete',

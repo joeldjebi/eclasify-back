@@ -30,8 +30,17 @@ export class StorageService implements StorageDriver {
     }
   }
 
-  put(key: string, filePath: string, contentType: string) {
-    return this.driver.put(key, filePath, contentType);
+  put(
+    key: string,
+    filePath: string,
+    contentType: string,
+    cacheControl?: string,
+  ) {
+    return this.driver.put(key, filePath, contentType, cacheControl);
+  }
+
+  readText(key: string) {
+    return this.driver.readText(key);
   }
 
   download(key: string, destPath: string) {
@@ -39,8 +48,16 @@ export class StorageService implements StorageDriver {
   }
 
   /** Lien de lecture temporaire (durée : MEDIA_URL_TTL_MINUTES par défaut). */
-  signedUrl(key: string, ttlSeconds = this.ttlSeconds) {
-    return this.driver.signedUrl(key, ttlSeconds);
+  signedUrl(
+    key: string,
+    ttlSeconds = this.ttlSeconds,
+    stableWindowSeconds?: number,
+  ) {
+    return this.driver.signedUrl(key, ttlSeconds, stableWindowSeconds);
+  }
+
+  deletePrefix(prefix: string) {
+    return this.driver.deletePrefix(prefix);
   }
 
   delete(key: string) {

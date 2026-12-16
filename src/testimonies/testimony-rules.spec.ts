@@ -1,9 +1,11 @@
 import {
+  baseMime,
   capPerKey,
   cleanTestimonyText,
   normalizeReasons,
   SlidingWindowLimiter,
   testimonyDisplayName,
+  withinTestimonyDuration,
 } from './testimony-rules';
 
 describe('Règles des témoignages', () => {
@@ -41,5 +43,22 @@ describe('Règles des témoignages', () => {
     expect(l.allows('u', 500)).toBe(false);
     expect(l.allows('v', 500)).toBe(true);
     expect(l.allows('u', 1001)).toBe(true);
+  });
+});
+
+describe('limites des témoignages en voix et en vidéo', () => {
+  it('2 min pour la voix, 90 s pour la vidéo, avec 1 s de tolérance', () => {
+    expect(withinTestimonyDuration('VOICE', 120)).toBe(true);
+    expect(withinTestimonyDuration('VOICE', 121)).toBe(true);
+    expect(withinTestimonyDuration('VOICE', 122)).toBe(false);
+    expect(withinTestimonyDuration('VIDEO', 90)).toBe(true);
+    expect(withinTestimonyDuration('VIDEO', 92)).toBe(false);
+    expect(withinTestimonyDuration('VIDEO', 0)).toBe(false);
+    expect(withinTestimonyDuration('VIDEO', NaN)).toBe(false);
+  });
+
+  it('retire les paramètres du type MIME', () => {
+    expect(baseMime('audio/webm;codecs=opus')).toBe('audio/webm');
+    expect(baseMime('Video/MP4')).toBe('video/mp4');
   });
 });

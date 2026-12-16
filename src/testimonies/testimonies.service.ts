@@ -7,15 +7,27 @@ import { AuditService } from '../common/audit/audit.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { AppLanguage, translated } from '../common/i18n/language';
 import { seededShuffle } from '../common/utils/seeded-order';
-import { Prisma, TestimonyStatus } from '../generated/prisma/client';
+import {
+  MediaStatus,
+  Prisma,
+  TestimonyStatus,
+} from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { CatalogService, visibleTeaching } from '../teachings/catalog.service';
+import {
+  CatalogService,
+  visibleSeries,
+  visibleTeaching,
+} from '../teachings/catalog.service';
 import {
   CursorQueryDto,
   FeaturedQueryDto,
   ReportTestimonyDto,
 } from './dto/testimonies.dto';
 import { TestimonyAccess } from './testimony-access';
+import {
+  TestimonyMediaService,
+  testimonyMediaSelect,
+} from './testimony-media.service';
 import {
   capPerKey,
   FEATURED_MAX_PER_ORGANIZATION,
@@ -32,6 +44,8 @@ import {
 export const publishedTestimony = (): Prisma.TestimonyWhereInput => ({
   status: TestimonyStatus.APPROVED,
   isHidden: false,
+  // Voix et vidéo : seulement une fois la compression terminée
+  OR: [{ mediaId: null }, { media: { status: MediaStatus.READY } }],
   teaching: visibleTeaching(),
 });
 
@@ -39,8 +53,11 @@ const publicSelect = {
   id: true,
   text: true,
   anonymous: true,
+  format: true,
   createdAt: true,
   teachingId: true,
+  series: { select: { id: true, title: true } },
+  media: { select: testimonyMediaSelect },
   impact: { select: { reasons: true } },
   user: { select: { firstName: true } },
 } satisfies Prisma.TestimonySelect;
@@ -55,6 +72,7 @@ export class TestimoniesService {
     private readonly catalog: CatalogService,
     private readonly access: TestimonyAccess,
     private readonly audit: AuditService,
+    private readonly media: TestimonyMediaService,
   ) {}
 
   /** TestimonyPublic, avec la prédication présentée comme dans le catalogue. */
@@ -63,11 +81,11 @@ export class TestimoniesService {
       [...new Set(rows.map((r) => r.teachingId))],
       viewerId,
     );
-    return rows.flatMap((r) => {
-      const teaching = teachings.get(r.teachingId);
-      if (!teaching) return [];
-      return [
-        {
+    const items = await Promise.all(
+      rows.map(async (r) => {
+        const teaching = teachings.get(r.teachingId);
+        if (!teaching) return null;
+        return {
           id: r.id,
           text: r.text,
           reasons: r.impact.reasons,
@@ -75,11 +93,17 @@ export class TestimoniesService {
             displayName: testimonyDisplayName(r.user.firstName, r.anonymous),
           },
           anonymous: r.anonymous,
+          format: r.format,
+          /** Note vocale ou vidéo (url temporaire) ; null pour un témoignage écrit */
+          media: await this.media.presentMedia(r.media),
+          /** Série ou podcast auquel le témoignage est rattaché (teaching = l'épisode) */
+          series: r.series,
           createdAt: r.createdAt,
           teaching,
-        },
-      ];
-    });
+        };
+      }),
+    );
+    return items.filter((i) => i !== null);
   }
 
   /** Témoignages publiés d'une prédication, du plus récent au plus ancien. */
@@ -91,6 +115,32 @@ export class TestimoniesService {
     await this.access.teaching(teachingId);
     const rows = await this.prisma.testimony.findMany({
       where: { AND: [publishedTestimony(), { teachingId }] },
+      select: publicSelect,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: query.limit + 1,
+      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
+    });
+    const page = rows.slice(0, query.limit);
+    return {
+      items: await this.present(page, viewer?.id),
+      nextCursor:
+        rows.length > query.limit ? (page[page.length - 1]?.id ?? null) : null,
+    };
+  }
+
+  /** Témoignages publiés rattachés à une série ou un podcast, du plus récent au plus ancien. */
+  async listForSeries(
+    seriesId: string,
+    query: CursorQueryDto,
+    viewer?: AuthUser,
+  ) {
+    const series = await this.prisma.series.findFirst({
+      where: { AND: [visibleSeries(), { id: seriesId }] },
+      select: { id: true },
+    });
+    if (!series) throw new NotFoundException('Série introuvable.');
+    const rows = await this.prisma.testimony.findMany({
+      where: { AND: [publishedTestimony(), { seriesId }] },
       select: publicSelect,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: query.limit + 1,

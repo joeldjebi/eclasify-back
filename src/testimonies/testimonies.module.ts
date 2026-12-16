@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { MediaModule } from '../media/media.module';
+import { HlsModule } from '../media/hls/hls.module';
 import { TeachingsModule } from '../teachings/teachings.module';
 import { AdminNeedsController } from './admin-needs.controller';
 import { ImpactService } from './impact.service';
@@ -9,11 +11,13 @@ import {
 } from './testimonies.controller';
 import { TestimoniesService } from './testimonies.service';
 import { TestimonyAccess } from './testimony-access';
+import { TestimonyEligibilityService } from './testimony-eligibility.service';
+import { TestimonyMediaService } from './testimony-media.service';
 import { TestimonyModerationService } from './testimony-moderation.service';
 
 /** « Ce message m'a aidé », témoignages validés par l'église et « Pour ce que vous vivez ». */
 @Module({
-  imports: [TeachingsModule],
+  imports: [TeachingsModule, HlsModule, MediaModule],
   controllers: [
     TestimoniesController,
     AdminTestimoniesController,
@@ -21,6 +25,8 @@ import { TestimonyModerationService } from './testimony-moderation.service';
   ],
   providers: [
     TestimonyAccess,
+    TestimonyEligibilityService,
+    TestimonyMediaService,
     ImpactService,
     TestimoniesService,
     TestimonyModerationService,

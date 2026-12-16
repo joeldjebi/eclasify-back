@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { HlsModule } from '../media/hls/hls.module';
 import { MediaModule } from '../media/media.module';
 import { TeachingsModule } from '../teachings/teachings.module';
 import { AdminAuditLogsService } from './admin-audit-logs.service';
@@ -22,7 +23,7 @@ import { FeaturedService } from './featured.service';
  * mise en avant éditoriale, journal d'activité ; et l'accueil éditorial de l'app (/catalog/featured).
  */
 @Module({
-  imports: [TeachingsModule, MediaModule],
+  imports: [TeachingsModule, MediaModule, HlsModule],
   controllers: [
     AdminStatsController,
     AdminUsersController,

@@ -4,13 +4,18 @@ import { QualifiedListensService } from '../engagement/qualified-listens.service
 import { PrismaService } from '../prisma/prisma.service';
 import { CatalogService, visibleTeaching } from '../teachings/catalog.service';
 import { HistoryQueryDto, SaveProgressDto } from './dto/progress.dto';
-import { isFinished } from './playback-rules';
+import {
+  isFinished,
+  LIVE_SYNC_WINDOW_MS,
+  nextListenedSec,
+} from './playback-rules';
 
 const progressSelect = {
   teachingId: true,
   positionSec: true,
   durationSec: true,
   completed: true,
+  listenedSec: true,
   updatedAt: true,
 } as const;
 
@@ -55,12 +60,42 @@ export class PlaybackService {
     const key = { userId_teachingId: { userId, teachingId } };
     const existing = await this.prisma.playbackProgress.findUnique({
       where: key,
-      select: progressSelect,
+      select: { ...progressSelect, listenedSyncedAt: true },
     });
-    // Un autre appareil a déjà envoyé une écoute plus récente : on la garde
-    if (existing && existing.updatedAt > updatedAt) return existing;
+    // Temps réellement écouté : cumul fiable, calculé même si la position est plus ancienne
+    // (écoute hors ligne synchronisée plus tard)
+    const listenedSec = nextListenedSec({
+      previous: existing?.listenedSec ?? 0,
+      sent: dto.listenedSec,
+      positionBefore: existing?.positionSec,
+      positionAfter: positionSec,
+      lastSyncAt: existing?.listenedSyncedAt,
+      now,
+      live: now.getTime() - updatedAt.getTime() <= LIVE_SYNC_WINDOW_MS,
+      durationSec: teaching.media?.durationSec,
+    });
+    const listened = { listenedSec, listenedSyncedAt: now };
 
-    const data = { positionSec, durationSec, completed, updatedAt };
+    // Un autre appareil a déjà envoyé une écoute plus récente : on garde sa position
+    if (existing && existing.updatedAt > updatedAt) {
+      const { listenedSyncedAt: _ignored, ...current } = existing;
+      void _ignored;
+      return this.prisma.playbackProgress
+        .update({
+          where: key,
+          data: listened,
+          select: progressSelect,
+        })
+        .then((row) => ({ ...current, listenedSec: row.listenedSec }));
+    }
+
+    const data = {
+      positionSec,
+      durationSec,
+      completed,
+      updatedAt,
+      ...listened,
+    };
     return this.prisma.playbackProgress.upsert({
       where: key,
       create: { userId, teachingId, ...data },

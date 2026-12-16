@@ -1,28 +1,24 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { execFile } from 'node:child_process';
+import { ConfigService } from '@nestjs/config';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { MediaKind, MediaStatus } from '../generated/prisma/client';
+import { Env } from '../config/env.validation';
+import { HlsStatus, MediaKind, MediaStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { CoverPaths, createVideoThumbnails } from './cover-images';
+import { ConversionQueue } from './hls/conversion-queue';
+import { runLowPriority } from './hls/ffmpeg-runner';
+import { backfillHls } from './hls/hls-backfill';
+import { HlsConverter } from './hls/hls-encoder';
+import { probeDurationSec } from './probe';
 
-const run = promisify(execFile);
+/** ffprobe et ffmpeg passent par runLowPriority : priorité basse (serveur partagé). */
+const run = (bin: 'ffmpeg' | 'ffprobe', args: string[]) =>
+  runLowPriority(bin, args);
 
-async function probeDuration(path: string): Promise<number> {
-  const { stdout } = await run('ffprobe', [
-    '-v',
-    'error',
-    '-show_entries',
-    'format=duration',
-    '-of',
-    'default=noprint_wrappers=1:nokey=1',
-    path,
-  ]);
-  return Number(stdout.trim());
-}
+const probeDuration = probeDurationSec;
 
 /** Durée de la piste image seule (les autres pistes peuvent annoncer une durée fausse). */
 async function probeVideoStreamDuration(path: string): Promise<number> {
@@ -58,18 +54,33 @@ async function hasAudioTrack(path: string): Promise<boolean> {
 
 /**
  * Traitement des audios et vidéos en arrière-plan : durée (ffprobe), audio compressé
- * pour l'écoute mobile (mono AAC 64 kbps) et, pour une vidéo, MP4 480p (H.264).
- * File simple en mémoire, un fichier à la fois ; à remplacer par BullMQ + Redis.
+ * pour l'écoute mobile (mono AAC 64 kbps), pour une vidéo MP4 480p (H.264), puis le HLS
+ * (streaming adaptatif, voir hls/hls-encoder.ts). Le message est lisible (et publiable) dès les
+ * MP4 / m4a prêts ; le HLS suit. File en mémoire, une conversion à la fois (verrou de fichier
+ * partagé avec le script de rattrapage) ; à remplacer par BullMQ + Redis.
  */
 @Injectable()
 export class MediaProcessorService implements OnApplicationBootstrap {
   private readonly logger = new Logger(MediaProcessorService.name);
-  private queue: Promise<void> = Promise.resolve();
+  private readonly queue: ConversionQueue;
+  private readonly hls: HlsConverter;
+  /** HLS_ENABLED : préparer le HLS des nouveaux envois (et reprendre les conversions interrompues) */
+  hlsEnabled: boolean;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
-  ) {}
+    private readonly config: ConfigService<Env, true>,
+  ) {
+    this.queue = new ConversionQueue(
+      config.get('MEDIA_LOCK_PATH', { infer: true }),
+    );
+    this.hlsEnabled = config.get('HLS_ENABLED', { infer: true });
+    this.hls = new HlsConverter(prisma, storage, {
+      lightAudioCodec: config.get('HLS_LIGHT_AUDIO_CODEC', { infer: true }),
+      threads: config.get('FFMPEG_THREADS', { infer: true }),
+    });
+  }
 
   /** Au démarrage, reprend les audios et vidéos dont le traitement a été interrompu (miniature comprise). */
   async onApplicationBootstrap() {
@@ -81,15 +92,60 @@ export class MediaProcessorService implements OnApplicationBootstrap {
       select: { id: true },
     });
     pending.forEach(({ id }) => this.enqueue(id));
+
+    if (!this.hlsEnabled) return;
+
+    // HLS interrompu (redémarrage pendant une conversion) : repris en priorité basse
+    const interrupted = await this.prisma.mediaFile.findMany({
+      where: {
+        kind: { in: [MediaKind.AUDIO, MediaKind.VIDEO] },
+        status: MediaStatus.READY,
+        hlsStatus: { in: [HlsStatus.PENDING, HlsStatus.PROCESSING] },
+      },
+      select: { id: true },
+    });
+    interrupted.forEach(({ id }) => void this.enqueueHls(id));
+
+    // Rattrapage des anciens messages, en tâche de fond (désactivé par défaut)
+    if (this.config.get('HLS_BACKFILL_ON_BOOT', { infer: true })) {
+      void this.backfill();
+    }
   }
 
   enqueue(mediaId: string): void {
-    this.queue = this.queue.then(() => this.process(mediaId));
+    void this.queue.add(() => this.process(mediaId), 'high');
+  }
+
+  /** Conversion HLS d'un média déjà prêt (priorité basse, après les nouveaux envois). */
+  enqueueHls(mediaId: string): Promise<void> {
+    return this.queue.add(() => this.hls.convert(mediaId), 'low');
+  }
+
+  /** Convertit en HLS tous les médias prêts qui ne le sont pas encore, un par un. */
+  async backfill(options: { retryFailed?: boolean } = {}) {
+    this.logger.log('Rattrapage HLS : démarrage.');
+    const report = await backfillHls(
+      this.prisma,
+      (id) => this.enqueueHls(id),
+      (m) => this.logger.log(m),
+      options,
+    ).catch((error: unknown) => {
+      this.logger.error(
+        `Rattrapage HLS interrompu : ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    });
+    if (report) {
+      this.logger.log(
+        `Rattrapage HLS terminé : ${report.converted} converti(s), ${report.failed} échec(s).`,
+      );
+    }
+    return report;
   }
 
   /** Attend la fin des traitements en cours (utile aux tests). */
   whenIdle(): Promise<void> {
-    return this.queue;
+    return this.queue.whenIdle();
   }
 
   /**
@@ -123,7 +179,18 @@ export class MediaProcessorService implements OnApplicationBootstrap {
     const media = await this.prisma.mediaFile.findUnique({
       where: { id: mediaId },
     });
-    if (!media || media.status !== MediaStatus.PROCESSING) return;
+    if (!media) return;
+    if (media.status !== MediaStatus.PROCESSING) {
+      // Déjà traité (par un autre processus) mais HLS encore à faire : on le prépare
+      if (
+        this.hlsEnabled &&
+        media.status === MediaStatus.READY &&
+        media.hlsStatus === HlsStatus.PENDING
+      ) {
+        await this.hls.convert(mediaId);
+      }
+      return;
+    }
     const isVideo = media.kind === MediaKind.VIDEO;
 
     const dir = await mkdtemp(join(tmpdir(), 'eclesify-media-'));
@@ -166,45 +233,44 @@ export class MediaProcessorService implements OnApplicationBootstrap {
       let videoPath: string | null = null;
       if (isVideo) {
         const videoOut = join(dir, 'video.mp4');
-        await run(
-          'ffmpeg',
-          [
-            '-y',
-            '-v',
-            'error',
-            '-i',
-            input,
-            // Seulement l'image et le son : les pistes de données (timecode…) faussent la durée
-            '-map',
-            '0:v:0',
-            '-map',
-            '0:a:0?',
-            '-dn',
-            // Pas de piste timecode (tmcd) recopiée depuis la source (ffmpeg 4.4)
-            '-map_metadata',
-            '-1',
-            '-write_tmcd',
-            '0',
-            '-vf',
-            "scale=-2:'min(480,ih)'",
-            '-c:v',
-            'libx264',
-            '-preset',
-            'veryfast',
-            '-crf',
-            '28',
-            '-pix_fmt',
-            'yuv420p',
-            '-c:a',
-            'aac',
-            '-b:a',
-            '96k',
-            '-movflags',
-            '+faststart',
-            videoOut,
-          ],
-          { maxBuffer: 10 * 1024 * 1024 },
-        );
+        await run('ffmpeg', [
+          '-y',
+          '-v',
+          'error',
+          '-i',
+          input,
+          // Seulement l'image et le son : les pistes de données (timecode…) faussent la durée
+          '-map',
+          '0:v:0',
+          '-map',
+          '0:a:0?',
+          '-dn',
+          // Pas de piste timecode (tmcd) recopiée depuis la source (ffmpeg 4.4)
+          '-map_metadata',
+          '-1',
+          '-write_tmcd',
+          '0',
+          '-vf',
+          // Vidéo de témoignage (verticale) : 1280 lignes au plus ; prédication : 480 lignes
+          media.forTestimony
+            ? "scale=-2:'min(1280,ih)'"
+            : "scale=-2:'min(480,ih)'",
+          '-c:v',
+          'libx264',
+          '-preset',
+          'veryfast',
+          '-crf',
+          '28',
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '96k',
+          '-movflags',
+          '+faststart',
+          videoOut,
+        ]);
         // Durée réelle de la vidéo convertie (la source peut annoncer une durée fausse)
         const outDuration = await probeVideoStreamDuration(videoOut);
         if (Number.isFinite(outDuration) && outDuration > 0) {
@@ -234,11 +300,24 @@ export class MediaProcessorService implements OnApplicationBootstrap {
           videoPath,
           ...(thumbnails ?? {}),
           error: null,
+          // Lisible en MP4 / m4a dès maintenant ; le HLS suit (« Optimisation en cours »)
+          ...(this.hlsEnabled && !media.forTestimony
+            ? { hlsStatus: HlsStatus.PENDING, hlsError: null }
+            : {}),
         },
       });
       this.logger.log(
         `${isVideo ? 'Vidéo' : 'Audio'} prêt : ${mediaId} (${Math.round(duration)} s)`,
       );
+      // HLS avec la même source (pas de nouveau téléchargement) ; un échec n'affecte pas le média
+      if (this.hlsEnabled && !media.forTestimony)
+        await this.hls
+          .convert(mediaId, { inputPath: input, force: true })
+          .catch((error: unknown) =>
+            this.logger.error(
+              `HLS de ${mediaId} : ${error instanceof Error ? error.message : String(error)}`,
+            ),
+          );
     } catch (error) {
       const message =
         error instanceof Error

@@ -23,6 +23,17 @@ export class SaveProgressDto {
   @Max(172_800)
   durationSec?: number;
 
+  /**
+   * Temps réellement écouté, cumulé pour cet enseignement (secondes de média, sans les sauts ;
+   * à 2x, 60 s réelles comptent 120 s). Ne diminue jamais côté serveur. Les clients à jour
+   * l'envoient avec chaque position ; absent (ancien client), le serveur le déduit de la position.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(172_800)
+  listenedSec?: number;
+
   /** Écoute terminée ; absent, le serveur le déduit (95 % de la durée ou moins de 5 s restantes) */
   @IsOptional()
   @IsBoolean()

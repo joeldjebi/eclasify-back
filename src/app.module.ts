@@ -14,6 +14,7 @@ import { CountriesModule } from './countries/countries.module';
 import { HealthModule } from './health/health.module';
 import { LivesModule } from './lives/lives.module';
 import { MailModule } from './mail/mail.module';
+import { HlsModule } from './media/hls/hls.module';
 import { MediaModule } from './media/media.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PrayerModule } from './prayer/prayer.module';
@@ -47,6 +48,7 @@ import { UsersModule } from './users/users.module';
     OrganizationsModule,
     StorageModule,
     MediaModule,
+    HlsModule,
     TeachingsModule,
     PlaybackModule,
     ThemesModule,

@@ -34,6 +34,14 @@ Serveur partagé avec d'autres projets : Eclesify vit dans **son propre compte c
 bash /home/eclesify/app/api/deploy/scripts/deploy.sh && systemctl restart eclesify-api
 ```
 
+## ffmpeg et HLS
+
+L'API convertit les audios et vidéos avec `ffmpeg` / `ffprobe` (`apt install ffmpeg`). Ubuntu 22.04 fournit
+**ffmpeg 4.4.2**, suffisant pour tout le HLS (voir `docs/playback-hls.md`). Cette version n'a pas `libfdk_aac` : l'audio
+léger est alors de l'AAC-LC 48 kbps au lieu de HE-AAC 32 kbps (détection automatique si vous installez un ffmpeg qui l'a).
+Les conversions tournent en priorité basse (`nice`), une à la fois. Le bucket Wasabi doit autoriser le CORS du site
+(JSON dans `docs/playback-hls.md`, à appliquer vous-même : `put-bucket-cors` remplace la configuration existante).
+
 ## Lives et temps réel (WebSocket)
 
 Les lives sont diffusés en temps réel par Socket.IO (`wss://api.3virgules.online/socket.io/`, namespace `/realtime`).
@@ -63,6 +71,7 @@ facultativement, `YOUTUBE_API_KEY` pour détecter automatiquement le début et l
 | Redémarrer l'API | `systemctl restart eclesify-api` |
 | Certificats | `/usr/local/cpanel/bin/autossl_check --user=eclesify` |
 | Sauvegardes | `ls /home/eclesify/app/backups` |
+| Anciens messages en HLS (streaming adaptatif ; reprenable, un par un, priorité basse) | `cd /home/eclesify/app/api && sudo -u eclesify env PATH=/home/eclesify/app/node/bin:$PATH nohup npm run media:hls > /home/eclesify/hls-backfill.log 2>&1 &` (`-- --dry-run` pour compter) |
 | Pochettes manquantes (après la mise à jour qui les introduit) | `cd /home/eclesify/app/api && sudo -u eclesify env PATH=/home/eclesify/app/node/bin:$PATH npm run media:thumbnails` |
 
 ## Envoi des SMS (codes de connexion)

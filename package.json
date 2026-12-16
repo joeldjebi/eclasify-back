@@ -25,6 +25,7 @@
     "prisma:studio": "prisma studio",
     "admin:reset": "tsx scripts/reset-super-admin.ts",
     "media:thumbnails": "tsx scripts/media-thumbnails.ts",
+    "media:hls": "tsx scripts/hls-backfill.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

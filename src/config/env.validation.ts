@@ -253,6 +253,44 @@ class EnvironmentVariables {
   @IsString()
   S3_SECRET_ACCESS_KEY?: string;
 
+  // ── HLS (streaming adaptatif) ──
+  /** Interrupteur : false = plus de HLS pour les nouveaux envois (le rattrapage manuel reste possible) */
+  @IsBoolean()
+  HLS_ENABLED: boolean = true;
+
+  /** Au démarrage, convertit en HLS (en tâche de fond, un fichier à la fois) les anciens messages prêts */
+  @IsBoolean()
+  HLS_BACKFILL_ON_BOOT: boolean = false;
+
+  /** Validité des liens des segments HLS, en heures (doit couvrir la plus longue écoute : 3 h) */
+  @IsInt()
+  @Min(4)
+  @Max(168)
+  HLS_SEGMENT_URL_TTL_HOURS: number = 12;
+
+  /** Validité du lien de la playlist HLS (jeton lié au média), en minutes */
+  @IsInt()
+  @Min(10)
+  HLS_PLAYLIST_TOKEN_TTL_MINUTES: number = 360;
+
+  /**
+   * Audio léger (32 kbps) : « auto » utilise HE-AAC si l'ffmpeg du serveur a libfdk_aac, sinon
+   * AAC-LC 48 kbps ; « aac-lc » force le repli ; « he-aac » exige libfdk_aac.
+   */
+  @IsIn(['auto', 'he-aac', 'aac-lc'])
+  HLS_LIGHT_AUDIO_CODEC: 'auto' | 'he-aac' | 'aac-lc' = 'auto';
+
+  /** Threads ffmpeg pour les conversions (serveur partagé : peu) */
+  @IsInt()
+  @Min(1)
+  @Max(16)
+  FFMPEG_THREADS: number = 2;
+
+  /** Fichier de verrou : une seule conversion à la fois entre l'API et le script de rattrapage */
+  @IsOptional()
+  @IsString()
+  MEDIA_LOCK_PATH?: string;
+
   // ── Partages et classements ──
   /** Adresse publique des liens de partage (sans « / » final) ; par défaut PUBLIC_API_URL + « /s » */
   @IsOptional()
@@ -301,6 +339,12 @@ export function validateEnv(config: Record<string, unknown>): Env {
   // « true »/« false » → booléen (la conversion implicite ferait de « false » un vrai)
   if (typeof cleaned.MAIL_SECURE === 'string') {
     cleaned.MAIL_SECURE = cleaned.MAIL_SECURE === 'true';
+  }
+  if (typeof cleaned.HLS_ENABLED === 'string') {
+    cleaned.HLS_ENABLED = cleaned.HLS_ENABLED === 'true';
+  }
+  if (typeof cleaned.HLS_BACKFILL_ON_BOOT === 'string') {
+    cleaned.HLS_BACKFILL_ON_BOOT = cleaned.HLS_BACKFILL_ON_BOOT === 'true';
   }
   const env = plainToInstance(EnvironmentVariables, cleaned, {
     enableImplicitConversion: true,

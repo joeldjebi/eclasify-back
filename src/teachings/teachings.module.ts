@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { EngagementModule } from '../engagement/engagement.module';
+import { HlsModule } from '../media/hls/hls.module';
 import { MediaModule } from '../media/media.module';
 import { AudienceService } from './audience.service';
 import { CatalogController } from './catalog.controller';
@@ -11,7 +12,7 @@ import { TeachingsController } from './teachings.controller';
 import { TeachingsService } from './teachings.service';
 
 @Module({
-  imports: [MediaModule, EngagementModule],
+  imports: [MediaModule, HlsModule, EngagementModule],
   controllers: [TeachingsController, CatalogController],
   providers: [
     TeachingsService,

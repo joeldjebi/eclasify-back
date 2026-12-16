@@ -1,3 +1,7 @@
+import {
+  HlsPlaylistService,
+  hlsPlaybackSelect,
+} from '../media/hls/hls-playlist.service';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { countedComments } from '../comments/comment-rules';
 import { paginate } from '../common/dto/pagination-query.dto';
@@ -139,6 +143,7 @@ export const publicTeachingSelect = {
       durationSec: true,
       streamPath: true,
       videoPath: true,
+      ...hlsPlaybackSelect,
       ...videoThumbnailSelect,
     },
   },
@@ -182,6 +187,7 @@ export class CatalogService {
     private readonly storage: StorageService,
     private readonly qualifiedListens: QualifiedListensService,
     private readonly counters: TeachingCountersService,
+    private readonly hls: HlsPlaylistService,
   ) {}
 
   /**
@@ -249,6 +255,9 @@ export class CatalogService {
       ...(withStream && media?.videoPath
         ? { videoUrl: await this.storage.signedUrl(media.videoPath) }
         : {}),
+      // HLS adaptatif et fichier léger hors-ligne (null tant que le HLS n'est pas prêt) ;
+      // les champs ci-dessus restent le repli pour les clients qui ne lisent pas encore le HLS
+      ...(withStream ? await this.hls.present(media) : {}),
     };
   }
 

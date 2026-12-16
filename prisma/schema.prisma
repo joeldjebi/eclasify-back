@@ -339,6 +339,14 @@ enum MediaStatus {
   FAILED
 }
 
+// Préparation HLS (streaming adaptatif) d'un audio ou d'une vidéo ; null = pas encore demandée (anciens messages)
+enum HlsStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
 model MediaFile {
   id                  String      @id @default(uuid()) @db.Uuid
   organizationId      String?     @map("organization_id") @db.Uuid // propriétaire du fichier
@@ -355,9 +363,25 @@ model MediaFile {
   durationSec         Int?        @map("duration_sec")
   status              MediaStatus @default(UPLOADED)
   error               String? // motif d'échec du traitement
-  createdAt           DateTime    @default(now()) @map("created_at")
-  updatedAt           DateTime    @updatedAt @map("updated_at")
 
+  // HLS : le message reste lisible en MP4 / m4a (streamPath, videoPath) tant que le HLS n'est pas prêt
+  hlsStatus          HlsStatus? @map("hls_status")
+  hlsPrefix          String?    @map("hls_prefix") // dossier de stockage du HLS (suppression en une fois)
+  hlsMasterPath      String?    @map("hls_master_path") // master playlist principale (vidéo, ou audio pour un audio)
+  hlsAudioMasterPath String?    @map("hls_audio_master_path") // master playlist audio seul (vidéos avec piste audio)
+  hlsVariants        Json?      @map("hls_variants") // variantes : id, type, hauteur, débits, taille en octets
+  hlsSizeBytes       BigInt?    @map("hls_size_bytes") // poids total du HLS
+  hlsError           String?    @map("hls_error")
+  hlsReadyAt         DateTime?  @map("hls_ready_at")
+  downloadPath       String?    @map("download_path") // fichier léger pour le hors-ligne (m4a HE-AAC 32k ou MP4 360p)
+  downloadSizeBytes  BigInt?    @map("download_size_bytes")
+  // Note vocale ou vidéo d'un témoignage envoyée par un fidèle : hors médiathèque de l'église, sans HLS
+  forTestimony       Boolean    @default(false) @map("for_testimony")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  testimonies      Testimony[]            @relation("TestimonyMedia")
   organization     Organization?          @relation("OrganizationMedia", fields: [organizationId], references: [id])
   logoOf           Organization?          @relation("OrganizationLogo")
   avatarOf         User?                  @relation("UserAvatar")
@@ -369,6 +393,7 @@ model MediaFile {
   collectionCovers FeaturedCollection[]
 
   @@index([status])
+  @@index([hlsStatus])
   @@map("media_files")
 }
 
@@ -395,6 +420,7 @@ model Series {
   teachings   Teaching[]
   batchDrafts SeriesBatchDraft[]
   shares      Share[]
+  testimonies Testimony[]
 
   @@map("series")
 }
@@ -741,14 +767,17 @@ model Listen {
 // Avancement d'écoute d'un fidèle connecté (reprise de lecture et historique « Récents »,
 // synchronisés entre ses appareils). Une ligne par fidèle et par enseignement.
 model PlaybackProgress {
-  id          String   @id @default(uuid()) @db.Uuid
-  userId      String   @map("user_id") @db.Uuid
-  teachingId  String   @map("teaching_id") @db.Uuid
-  positionSec Int      @default(0) @map("position_sec")
-  durationSec Int?     @map("duration_sec")
-  completed   Boolean  @default(false)
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @map("updated_at") // date de la dernière écoute (fournie par l'appareil, bornée à maintenant)
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  teachingId       String    @map("teaching_id") @db.Uuid
+  positionSec      Int       @default(0) @map("position_sec")
+  durationSec      Int?      @map("duration_sec")
+  completed        Boolean   @default(false)
+  // Temps réellement écouté (cumul d'intervalles lus, sans les sauts), en secondes de média ; sert au droit de témoigner (80 %)
+  listenedSec      Int       @default(0) @map("listened_sec")
+  listenedSyncedAt DateTime? @map("listened_synced_at") // heure serveur de la dernière synchronisation (borne le rythme d'écoute)
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @map("updated_at") // date de la dernière écoute (fournie par l'appareil, bornée à maintenant)
 
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   teaching Teaching @relation(fields: [teachingId], references: [id], onDelete: Cascade)
@@ -1055,6 +1084,12 @@ enum ImpactReason {
   ANSWERED // A répondu à ma question
 }
 
+enum TestimonyFormat {
+  TEXT // écrit
+  VOICE // note vocale (2 min au maximum)
+  VIDEO // vidéo verticale (90 s au maximum)
+}
+
 enum TestimonyStatus {
   PENDING // en attente de relecture par l'église
   APPROVED // publié
@@ -1088,6 +1123,12 @@ model Testimony {
   userId          String          @map("user_id") @db.Uuid
   text            String          @db.VarChar(500)
   anonymous       Boolean         @default(false)
+  format          TestimonyFormat @default(TEXT)
+  mediaId         String?         @unique @map("media_id") @db.Uuid // note vocale ou vidéo (MediaFile.forTestimony)
+  mediaConsentAt  DateTime?       @map("media_consent_at") // consentement à montrer la voix / le visage
+  attendedService Boolean         @default(false) @map("attended_service") // « J'étais présent au culte » (sans les 80 % d'écoute)
+  listenedPercent Int?            @map("listened_percent") // part écoutée au moment de l'envoi
+  seriesId        String?         @map("series_id") @db.Uuid // témoignage rattaché à une série (teachingId = l'épisode)
   status          TestimonyStatus @default(PENDING)
   rejectionReason String?         @map("rejection_reason") @db.VarChar(500)
   moderatedById   String?         @map("moderated_by_id") @db.Uuid
@@ -1105,11 +1146,14 @@ model Testimony {
   teaching    Teaching          @relation(fields: [teachingId], references: [id], onDelete: Cascade)
   user        User              @relation("TestimonyAuthor", fields: [userId], references: [id], onDelete: Cascade)
   moderatedBy User?             @relation("TestimonyModerator", fields: [moderatedById], references: [id], onDelete: SetNull)
+  media       MediaFile?        @relation("TestimonyMedia", fields: [mediaId], references: [id], onDelete: SetNull)
+  series      Series?           @relation(fields: [seriesId], references: [id], onDelete: SetNull)
   reports     TestimonyReport[]
 
   @@index([teachingId, status, isHidden, moderatedAt])
   @@index([status, isHidden, moderatedAt])
   @@index([userId])
+  @@index([seriesId, status])
   @@map("testimonies")
 }
 

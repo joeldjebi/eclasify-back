@@ -9,8 +9,14 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
   AuthUser,
   CurrentUser,
@@ -29,10 +35,14 @@ import {
   ModerateTestimonyDto,
   OrgTestimoniesQueryDto,
   ReportTestimonyDto,
+  SeriesTestimonyDto,
 } from './dto/testimonies.dto';
+import { UploadTestimonyMediaDto } from './dto/testimony-media.dto';
+import { TestimonyEligibilityService } from './testimony-eligibility.service';
+import { TestimonyMediaService } from './testimony-media.service';
 import { ImpactService } from './impact.service';
 import { TestimoniesService } from './testimonies.service';
-import { impactReasons } from './testimony-rules';
+import { impactReasons, TESTIMONY_MEDIA_LIMITS } from './testimony-rules';
 import { TestimonyModerationService } from './testimony-moderation.service';
 
 /** « Ce message m'a aidé », témoignages publiés et « Pour ce que vous vivez » (app et site). */
@@ -44,7 +54,103 @@ export class TestimoniesController {
     private readonly impact: ImpactService,
     private readonly testimonies: TestimoniesService,
     private readonly moderation: TestimonyModerationService,
+    private readonly eligibility: TestimonyEligibilityService,
+    private readonly testimonyMedia: TestimonyMediaService,
   ) {}
+
+  /**
+   * Droit de témoigner sur un message : `{ eligible, listenedPercent, requiredPercent, reason,
+   * hasTestimony, canClaimAttendance }`. `reason` : ELIGIBLE, NOT_ENOUGH_LISTENED ou STAFF.
+   */
+  @Get('teachings/:id/testimony-eligibility')
+  teachingEligibility(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.eligibility.forTeaching(user, id);
+  }
+
+  /** Droit de témoigner sur une série ou un podcast (dès qu'un épisode est écouté à 80 %), avec l'épisode retenu. */
+  @Get('series/:id/testimony-eligibility')
+  seriesEligibility(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.eligibility.forSeries(user, id);
+  }
+
+  /**
+   * Témoigner sur une série ou un podcast : mêmes champs que `POST /teachings/:id/impact`,
+   * plus `episodeId` (facultatif). Le témoignage est rattaché à la série et à l'épisode.
+   */
+  @Post('series/:id/testimonies')
+  @HttpCode(200)
+  async seriesTestimony(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SeriesTestimonyDto,
+  ) {
+    const { episodeId, ...impact } = dto;
+    const teachingId = await this.eligibility.pickEpisode(
+      user.id,
+      id,
+      episodeId,
+    );
+    return this.impact.react(user, teachingId, impact, id);
+  }
+
+  /** Témoignages publiés d'une série ou d'un podcast : `{ items, nextCursor }`. */
+  @Public()
+  @Get('series/:id/testimonies')
+  listForSeries(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: CursorQueryDto,
+    @CurrentUser() user: AuthUser | undefined,
+  ) {
+    return this.testimonies.listForSeries(id, query, user);
+  }
+
+  /**
+   * Envoyer la note vocale (≤ 2 min, 10 Mo) ou la vidéo (≤ 90 s, 100 Mo) d'un témoignage
+   * (multipart : `format` VOICE ou VIDEO, et `file`). Durée, taille et type sont vérifiés par
+   * le serveur. Renvoie `{ id, format, status: PROCESSING, durationSec, … }` ; joindre ensuite
+   * `mediaId` à `POST /teachings/:id/impact` (ou `/series/:id/testimonies`).
+   */
+  @Post('testimonies/media')
+  @Throttle({ default: { limit: 10, ttl: 3_600_000 } })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['format', 'file'],
+      properties: {
+        format: { type: 'string', enum: ['VOICE', 'VIDEO'] },
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      dest: join(tmpdir(), 'eclesify-uploads'),
+      limits: { fileSize: TESTIMONY_MEDIA_LIMITS.VIDEO.maxBytes, files: 1 },
+    }),
+  )
+  uploadMedia(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: UploadTestimonyMediaDto,
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    return this.testimonyMedia.upload(user, dto.format, file);
+  }
+
+  /** Suivre le traitement d'un fichier envoyé : `{ id, format, status (PROCESSING, READY, FAILED), durationSec }`. */
+  @Get('testimonies/media/:id')
+  mediaStatus(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.testimonyMedia.status(user, id);
+  }
 
   /**
    * Dire qu'un message a aidé : `{ reasons (1 à 3), testimony?, anonymous? }` →

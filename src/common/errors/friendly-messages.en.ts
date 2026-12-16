@@ -173,6 +173,32 @@ export const EN_MESSAGES: Record<string, string> = {
     'You can’t report your own comment.',
 
   // ── Témoignages, « Ce message m'a aidé », réactions ──
+  'Fichier introuvable.': 'This file is no longer available.',
+  'Le fichier envoyé ne correspond pas au format choisi.':
+    'The file you sent doesn’t match the chosen format.',
+  'Ce fichier n’a pas pu être traité. Enregistrez-le de nouveau puis réessayez.':
+    'This file couldn’t be processed. Record it again and try once more.',
+  'Ce fichier est déjà joint à un autre témoignage.':
+    'This file is already attached to another testimony.',
+  'Une note vocale ou une vidéo ne peut pas être anonyme : votre voix ou votre visage sera reconnaissable.':
+    'A voice note or a video can’t be anonymous: your voice or face would be recognizable.',
+  'Envoyez d’abord votre note vocale ou votre vidéo, puis joignez-la à votre témoignage.':
+    'Upload your voice note or video first, then attach it to your testimony.',
+  'Pour partager votre voix ou votre visage, cochez la case de consentement.':
+    'To share your voice or your face, please tick the consent box.',
+  'Choisissez la note vocale ou la vidéo pour joindre ce fichier.':
+    'Choose voice note or video to attach this file.',
+  'Cet épisode ne fait pas partie de la série.':
+    'This episode isn’t part of the series.',
+  'Écoutez au moins 80 % de ce message pour témoigner, ou indiquez que vous étiez présent(e) au culte.':
+    'Listen to at least 80% of this message to share a testimony, or tell us you were at the service.',
+  'Votre note vocale dépasse 2 minutes. Raccourcissez-la puis réessayez.':
+    'Your voice note is longer than 2 minutes. Shorten it and try again.',
+  'Votre vidéo dépasse 90 secondes. Raccourcissez-la puis réessayez.':
+    'Your video is longer than 90 seconds. Shorten it and try again.',
+  'La note vocale ou la vidéo est encore en cours de traitement. Réessayez dans un instant.':
+    'The voice note or video is still being processed. Please try again in a moment.',
+  'Choisissez une note vocale ou une vidéo.': 'Choose a voice note or a video.',
   'Merci pour vos témoignages ! Vous en avez partagé plusieurs en peu de temps : réessayez dans un moment.':
     'Thank you for your testimonies! You’ve shared several in a short time: please try again in a moment.',
   'Vous ne pouvez pas signaler votre propre témoignage.':

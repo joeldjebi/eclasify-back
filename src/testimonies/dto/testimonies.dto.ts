@@ -17,7 +17,11 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
-import { ImpactReason, TestimonyStatus } from '../../generated/prisma/client';
+import {
+  ImpactReason,
+  TestimonyFormat,
+  TestimonyStatus,
+} from '../../generated/prisma/client';
 import {
   cleanTestimonyText,
   IMPACT_MAX_REASONS,
@@ -71,10 +75,41 @@ export class ImpactDto {
   })
   testimony?: string | null;
 
-  /** Publier le témoignage sans votre prénom (« Un fidèle ») */
+  /** Publier le témoignage sans votre prénom (« Un fidèle ») ; refusé pour la voix et la vidéo */
   @IsOptional()
   @IsBoolean()
   anonymous?: boolean;
+
+  /**
+   * Format du témoignage : TEXT (par défaut), VOICE (note vocale) ou VIDEO. Avec VOICE ou
+   * VIDEO : `mediaId` (envoyé par POST /testimonies/media) et `consentMedia: true` obligatoires.
+   */
+  @IsOptional()
+  @IsEnum(TestimonyFormat)
+  format?: TestimonyFormat;
+
+  /** Fichier envoyé par POST /testimonies/media (voix et vidéo) */
+  @IsOptional()
+  @IsUUID('all')
+  mediaId?: string;
+
+  /** Consentement : « Ma voix / mon visage pourra être vu(e) par les fidèles si l'église publie mon témoignage » */
+  @IsOptional()
+  @IsBoolean()
+  consentMedia?: boolean;
+
+  /** « J'étais présent au culte » : débloque le témoignage sans les 80 % d'écoute (relecture obligatoire) */
+  @IsOptional()
+  @IsBoolean()
+  attendedService?: boolean;
+}
+
+/** Témoignage sur une série ou un podcast : comme ImpactDto, plus l'épisode (facultatif). */
+export class SeriesTestimonyDto extends ImpactDto {
+  /** Épisode concerné ; absent : le plus écouté de la série */
+  @IsOptional()
+  @IsUUID('all')
+  episodeId?: string;
 }
 
 /** Pagination par curseur (identifiant du dernier élément reçu). */

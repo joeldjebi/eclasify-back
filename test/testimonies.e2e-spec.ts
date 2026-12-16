@@ -215,6 +215,21 @@ describe("Ce message m'a aidé et témoignages (e2e)", () => {
         },
       ],
     });
+    // Ces fidèles ont écouté tous les messages en entier : le droit de témoigner (80 %) est
+    // couvert à part, dans testimonies-v2.e2e-spec.ts
+    for (const teachingId of [t1, t2, ...bTeachings]) {
+      await prisma.playbackProgress.createMany({
+        data: Object.values(users).map((u) => ({
+          userId: u.id,
+          teachingId,
+          positionSec: 600,
+          durationSec: 600,
+          completed: true,
+          listenedSec: 600,
+          updatedAt: new Date(),
+        })),
+      });
+    }
   });
 
   afterAll(async () => {

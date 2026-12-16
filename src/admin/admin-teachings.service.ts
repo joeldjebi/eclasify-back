@@ -1,3 +1,7 @@
+import {
+  HlsPlaylistService,
+  hlsPlaybackSelect,
+} from '../media/hls/hls-playlist.service';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AuditService } from '../common/audit/audit.service';
 import { paginate } from '../common/dto/pagination-query.dto';
@@ -100,6 +104,7 @@ export class AdminTeachingsService {
     private readonly audit: AuditService,
     private readonly storage: StorageService,
     private readonly counters: TeachingCountersService,
+    private readonly hls: HlsPlaylistService,
   ) {}
 
   /** Présentation commune (liste, détail, mise en avant). */
@@ -251,6 +256,8 @@ export class AdminTeachingsService {
             durationSec: true,
             streamPath: true,
             videoPath: true,
+            ...hlsPlaybackSelect,
+            hlsError: true,
             error: true,
             ...videoThumbnailSelect,
           },
@@ -288,6 +295,9 @@ export class AdminTeachingsService {
       mediaError: row.media?.error ?? null,
       streamUrl: await sign(row.media?.streamPath),
       videoUrl: await sign(row.media?.videoPath),
+      ...(await this.hls.present(row.media)),
+      hlsStatus: row.media?.hlsStatus ?? null,
+      hlsError: row.media?.hlsError ?? null,
       collections: collectionItems.map((c) => c.collection),
       counts: {
         ...presented.counts,

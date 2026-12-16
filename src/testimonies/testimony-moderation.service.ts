@@ -1,4 +1,8 @@
 import {
+  HlsPlaylistService,
+  hlsPlaybackSelect,
+} from '../media/hls/hls-playlist.service';
+import {
   BadRequestException,
   ForbiddenException,
   Injectable,
@@ -8,7 +12,11 @@ import { AuditService } from '../common/audit/audit.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { paginate } from '../common/dto/pagination-query.dto';
 import { searchWords } from '../common/dto/sort-query';
-import { Prisma, TestimonyStatus } from '../generated/prisma/client';
+import {
+  MediaStatus,
+  Prisma,
+  TestimonyStatus,
+} from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import {
@@ -18,6 +26,10 @@ import {
   OrgTestimoniesQueryDto,
 } from './dto/testimonies.dto';
 import { TestimonyAccess } from './testimony-access';
+import {
+  TestimonyMediaService,
+  testimonyMediaSelect,
+} from './testimony-media.service';
 import { testimonyDisplayName } from './testimony-rules';
 
 const personName = (u: { firstName: string | null; lastName: string | null }) =>
@@ -27,6 +39,12 @@ const moderationSelect = {
   id: true,
   text: true,
   anonymous: true,
+  format: true,
+  attendedService: true,
+  listenedPercent: true,
+  mediaConsentAt: true,
+  media: { select: testimonyMediaSelect },
+  series: { select: { id: true, title: true } },
   status: true,
   rejectionReason: true,
   createdAt: true,
@@ -54,10 +72,10 @@ const moderationSelect = {
       preacher: { select: { firstName: true, lastName: true } },
       media: {
         select: {
-          kind: true,
           durationSec: true,
           streamPath: true,
           videoPath: true,
+          ...hlsPlaybackSelect,
         },
       },
       branch: {
@@ -82,6 +100,8 @@ export class TestimonyModerationService {
     private readonly storage: StorageService,
     private readonly access: TestimonyAccess,
     private readonly audit: AuditService,
+    private readonly hls: HlsPlaylistService,
+    private readonly testimonyMedia: TestimonyMediaService,
   ) {}
 
   private async present(r: ModerationRow) {
@@ -91,6 +111,17 @@ export class TestimonyModerationService {
       text: r.text,
       reasons: r.impact.reasons,
       anonymous: r.anonymous,
+      /** TEXT, VOICE ou VIDEO */
+      format: r.format,
+      /** Note vocale ou vidéo à écouter / regarder avant de valider (url temporaire) */
+      media: await this.testimonyMedia.presentMedia(r.media),
+      /** Mention « Présent au culte » : débloqué sans les 80 % d'écoute */
+      attendedService: r.attendedService,
+      /** « Écouté à X % » au moment de l'envoi (null pour les anciens témoignages) */
+      listenedPercent: r.listenedPercent,
+      /** Date du consentement à montrer la voix / le visage */
+      mediaConsentAt: r.mediaConsentAt,
+      series: r.series,
       status: r.status,
       rejectionReason: r.rejectionReason,
       createdAt: r.createdAt,
@@ -131,6 +162,7 @@ export class TestimonyModerationService {
         videoUrl: media?.videoPath
           ? await this.storage.signedUrl(media.videoPath)
           : null,
+        ...(await this.hls.present(media)),
       },
       branch: { id: r.teaching.branchId, name: r.teaching.branch.name },
       organization: r.teaching.branch.organization,
@@ -227,6 +259,7 @@ export class TestimonyModerationService {
         teachingId: true,
         isHidden: true,
         hiddenByAdmin: true,
+        media: { select: { status: true } },
         teaching: { select: { branchId: true } },
       },
     });
@@ -249,6 +282,13 @@ export class TestimonyModerationService {
       throw new ForbiddenException(
         "Ce témoignage a été retiré par l'équipe Eclesify : il ne peut pas être republié depuis l'église.",
       );
+    }
+    if (dto.action === 'approve' && testimony.media) {
+      if (testimony.media.status !== MediaStatus.READY) {
+        throw new BadRequestException(
+          'La note vocale ou la vidéo est encore en cours de traitement. Réessayez dans un instant.',
+        );
+      }
     }
     await this.prisma.$transaction(async (tx) => {
       const moderated = { moderatedById: user.id, moderatedAt: new Date() };

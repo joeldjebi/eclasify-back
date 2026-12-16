@@ -1,6 +1,8 @@
 import {
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -41,7 +43,12 @@ export class S3StorageDriver implements StorageDriver {
     });
   }
 
-  async put(key: string, filePath: string, contentType: string): Promise<void> {
+  async put(
+    key: string,
+    filePath: string,
+    contentType: string,
+    cacheControl?: string,
+  ): Promise<void> {
     const { size } = await stat(filePath);
     await this.client.send(
       new PutObjectCommand({
@@ -49,6 +56,7 @@ export class S3StorageDriver implements StorageDriver {
         Key: this.prefix + key,
         Body: createReadStream(filePath),
         ContentType: contentType,
+        CacheControl: cacheControl,
         ContentLength: size,
       }),
     );
@@ -61,12 +69,54 @@ export class S3StorageDriver implements StorageDriver {
     await pipeline(res.Body as Readable, createWriteStream(destPath));
   }
 
-  signedUrl(key: string, ttlSeconds: number): Promise<string> {
+  async readText(key: string): Promise<string> {
+    const res = await this.client.send(
+      new GetObjectCommand({ Bucket: this.bucket, Key: this.prefix + key }),
+    );
+    return res.Body!.transformToString('utf-8');
+  }
+
+  signedUrl(
+    key: string,
+    ttlSeconds: number,
+    stableWindowSeconds?: number,
+  ): Promise<string> {
+    // Date de signature arrondie au début de la fenêtre : mêmes URL pendant toute la fenêtre
+    const signingDate = stableWindowSeconds
+      ? new Date(
+          Math.floor(Date.now() / 1000 / stableWindowSeconds) *
+            stableWindowSeconds *
+            1000,
+        )
+      : undefined;
     return getSignedUrl(
       this.client,
       new GetObjectCommand({ Bucket: this.bucket, Key: this.prefix + key }),
-      { expiresIn: ttlSeconds },
+      { expiresIn: ttlSeconds, signingDate },
     );
+  }
+
+  async deletePrefix(prefix: string): Promise<void> {
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucket,
+          Prefix: this.prefix + prefix,
+          ContinuationToken: token,
+        }),
+      );
+      const keys = (page.Contents ?? []).map((o) => ({ Key: o.Key! }));
+      if (keys.length > 0) {
+        await this.client.send(
+          new DeleteObjectsCommand({
+            Bucket: this.bucket,
+            Delete: { Objects: keys, Quiet: true },
+          }),
+        );
+      }
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
   }
 
   async delete(key: string): Promise<void> {

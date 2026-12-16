@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { AccessService } from '../access/access.service';
 import {
   BranchRoleType,
+  HlsStatus,
   MediaKind,
   MediaStatus,
 } from '../generated/prisma/client';
@@ -34,6 +35,7 @@ export const mediaSelect = {
   durationSec: true,
   videoPath: true,
   error: true,
+  hlsStatus: true,
   createdAt: true,
 } as const;
 
@@ -99,6 +101,10 @@ export class MediaService {
           status: needsProcessing(kind)
             ? MediaStatus.PROCESSING
             : MediaStatus.READY,
+          hlsStatus:
+            needsProcessing(kind) && this.processor.hlsEnabled
+              ? HlsStatus.PENDING
+              : null,
         },
         select: mediaSelect,
       });

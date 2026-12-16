@@ -156,3 +156,57 @@ export class SlidingWindowLimiter {
     }
   }
 }
+
+// ─────────────────────────────────────────────
+// Témoignages V2 : note vocale et vidéo
+// ─────────────────────────────────────────────
+
+const MB = 1024 * 1024;
+
+/** Limites des témoignages en voix et en vidéo, vérifiées par le serveur. */
+export const TESTIMONY_MEDIA_LIMITS = {
+  VOICE: { maxSec: 120, maxBytes: 10 * MB },
+  VIDEO: { maxSec: 90, maxBytes: 100 * MB },
+} as const;
+
+/** Tolérance sur la durée (arrondis des conteneurs, fin de l'enregistrement), en secondes. */
+export const TESTIMONY_DURATION_TOLERANCE_SEC = 1;
+
+/** Types acceptés (sans paramètres : « audio/webm;codecs=opus » devient « audio/webm »). */
+export const TESTIMONY_MIME_TYPES = {
+  VOICE: [
+    'audio/webm',
+    'audio/ogg',
+    'audio/mp4',
+    'audio/x-m4a',
+    'audio/aac',
+    'audio/mpeg',
+    'audio/mp3',
+    'audio/wav',
+    'audio/x-wav',
+  ],
+  VIDEO: ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v'],
+} as const;
+
+/** Type MIME sans ses paramètres, en minuscules. */
+export const baseMime = (mime: string) =>
+  mime.split(';')[0].trim().toLowerCase();
+
+/** Voix et vidéo : la durée mesurée est-elle dans la limite (avec tolérance) ? */
+export function withinTestimonyDuration(
+  format: 'VOICE' | 'VIDEO',
+  durationSec: number,
+): boolean {
+  return (
+    Number.isFinite(durationSec) &&
+    durationSec > 0 &&
+    durationSec <=
+      TESTIMONY_MEDIA_LIMITS[format].maxSec + TESTIMONY_DURATION_TOLERANCE_SEC
+  );
+}
+
+/** Droit de témoigner : part de la durée à avoir écoutée, en pourcentage. */
+export const TESTIMONY_REQUIRED_PERCENT = 80;
+
+/** Mention affichée à l'église quand le fidèle était présent au culte. */
+export const ATTENDED_SERVICE_LABEL = 'Présent au culte';

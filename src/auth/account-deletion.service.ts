@@ -436,6 +436,8 @@ export class AccountDeletionService
             videoPath: true,
             thumbnailPath: true,
             thumbnailSquarePath: true,
+            hlsPrefix: true,
+            downloadPath: true,
           },
         });
 
@@ -470,6 +472,9 @@ export class AccountDeletionService
             m.videoPath,
             m.thumbnailPath,
             m.thumbnailSquarePath,
+            m.downloadPath,
+            // Dossier HLS : supprimé en entier (clé terminée par « / »)
+            m.hlsPrefix,
           ].filter((p): p is string => !!p),
         );
       },
@@ -478,7 +483,10 @@ export class AccountDeletionService
 
     // Fichiers : après l'enregistrement (un échec n'empêche pas l'anonymisation)
     for (const key of files) {
-      await this.storage.delete(key).catch((error: unknown) => {
+      const removal = key.endsWith('/')
+        ? this.storage.deletePrefix(key)
+        : this.storage.delete(key);
+      await removal.catch((error: unknown) => {
         this.logger.warn(
           `Fichier d'un compte supprimé non effacé (${key}) : ${
             error instanceof Error ? error.message : String(error)

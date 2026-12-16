@@ -21,7 +21,7 @@ import { StorageService } from './storage.service';
 export class FilesController {
   constructor(private readonly storage: StorageService) {}
 
-  @Get(':token')
+  @Get([':token', ':token/:name'])
   serve(
     @Param('token') token: string,
     @Query('expires') expires: string,
