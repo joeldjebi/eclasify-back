@@ -17,6 +17,7 @@ import { MailModule } from './mail/mail.module';
 import { HlsModule } from './media/hls/hls.module';
 import { MediaModule } from './media/media.module';
 import { OrganizationsModule } from './organizations/organizations.module';
+import { PaymentsModule } from './payments/payments.module';
 import { PrayerModule } from './prayer/prayer.module';
 import { PlaybackModule } from './playback/playback.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -57,6 +58,7 @@ import { UsersModule } from './users/users.module';
     LivesModule,
     TestimoniesModule,
     PrayerModule,
+    PaymentsModule,
     AdminModule,
   ],
   providers: [

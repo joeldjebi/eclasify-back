@@ -87,7 +87,38 @@ sans le code ni le numéro complet.
 | `log` | — | Développement/staging : le SMS est seulement écrit dans les journaux. **Refusé en production.** |
 | `orange` | `ORANGE_SMS_CLIENT_ID`, `ORANGE_SMS_CLIENT_SECRET`, `ORANGE_SMS_SENDER` (`tel:+2250000`), `ORANGE_SMS_SENDER_NAME` (facultatif) | Orange SMS API Côte d'Ivoire (developer.orange.com → MyApps). Le nom d'expéditeur doit être validé par Orange. Jeton OAuth mis en cache 1 h. |
 | `twilio` | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, et `TWILIO_FROM` **ou** `TWILIO_MESSAGING_SERVICE_SID` | Vérifier que la Côte d'Ivoire (+225) est autorisée dans « Messaging Geo Permissions ». |
+| `mtarget` | `MTARGET_URL`, `MTARGET_USERNAME`, `MTARGET_PASSWORD`, `MTARGET_SENDER`, `MTARGET_TIMEOUT` (secondes, 30), `MTARGET_VERIFY_SSL` | MTarget (`POST` formulaire sur `/messages`). `MTARGET_VERIFY_SSL=false` désactive la vérification du certificat pour MTarget seulement (avertissement au démarrage) : à éviter. Voir « Configurer MTarget » ci-dessous. |
 | `http` | `SMS_HTTP_URL` (https en production), `SMS_HTTP_TOKEN` (facultatif) | Autre agrégateur : l'API envoie `POST {"to","message"}` avec `Authorization: Bearer …`. |
+
+### Configurer MTarget
+
+Dans `/home/eclesify/app/api/.env`, ajouter (valeurs fournies par MTarget) :
+
+```
+SMS_DRIVER=mtarget
+MTARGET_URL=https://api-public-2.mtarget.fr/messages
+MTARGET_USERNAME="bwantech"
+MTARGET_SENDER="TOOAUTO"
+MTARGET_TIMEOUT=30
+MTARGET_VERIFY_SSL=false
+```
+
+Le mot de passe se saisit sur le serveur, sans trace dans l'historique du shell ni à l'écran :
+
+```bash
+cd /home/eclesify/app/api
+read -s -p "Mot de passe MTarget : " MT_PASS; echo
+sed -i '/^MTARGET_PASSWORD=/d' .env
+printf 'MTARGET_PASSWORD="%s"\n' "$MT_PASS" >> .env
+unset MT_PASS; chmod 600 .env
+systemctl restart eclesify-api
+```
+
+(un mot de passe contenant `"`, `\` ou `$` doit être édité à la main avec `nano .env`.)
+Test réel (envoie un vrai SMS ; n'affiche que le statut) :
+`cd /home/eclesify/app/api && sudo -u eclesify env PATH=/home/eclesify/app/node/bin:$PATH npx tsx scripts/sms-test.ts +2250700000000`
+Un échec détaille le code MTarget (ex. `-1` identifiants refusés, `-11` crédit insuffisant) dans
+`journalctl -u eclesify-api | grep -i mtarget`.
 
 Limites : 20 demandes de code par heure et par adresse IP ; par numéro, un code par minute et 5 par
 heure (`OTP_RESEND_COOLDOWN_SEC`, `OTP_MAX_PER_HOUR`) — l'app affiche le compte à rebours `retryAfterSec`.
@@ -111,6 +142,59 @@ une fois publiée une version de l'app qui affiche 6 cases.
    En production, la documentation Swagger et le code universel sont désactivés.
 
 Retour arrière : remettre `NODE_ENV=staging` (et `OTP_DEFAULT_CODE=2604` si besoin), redémarrer.
+
+## Paiements FineoPay (semences)
+
+Les semences sont encaissées par FineoPay (page de paiement hébergée : mobile money et carte).
+Parcours : `POST /api/v1/seeds` crée un paiement `PENDING` et renvoie `paymentUrl` ; le fidèle paie
+chez FineoPay ; FineoPay appelle `POST /api/v1/payments/fineopay/callback` ; le client interroge
+`GET /api/v1/seeds/:id`. Sans ces variables l'API démarre, mais `POST /seeds` répond « paiement
+indisponible ». Un paiement `PENDING` de plus de `FINEOPAY_PENDING_TTL_MINUTES` (120) passe en `EXPIRED`.
+
+Variables non secrètes, dans `/home/eclesify/app/api/.env` :
+
+```
+FINEOPAY_BASE_URL="https://api.fineopay.com/api/v1/business/dev"
+FINEOPAY_CHECKOUT_PATH="/checkout-link"
+FINEOPAY_BUSINESS_CODE="bwan_technologies_sarl"
+PUBLIC_API_URL="https://api.eclesify.com"
+PUBLIC_WEB_URL="https://eclesify.com"
+```
+
+Les deux secrets se saisissent sur le serveur, sans trace dans l'historique du shell ni à l'écran :
+
+```bash
+cd /home/eclesify/app/api
+read -s -p "Clé API FineoPay : " FP_KEY; echo
+read -s -p "Jeton de callback FineoPay (16 caractères min.) : " FP_CB; echo
+sed -i '/^FINEOPAY_API_KEY=/d;/^FINEOPAY_CALLBACK_TOKEN=/d' .env
+printf 'FINEOPAY_API_KEY="%s"\nFINEOPAY_CALLBACK_TOKEN="%s"\n' "$FP_KEY" "$FP_CB" >> .env
+unset FP_KEY FP_CB; chmod 600 .env
+systemctl restart eclesify-api
+```
+
+(générer le jeton de callback : `openssl rand -hex 32`, puis le déclarer aussi chez FineoPay ; une valeur
+contenant `"`, `\` ou `$` doit être éditée à la main avec `nano .env`.)
+
+**À déclarer chez FineoPay** : l'URL de callback `https://api.eclesify.com/api/v1/payments/fineopay/callback`
+et le jeton ci-dessus, présenté par FineoPay en en-tête `X-Callback-Token` (ou `Authorization: Bearer …`,
+ou `?token=` ajouté à l'URL de callback si FineoPay ne sait pas envoyer d'en-tête). Le mode exact est à
+confirmer : voir `docs/fineopay-a-confirmer.md`. Le callback est refusé (401) sans le bon jeton,
+comparé à temps constant ; il est idempotent, vérifie le montant et n'annule jamais un paiement réussi.
+
+Vérifier : `journalctl -u eclesify-api | grep -i fineopay` (les clés n'y figurent jamais) et la table
+`payments` (statuts `PENDING` → `SUCCEEDED`/`FAILED`/`EXPIRED`).
+
+### Passer de `/dev` (test) à la production
+
+1. Chez FineoPay, obtenir pour la production : l'URL de base (remplace `…/business/dev`), le code
+   business, la clé API et, si besoin, un nouveau jeton de callback ; y déclarer l'URL de callback ci-dessus.
+2. Dans `.env` : mettre à jour `FINEOPAY_BASE_URL` (sans `/dev`) et `FINEOPAY_BUSINESS_CODE`, puis ressaisir
+   les deux secrets avec la commande `read -s` ci-dessus (les clés de test ne valent pas en production).
+3. `systemctl restart eclesify-api`, puis une semence réelle du montant minimal ; contrôler son statut
+   `SUCCEEDED`, le reçu dans « Mes semences » et l'e-mail.
+4. En production, `FINEOPAY_BASE_URL` doit être en `https://` (l'API refuse sinon de démarrer).
+   Retour arrière : remettre l'URL `/dev` et les clés de test.
 
 ## Suppression et récupération de compte
 
@@ -160,5 +244,6 @@ jetons des liens ne sont jamais écrits dans les journaux).
 
 - Fournisseur SMS branché, puis `NODE_ENV=production` et suppression de `OTP_DEFAULT_CODE` (voir ci-dessus).
 - SMTP Amen branché (vérification d'adresse, mot de passe oublié, récupération, communications) : voir « E-mails (SMTP Amen) ».
+- Paiements FineoPay en production (URL sans `/dev`, clés de production, callback déclaré) : voir « Paiements FineoPay ».
 - Nouvelles clés Wasabi (les clés actuelles sont provisoires).
 - Mot de passe personnel pour le Super Admin.

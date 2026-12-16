@@ -389,3 +389,72 @@ export function renderLoginCode(input: {
     text,
   };
 }
+
+// ── Reçu de semence ─────────────
+export function renderSeedReceipt(input: {
+  lang: AppLanguage;
+  name?: string | null;
+  number: string;
+  date: Date;
+  church: string;
+  target: string;
+  amount: string;
+}): RenderedMail {
+  const fr = input.lang === 'fr';
+  const hello = COPY[input.lang].hello(input.name);
+  const subject = fr
+    ? `Votre reçu de semence ${input.number}`
+    : `Your seed receipt ${input.number}`;
+  const title = fr ? 'Merci pour votre semence' : 'Thank you for your seed';
+  const blessing = fr ? 'Que Dieu vous bénisse.' : 'God bless you.';
+  const when = new Intl.DateTimeFormat(fr ? 'fr-FR' : 'en-GB', {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    timeZone: 'UTC',
+  }).format(input.date);
+  const rows: [string, string][] = [
+    [fr ? 'Reçu n°' : 'Receipt no.', input.number],
+    [fr ? 'Date (UTC)' : 'Date (UTC)', when],
+    [fr ? 'Église' : 'Church', input.church],
+    [fr ? 'Pour' : 'For', input.target],
+    [fr ? 'Montant' : 'Amount', input.amount],
+  ];
+  const table = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;border:1px solid #E5E7EB;border-radius:10px;">${rows
+    .map(
+      ([k, v]) =>
+        `<tr><td style="padding:10px 14px;font-size:14px;color:#6B7280;">${escapeHtml(k)}</td><td align="right" style="padding:10px 14px;font-size:15px;font-weight:700;color:${BRAND_TEXT};">${escapeHtml(v)}</td></tr>`,
+    )
+    .join('')}</table>`;
+  const content = [
+    `<h1 style="margin:0 0 20px;font-size:24px;line-height:1.3;font-weight:700;color:${BRAND_TEXT};">${escapeHtml(title)}</h1>`,
+    paragraph(escapeHtml(hello)),
+    paragraph(
+      escapeHtml(
+        fr
+          ? 'Votre semence a bien été reçue. Voici votre reçu.'
+          : 'Your seed was received. Here is your receipt.',
+      ),
+    ),
+    table,
+    paragraph(escapeHtml(blessing)),
+    paragraph(escapeHtml(COPY[input.lang].team), BRAND_TEXT, 15),
+  ].join('\n');
+  const text = [
+    hello,
+    '',
+    fr
+      ? 'Votre semence a bien été reçue. Voici votre reçu.'
+      : 'Your seed was received. Here is your receipt.',
+    '',
+    ...rows.map(([k, v]) => `${k} : ${v}`),
+    '',
+    blessing,
+    COPY[input.lang].team,
+    textFooter(input.lang),
+  ].join('\n');
+  return {
+    subject,
+    html: layout({ lang: input.lang, title, preheader: subject, content }),
+    text,
+  };
+}

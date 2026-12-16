@@ -928,10 +928,18 @@ model Payment {
   payerId           String?       @map("payer_id") @db.Uuid
   payerPhone        String?       @map("payer_phone")
   paymentMethodId   String?       @map("payment_method_id") @db.Uuid
-  teachingId        String?       @map("teaching_id") @db.Uuid // type SEED
+  teachingId        String?       @map("teaching_id") @db.Uuid // type SEED : message visé
+  liveId            String?       @map("live_id") @db.Uuid // type SEED : live visé
   message           String? // message optionnel au prédicateur
   providerReference String?       @unique @map("provider_reference")
-  providerPayload   Json?         @map("provider_payload")
+  providerPayload   Json?         @map("provider_payload") // dernière notification FineoPay (jamais de données de carte)
+  checkoutUrl       String?       @map("checkout_url") // page de paiement FineoPay
+  commissionRate    Decimal?      @map("commission_rate") @db.Decimal(5, 2) // taux appliqué, figé à la création
+  commissionAmount  Decimal?      @map("commission_amount") @db.Decimal(18, 2)
+  netAmount         Decimal?      @map("net_amount") @db.Decimal(18, 2) // montant - commission, pour l'église
+  receiptNumber     String?       @unique @map("receipt_number") // reçu, émis au succès
+  failureReason     String?       @map("failure_reason")
+  expiresAt         DateTime?     @map("expires_at")
   paidAt            DateTime?     @map("paid_at")
   createdAt         DateTime      @default(now()) @map("created_at")
   updatedAt         DateTime      @updatedAt @map("updated_at")
@@ -941,10 +949,13 @@ model Payment {
   payer         User?                 @relation(fields: [payerId], references: [id])
   paymentMethod CountryPaymentMethod? @relation(fields: [paymentMethodId], references: [id])
   teaching      Teaching?             @relation(fields: [teachingId], references: [id])
+  live          LiveStream?           @relation(fields: [liveId], references: [id], onDelete: SetNull)
   ledgerEntries LedgerEntry[]
 
   @@index([branchId, status])
   @@index([payerId])
+  @@index([status, createdAt])
+  @@index([liveId])
   @@map("payments")
 }
 
@@ -1172,6 +1183,7 @@ model LiveStream {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   branch       Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  payments     Payment[]
 
   @@index([status, scheduledAt])
   @@index([organizationId, status])

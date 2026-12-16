@@ -25,6 +25,22 @@ export const DEFAULT_MESSAGES_EN: Record<number, string> = {
 
 /** Message français montré → message anglais. */
 export const EN_MESSAGES: Record<string, string> = {
+  // ── Semences et paiements ──
+  'Choisissez ce pour quoi vous semez : un message, un live ou une église.':
+    'Choose what you are sowing into: a message, a live or a church.',
+  'Cette église ne peut pas recevoir de semences pour le moment.':
+    'This church can’t receive seeds right now.',
+  'Ce message est introuvable.': 'This message can’t be found.',
+  'Cette église est introuvable.': 'This church can’t be found.',
+  'Cette semence est introuvable.': 'This seed can’t be found.',
+  'Le montant doit être un nombre entier.':
+    'The amount must be a whole number.',
+  'Vous n’avez pas les droits sur les semences de cette église.':
+    'You don’t have access to this church’s seeds.',
+  'Notification invalide.': 'Invalid notification.',
+  'Paiement introuvable.': 'Payment not found.',
+  'Montant incohérent.': 'Amount mismatch.',
+  'Notification non autorisée.': 'Notification not authorized.',
   // ── Mot de passe oublié et vérification de l'e-mail ──
   'Vérifiez votre adresse e-mail pour continuer : un lien vous a été envoyé.':
     'Confirm your email address to continue: a link has been sent to you.',
@@ -452,6 +468,14 @@ const PERIODS_EN: Record<string, string> = { minute: 'minute', heure: 'hour' };
 
 /** Messages français à valeur variable → anglais. */
 export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
+  [
+    /^Le montant minimal est de (.+)\.$/,
+    (_, amount) => `The minimum amount is ${amount}.`,
+  ],
+  [
+    /^Le montant maximal est de (.+)\.$/,
+    (_, amount) => `The maximum amount is ${amount}.`,
+  ],
   [
     /^Trop de codes demandés pour cette adresse\. Réessayez dans (\d+) min\.$/,
     (_, min) =>

@@ -14,7 +14,7 @@ import {
   validateSync,
 } from 'class-validator';
 
-export type SmsDriverName = 'log' | 'orange' | 'twilio' | 'http';
+export type SmsDriverName = 'log' | 'orange' | 'twilio' | 'http' | 'mtarget';
 
 export enum NodeEnv {
   Development = 'development',
@@ -88,7 +88,7 @@ class EnvironmentVariables {
 
   // ── Envoi des SMS ──
   /** log (écrit dans les journaux, interdit en production), orange, twilio ou http */
-  @IsIn(['log', 'orange', 'twilio', 'http'])
+  @IsIn(['log', 'orange', 'twilio', 'http', 'mtarget'])
   SMS_DRIVER: SmsDriverName = 'log';
 
   /** Délai maximal d'un appel au fournisseur SMS, en millisecondes */
@@ -143,6 +143,34 @@ class EnvironmentVariables {
   @IsOptional()
   @IsString()
   SMS_HTTP_TOKEN?: string;
+
+  // MTarget (developers.mtarget.fr/api-sms) — SMS_DRIVER=mtarget
+  @ValidateIf((e: EnvironmentVariables) => e.SMS_DRIVER === 'mtarget')
+  @Matches(/^https?:\/\/\S+$/)
+  MTARGET_URL?: string;
+
+  @ValidateIf((e: EnvironmentVariables) => e.SMS_DRIVER === 'mtarget')
+  @IsString()
+  MTARGET_USERNAME?: string;
+
+  @ValidateIf((e: EnvironmentVariables) => e.SMS_DRIVER === 'mtarget')
+  @IsString()
+  MTARGET_PASSWORD?: string;
+
+  /** Expéditeur (11 caractères alphanumériques max.), ex : TOOAUTO */
+  @ValidateIf((e: EnvironmentVariables) => e.SMS_DRIVER === 'mtarget')
+  @Matches(/^[A-Za-z0-9 ]{1,11}$/)
+  MTARGET_SENDER?: string;
+
+  /** Délai maximal d'un appel MTarget, en secondes */
+  @IsInt()
+  @Min(1)
+  @Max(120)
+  MTARGET_TIMEOUT: number = 30;
+
+  /** false : certificat TLS de MTarget non vérifié (risqué ; limité à cette requête) */
+  @IsBoolean()
+  MTARGET_VERIFY_SSL: boolean = true;
 
   // ── Envoi des e-mails (récupération de compte) ──
   /** log (écrit dans les journaux) ou smtp */
@@ -345,6 +373,57 @@ class EnvironmentVariables {
   @IsOptional()
   @IsString()
   YOUTUBE_API_KEY?: string;
+
+  // ── Paiements des semences (FineoPay) ──
+  /** Adresse de l'API FineoPay, sans « / » final. Se termine par /dev en test, voir deploy/README.md */
+  @IsOptional()
+  @Matches(/^https?:\/\/\S+$/)
+  FINEOPAY_BASE_URL?: string;
+
+  /** Chemin de création d'un lien de paiement, ajouté à FINEOPAY_BASE_URL */
+  @IsString()
+  @Matches(/^\/\S*$/)
+  FINEOPAY_CHECKOUT_PATH: string = '/checkout-link';
+
+  /** Code business du compte marchand chez FineoPay */
+  @IsOptional()
+  @IsString()
+  FINEOPAY_BUSINESS_CODE?: string;
+
+  /** Clé API (secret, saisie sur le serveur) */
+  @IsOptional()
+  @IsString()
+  FINEOPAY_API_KEY?: string;
+
+  /** Jeton qui authentifie les notifications de FineoPay (secret, 16 caractères min.) */
+  @IsOptional()
+  @IsString()
+  @MinLength(16)
+  FINEOPAY_CALLBACK_TOKEN?: string;
+
+  /**
+   * Chemin de vérification d'une transaction (facultatif, ex : /transactions/{reference}) :
+   * s'il est renseigné, chaque notification de succès est revérifiée auprès de FineoPay.
+   */
+  @IsOptional()
+  @Matches(/^\/\S*$/)
+  FINEOPAY_STATUS_PATH?: string;
+
+  /** Délai maximal d'un appel à FineoPay, en millisecondes */
+  @IsInt()
+  @Min(1000)
+  @Max(60_000)
+  FINEOPAY_TIMEOUT_MS: number = 15_000;
+
+  /** Un paiement resté en attente plus longtemps passe en EXPIRED, en minutes */
+  @IsInt()
+  @Min(10)
+  @Max(1440)
+  FINEOPAY_PENDING_TTL_MINUTES: number = 120;
+
+  /** Adresse du site des fidèles (retour du paiement), sans « / » final */
+  @IsString()
+  PUBLIC_WEB_URL: string = 'https://eclesify.com';
 }
 
 export type Env = EnvironmentVariables;
@@ -355,6 +434,9 @@ export function validateEnv(config: Record<string, unknown>): Env {
     Object.entries(config).filter(([, v]) => v !== ''),
   );
   // « true »/« false » → booléen (la conversion implicite ferait de « false » un vrai)
+  if (typeof cleaned.MTARGET_VERIFY_SSL === 'string') {
+    cleaned.MTARGET_VERIFY_SSL = cleaned.MTARGET_VERIFY_SSL !== 'false';
+  }
   if (typeof cleaned.MAIL_SECURE === 'string') {
     cleaned.MAIL_SECURE = cleaned.MAIL_SECURE === 'true';
   }
@@ -398,7 +480,7 @@ export function validateEnv(config: Record<string, unknown>): Env {
   }
   if (env.NODE_ENV === NodeEnv.Production && env.SMS_DRIVER === 'log') {
     throw new Error(
-      'SMS_DRIVER=log est interdit en production : choisissez orange, twilio ou http et renseignez ses variables.',
+      'SMS_DRIVER=log est interdit en production : choisissez orange, twilio, http ou mtarget et renseignez ses variables.',
     );
   }
   if (
@@ -416,6 +498,23 @@ export function validateEnv(config: Record<string, unknown>): Env {
     !env.SMS_HTTP_URL?.startsWith('https://')
   ) {
     throw new Error('SMS_HTTP_URL doit être en https:// en production.');
+  }
+  if (
+    env.FINEOPAY_API_KEY &&
+    (!env.FINEOPAY_BASE_URL ||
+      !env.FINEOPAY_BUSINESS_CODE ||
+      !env.FINEOPAY_CALLBACK_TOKEN)
+  ) {
+    throw new Error(
+      'FineoPay : FINEOPAY_API_KEY exige aussi FINEOPAY_BASE_URL, FINEOPAY_BUSINESS_CODE et FINEOPAY_CALLBACK_TOKEN.',
+    );
+  }
+  if (
+    env.NODE_ENV === NodeEnv.Production &&
+    env.FINEOPAY_BASE_URL &&
+    !env.FINEOPAY_BASE_URL.startsWith('https://')
+  ) {
+    throw new Error('FINEOPAY_BASE_URL doit être en https:// en production.');
   }
   return env;
 }

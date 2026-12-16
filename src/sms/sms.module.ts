@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Env, NodeEnv } from '../config/env.validation';
 import { HttpSmsSender } from './drivers/http.sms';
 import { LogSmsSender } from './drivers/log.sms';
+import { MtargetSmsSender } from './drivers/mtarget.sms';
 import { OrangeSmsSender } from './drivers/orange.sms';
 import { TwilioSmsSender } from './drivers/twilio.sms';
 import {
@@ -38,6 +39,15 @@ export function createSmsSender(config: ConfigService<Env, true>): SmsSender {
         url: get('SMS_HTTP_URL')!,
         token: get('SMS_HTTP_TOKEN'),
         timeoutMs,
+      });
+    case 'mtarget':
+      return new MtargetSmsSender({
+        url: get('MTARGET_URL')!,
+        username: get('MTARGET_USERNAME')!,
+        password: get('MTARGET_PASSWORD')!,
+        sender: get('MTARGET_SENDER')!,
+        timeoutSec: get('MTARGET_TIMEOUT'),
+        verifySsl: get('MTARGET_VERIFY_SSL'),
       });
     default: {
       // Contenu en clair seulement en développement et en tests
