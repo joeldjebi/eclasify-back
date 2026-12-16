@@ -74,6 +74,20 @@ class EnvironmentVariables {
   @Matches(/^(\d{4}|\d{6})$/)
   OTP_DEFAULT_CODE?: string;
 
+  /**
+   * Comptes de revue des stores (Apple App Review, Google Play) : numéros au format
+   * international séparés par des virgules (ex. +2250100000001). Pour eux seuls, aucun SMS
+   * n'est envoyé et le code est REVIEW_OTP_CODE. Autorisé en production.
+   */
+  @IsOptional()
+  @Matches(/^\+\d{8,15}(,\+\d{8,15})*$/)
+  REVIEW_PHONES?: string;
+
+  /** Code fixe des numéros de REVIEW_PHONES (même longueur que OTP_LENGTH). */
+  @IsOptional()
+  @Matches(/^(\d{4}|\d{6})$/)
+  REVIEW_OTP_CODE?: string;
+
   /** Délai minimal entre deux codes pour un même numéro, en secondes */
   @IsInt()
   @Min(0)
@@ -521,6 +535,16 @@ export function validateEnv(config: Record<string, unknown>): Env {
   if (env.NODE_ENV === NodeEnv.Production && env.OTP_DEFAULT_CODE) {
     throw new Error(
       'OTP_DEFAULT_CODE est interdit en production : retirez-le de la configuration.',
+    );
+  }
+  if (Boolean(env.REVIEW_PHONES) !== Boolean(env.REVIEW_OTP_CODE)) {
+    throw new Error(
+      'REVIEW_PHONES et REVIEW_OTP_CODE vont ensemble : renseignez les deux ou aucun.',
+    );
+  }
+  if (env.REVIEW_OTP_CODE && env.REVIEW_OTP_CODE.length !== env.OTP_LENGTH) {
+    throw new Error(
+      `REVIEW_OTP_CODE doit compter ${env.OTP_LENGTH} chiffres (OTP_LENGTH).`,
     );
   }
   if (env.OTP_DEFAULT_CODE && env.OTP_DEFAULT_CODE.length !== env.OTP_LENGTH) {

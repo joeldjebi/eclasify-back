@@ -41,6 +41,14 @@ export class OtpService {
     return this.config.get('OTP_DEFAULT_CODE', { infer: true });
   }
 
+  /** Code fixe d'un compte de revue des stores (REVIEW_PHONES), sinon undefined. */
+  private reviewCode(phone: string): string | undefined {
+    const code = this.config.get('REVIEW_OTP_CODE', { infer: true });
+    const phones = this.config.get('REVIEW_PHONES', { infer: true });
+    if (!code || !phones) return undefined;
+    return phones.split(',').some((p) => p.trim() === phone) ? code : undefined;
+  }
+
   private hash(phone: string, code: string): string {
     return createHmac('sha256', this.config.get('OTP_SECRET', { infer: true }))
       .update(`${phone}:${code}`)
@@ -66,7 +74,9 @@ export class OtpService {
     const length = this.config.get('OTP_LENGTH', { infer: true });
     // Avec le code universel (développement), on enregistre quand même un code :
     // les limites par numéro s'appliquent pareil qu'en production.
+    const review = this.reviewCode(phone);
     const code =
+      review ??
       this.defaultCode ??
       randomInt(0, 10 ** length)
         .toString()
@@ -116,7 +126,11 @@ export class OtpService {
       });
     });
 
-    if (this.defaultCode) {
+    if (review) {
+      this.logger.log(
+        `Compte de revue des stores : aucun SMS envoyé à ${maskPhone(phone)}`,
+      );
+    } else if (this.defaultCode) {
       this.logger.warn(
         `OTP universel actif : aucun SMS envoyé à ${maskPhone(phone)}`,
       );
@@ -128,7 +142,8 @@ export class OtpService {
 
   /** Vérifie le code ; le consomme s'il est bon. */
   async verify(phone: string, code: string): Promise<boolean> {
-    if (this.defaultCode) {
+    // Un compte de revue suit le chemin normal (son code fixe est enregistré haché par send).
+    if (this.defaultCode && !this.reviewCode(phone)) {
       return code === this.defaultCode;
     }
 

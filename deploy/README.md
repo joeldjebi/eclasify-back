@@ -126,6 +126,22 @@ heure (`OTP_RESEND_COOLDOWN_SEC`, `OTP_MAX_PER_HOUR`) — l'app affiche le compt
 Longueur des codes : `OTP_LENGTH=4` (par défaut). Passer à 6 renforce la sécurité, mais seulement
 une fois publiée une version de l'app qui affiche 6 cases.
 
+### Comptes de revue Apple et Google
+
+Les testeurs d'Apple (App Review) et de Google Play ne peuvent pas recevoir de SMS ivoirien. Pour
+les numéros listés dans `REVIEW_PHONES`, l'API n'envoie aucun SMS et accepte le code fixe
+`REVIEW_OTP_CODE` (même nombre de chiffres que `OTP_LENGTH`). Fonctionne aussi en production ; les
+autres numéros ne sont pas concernés. Dans `.env` :
+
+```
+REVIEW_PHONES=+2250100000001
+REVIEW_OTP_CODE=<code choisi, 4 chiffres>
+```
+
+Puis `systemctl restart eclesify-api`. À donner dans App Store Connect (« Informations de connexion »)
+et la Play Console (« Accès aux applications ») : pays Côte d'Ivoire, numéro `0100000001`, code.
+Retirer ou changer le code après la publication si besoin.
+
 ### Passer le serveur de `staging` à `production`
 
 1. Tester le fournisseur en staging : dans `/home/eclesify/app/api/.env`, renseigner `SMS_DRIVER` et
