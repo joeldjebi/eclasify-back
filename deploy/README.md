@@ -4,19 +4,19 @@ Serveur partagé avec d'autres projets : Eclesify vit dans **son propre compte c
 
 | Élément | Choix |
 |---|---|
-| Compte cPanel | `eclesify` (domaine principal `front.3virgules.online`, domaines supplémentaires `pro`, `sa`, `api`) |
+| Compte cPanel | `eclesify` (domaine principal historique `front.3virgules.online` ; depuis la bascule, `eclesify.com` et ses sous-domaines `pro`, `sa`, `api` ; voir `MIGRATION-ECLESIFY-COM.md`) |
 | Application | `/home/eclesify/app/` : `api/` (eclasify-back), `front/` (eclasify-front), `node/` (Node 22 local), `backups/` |
 | Base | PostgreSQL 14 du serveur, base et utilisateur `eclesify` dédiés |
 | API | service systemd `eclesify-api`, écoute **uniquement** sur `127.0.0.1:3600` |
-| Relais Apache | fichier « include » cPanel `apache/api-proxy.conf` sur `api.3virgules.online` |
+| Relais Apache | fichier « include » cPanel `apache/api-proxy.conf` sur `api.eclesify.com` |
 | HTTPS | AutoSSL de cPanel (Let's Encrypt), renouvelé automatiquement |
 
 | Domaine | Contenu | Dossier web |
 |---|---|---|
-| `front.3virgules.online` | Landing page (page d'attente) | `/home/eclesify/public_html` |
-| `pro.3virgules.online` | Back-office des églises | dossier du domaine dans le compte |
-| `sa.3virgules.online` | Console Super Admin (même application, espace déduit du domaine) | dossier du domaine dans le compte |
-| `api.3virgules.online` | API (relais vers le port local) | — |
+| `eclesify.com` | Site public (Next.js, relais vers le port 3601) ; `/s/<code>` relayé vers l'API | `public_html/eclesify.com` (`/.well-known` seulement) |
+| `pro.eclesify.com` | Back-office des églises | dossier du domaine dans le compte |
+| `sa.eclesify.com` | Console Super Admin (même application, espace déduit du domaine) | dossier du domaine dans le compte |
+| `api.eclesify.com` | API (relais vers le port local) | — |
 
 ## Étapes (toutes en ligne de commande, en root)
 
@@ -44,7 +44,7 @@ Les conversions tournent en priorité basse (`nice`), une à la fois. Le bucket 
 
 ## Lives et temps réel (WebSocket)
 
-Les lives sont diffusés en temps réel par Socket.IO (`wss://api.3virgules.online/socket.io/`, namespace `/realtime`).
+Les lives sont diffusés en temps réel par Socket.IO (`wss://api.eclesify.com/socket.io/`, namespace `/realtime`).
 Apache doit faire passer les WebSockets (une seule fois, en root) :
 
 ```bash
@@ -52,14 +52,14 @@ Apache doit faire passer les WebSockets (une seule fois, en root) :
 apt-get install -y ea-apache24-mod-proxy-wstunnel   # Ubuntu (dnf install -y ea-apache24-mod_proxy_wstunnel sur AlmaLinux)
 apachectl -M | grep -E 'proxy_wstunnel|rewrite'      # doit afficher les deux modules
 # 2. Recopier le relais mis à jour (std et ssl)
-cp /home/eclesify/app/api/deploy/apache/api-proxy.conf /etc/apache2/conf.d/userdata/std/2_4/eclesify/api.3virgules.online/eclesify-proxy.conf
-cp /home/eclesify/app/api/deploy/apache/api-proxy.conf /etc/apache2/conf.d/userdata/ssl/2_4/eclesify/api.3virgules.online/eclesify-proxy.conf
+cp /home/eclesify/app/api/deploy/apache/api-proxy.conf /etc/apache2/conf.d/userdata/std/2_4/eclesify/api.eclesify.com/eclesify-proxy.conf
+cp /home/eclesify/app/api/deploy/apache/api-proxy.conf /etc/apache2/conf.d/userdata/ssl/2_4/eclesify/api.eclesify.com/eclesify-proxy.conf
 /scripts/rebuildhttpdconf && apachectl -t && /scripts/restartsrv_httpd
 # 3. Vérifier (doit répondre « 0{"sid":… »)
-curl -s "https://api.3virgules.online/socket.io/?EIO=4&transport=polling" | head -c 80
+curl -s "https://api.eclesify.com/socket.io/?EIO=4&transport=polling" | head -c 80
 ```
 
-Ajoutez `https://front.3virgules.online` à `CORS_ORIGINS` (le site s'y connecte directement), et,
+Ajoutez `https://eclesify.com` à `CORS_ORIGINS` (le site s'y connecte directement), et,
 facultativement, `YOUTUBE_API_KEY` pour détecter automatiquement le début et la fin des lives YouTube.
 
 ## Commandes utiles
@@ -107,7 +107,7 @@ une fois publiée une version de l'app qui affiche 6 cases.
    `SMS_DRIVER` n'est pas `log` (l'API refuse sinon de démarrer, avec un message explicite).
 4. `systemctl restart eclesify-api && systemctl status eclesify-api` ; en cas de refus de démarrage,
    le motif est en tête de `journalctl -u eclesify-api -n 50`.
-5. Vérifier : `curl -s https://api.3virgules.online/api/v1/health`, puis une connexion réelle depuis l'app.
+5. Vérifier : `curl -s https://api.eclesify.com/api/v1/health`, puis une connexion réelle depuis l'app.
    En production, la documentation Swagger et le code universel sont désactivés.
 
 Retour arrière : remettre `NODE_ENV=staging` (et `OTP_DEFAULT_CODE=2604` si besoin), redémarrer.

@@ -4,10 +4,10 @@ FallbackResource /index.html
 
 <IfModule mod_headers.c>
   # Remplace la politique CSP globale du serveur (pensée pour d'autres sites),
-  # qui bloque les appels vers api.3virgules.online (« Failed to fetch »).
+  # qui bloque les appels vers api.eclesify.com (« Failed to fetch »).
   Header always unset Content-Security-Policy
   Header unset Content-Security-Policy
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.wasabisys.com https://api.3virgules.online; media-src 'self' blob: https://*.wasabisys.com https://api.3virgules.online; font-src 'self' data:; connect-src 'self' https://api.3virgules.online wss://api.3virgules.online; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://www.facebook.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.wasabisys.com https://api.eclesify.com; media-src 'self' blob: https://*.wasabisys.com https://api.eclesify.com; font-src 'self' data:; connect-src 'self' https://api.eclesify.com wss://api.eclesify.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://www.facebook.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "DENY"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"

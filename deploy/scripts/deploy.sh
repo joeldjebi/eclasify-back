@@ -6,14 +6,14 @@ set -euo pipefail
 
 ROOT=/home/eclesify/app
 # Dossiers web des domaines (compte cPanel « eclesify »)
-WEB_PRO="${WEB_PRO:-/home/eclesify/public_html/pro.3virgules.online}"
-WEB_SA="${WEB_SA:-/home/eclesify/public_html/sa.3virgules.online}"
+WEB_PRO="${WEB_PRO:-/home/eclesify/public_html/pro.eclesify.com}"
+WEB_SA="${WEB_SA:-/home/eclesify/public_html/sa.eclesify.com}"
 
 if [ "$(id -un)" != "eclesify" ]; then
   exec sudo -u eclesify -H env WEB_PRO="$WEB_PRO" WEB_SA="$WEB_SA" API_URL="${API_URL:-}" bash "$0" "$@"
 fi
 export PATH="$ROOT/node/bin:$PATH"
-API_URL="${API_URL:-https://api.3virgules.online/api/v1}"
+API_URL="${API_URL:-https://api.eclesify.com/api/v1}"
 
 echo "▶ API : récupération du code"
 cd "$ROOT/api"

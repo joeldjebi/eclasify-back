@@ -91,6 +91,9 @@ aws s3api put-bucket-cors --bucket baobaa --cors-configuration file://wasabi-cor
     {
       "ID": "eclesify-hls-lecture",
       "AllowedOrigins": [
+        "https://eclesify.com",
+        "https://pro.eclesify.com",
+        "https://sa.eclesify.com",
         "https://front.3virgules.online",
         "https://pro.3virgules.online",
         "https://sa.3virgules.online",
