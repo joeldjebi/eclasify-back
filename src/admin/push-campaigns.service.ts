@@ -319,16 +319,36 @@ export class PushCampaignsService {
   }
 
   async list(query: PushCampaignListQueryDto) {
-    const where: Prisma.PushCampaignWhereInput =
-      query.kind === 'manual'
-        ? { kind: 'MANUAL' }
-        : query.kind === 'auto'
-          ? { kind: { not: 'MANUAL' } }
-          : {};
+    const where: Prisma.PushCampaignWhereInput = {};
+    if (query.kind === 'manual') where.kind = 'MANUAL';
+    if (query.kind === 'auto') where.kind = { not: 'MANUAL' };
+    if (query.status) where.status = query.status;
+    const q = query.q?.trim();
+    if (q) {
+      where.OR = [
+        { title: { contains: q, mode: 'insensitive' } },
+        { body: { contains: q, mode: 'insensitive' } },
+      ];
+    }
+    if (query.from || query.to) {
+      const to = query.to ? new Date(query.to) : undefined;
+      // Une date seule (AAAA-MM-JJ) inclut toute la journée
+      if (to && query.to!.length <= 10) to.setUTCDate(to.getUTCDate() + 1);
+      where.createdAt = {
+        ...(query.from ? { gte: new Date(query.from) } : {}),
+        ...(to ? { lt: to } : {}),
+      };
+    }
+    const sort = query.sort ?? 'createdAt';
+    const order = query.order ?? 'desc';
+    const orderBy: Prisma.PushCampaignOrderByWithRelationInput[] = [
+      { [sort]: order },
+    ];
+    if (sort !== 'createdAt') orderBy.push({ createdAt: 'desc' });
     const [rows, total] = await Promise.all([
       this.prisma.pushCampaign.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy,
         ...paginate(query),
         include: {
           createdBy: {

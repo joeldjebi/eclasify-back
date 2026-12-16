@@ -18,7 +18,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
-import { PushDeliveryStatus } from '../../generated/prisma/client';
+import {
+  PushCampaignStatus,
+  PushDeliveryStatus,
+} from '../../generated/prisma/client';
 import { PUSH_IMAGE_PATTERN, PUSH_ROUTE_PATTERN } from '../../push/push-text';
 
 const trim = () =>
@@ -147,10 +150,46 @@ export class CreatePushCampaignDto extends PushMessageDto {
 }
 
 /** Historique : filtre manuelles (console) / automatiques (publications, directs). */
+export const PUSH_CAMPAIGN_SORTS = [
+  'createdAt',
+  'title',
+  'recipientCount',
+  'deviceCount',
+  'sentCount',
+  'failedCount',
+  'openedCount',
+] as const;
+
 export class PushCampaignListQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsIn(['manual', 'auto'])
   kind?: 'manual' | 'auto';
+
+  @IsOptional()
+  @IsEnum(PushCampaignStatus)
+  status?: PushCampaignStatus;
+
+  /** Recherche dans le titre et le message */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @IsOptional()
+  @IsDateString()
+  to?: string;
+
+  @IsOptional()
+  @IsIn(PUSH_CAMPAIGN_SORTS)
+  sort?: (typeof PUSH_CAMPAIGN_SORTS)[number];
+
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  order?: 'asc' | 'desc';
 }
 
 export class PushCampaignQueryDto extends PaginationQueryDto {
