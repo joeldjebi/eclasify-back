@@ -95,16 +95,54 @@ describe('réponses réelles de FineoPay', () => {
     });
   });
 
-  it('retrouve notre référence (syncRef) avant celle de la transaction', () => {
+  it('lit le callback documenté : syncRef, transaction TRX, code du lien', () => {
     const n = parseNotification({
+      syncRef: 'ECL-1',
+      title: 'Semence',
+      paylinkCode: 'abc',
       reference: 'TRX123',
-      syncRef: 'SEM-1',
+      clientAccount: '2250700000000',
+      amount: 1000,
+      fees: 30,
       status: 'success',
-      linkCode: 'abc',
+      data: { name: 'X', phone: 700000000 },
     });
-    expect(n.reference).toBe('SEM-1');
-    expect(n.status).toBe('SUCCEEDED');
-    expect(n.providerReference).toBe('abc');
+    expect(n).toMatchObject({
+      reference: 'ECL-1',
+      providerReference: 'TRX123',
+      linkCode: 'abc',
+      amount: 1000,
+      status: 'SUCCEEDED',
+    });
+  });
+
+  it('lit le détail d’une transaction (sens, adresse de retour du lien)', () => {
+    const n = parseNotification({
+      success: true,
+      message: 'Transaction récupérée avec succès',
+      data: {
+        transaction: {
+          reference: 'TRX123',
+          amount: 1000,
+          fees: 30,
+          direction: 'cashin',
+          status: 'success',
+          payLink: {
+            title: 'S',
+            inputs: [],
+            redirectUrl: 'https://e/semer/retour/p1',
+          },
+        },
+      },
+    });
+    expect(n).toMatchObject({
+      reference: undefined,
+      providerReference: 'TRX123',
+      direction: 'cashin',
+      redirectUrl: 'https://e/semer/retour/p1',
+      amount: 1000,
+      status: 'SUCCEEDED',
+    });
   });
 });
 

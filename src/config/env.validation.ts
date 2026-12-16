@@ -489,12 +489,12 @@ class EnvironmentVariables {
   FINEOPAY_CALLBACK_TOKEN?: string;
 
   /**
-   * Chemin de vérification d'une transaction (facultatif, ex : /transactions/{reference}) :
-   * s'il est renseigné, chaque notification de succès est revérifiée auprès de FineoPay.
+   * Chemin du détail d'une transaction FineoPay (« {reference} » = référence TRX… reçue) : chaque
+   * notification de succès est revérifiée par cette route avant de valider le paiement.
    */
-  @IsOptional()
+  @IsString()
   @Matches(/^\/\S*$/)
-  FINEOPAY_STATUS_PATH?: string;
+  FINEOPAY_STATUS_PATH: string = '/transactions/{reference}';
 
   /** Délai maximal d'un appel à FineoPay, en millisecondes */
   @IsInt()

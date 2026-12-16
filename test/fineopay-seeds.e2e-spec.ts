@@ -19,9 +19,12 @@ function startFakeFineoPay() {
   const checkouts: FakeCheckout[] = [];
   const state = {
     mode: 'ok' as 'ok' | 'error' | 'slow',
+    /** Statut renvoyé par FineoPay pour la transaction d'un syncRef */
     statusOverride: new Map<string, string>(),
+    /** Adresse de retour renvoyée pour un syncRef (transaction payée sur un autre lien) */
+    redirectOverride: new Map<string, string>(),
   };
-  const amounts = new Map<string, number>();
+  const links = new Map<string, { amount: number; redirectUrl: string }>();
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (c: Buffer) => (raw += c.toString()));
@@ -39,7 +42,10 @@ function startFakeFineoPay() {
         if (state.mode === 'error') return send(500, { message: 'boom' });
         const reply = () => {
           // Format réel de FineoPay : { data: { checkoutLink, linkCode } }, notre référence en syncRef
-          amounts.set(String(body.syncRef), Number(body.amount));
+          links.set(String(body.syncRef), {
+            amount: Number(body.amount),
+            redirectUrl: String(body.redirectUrl),
+          });
           send(200, {
             success: true,
             message: 'Lien de paiement généré avec succès',
@@ -56,13 +62,28 @@ function startFakeFineoPay() {
         req.url ?? '',
       );
       if (req.method === 'GET' && m) {
+        // Transaction « TRX-<syncRef> » (suffixe « -2 » : seconde transaction du même lien)
         const ref = decodeURIComponent(m[1]);
+        const syncRef = ref.replace(/^TRX-/, '').replace(/-2$/, '');
+        const link = links.get(syncRef);
+        if (!link) return send(500, { message: 'Erreur interne du serveur.' });
         return send(200, {
+          success: true,
+          message: 'Transaction récupérée avec succès',
           data: {
-            reference: ref,
-            status: state.statusOverride.get(ref) ?? 'SUCCESS',
-            amount: amounts.get(ref),
-            currency: 'XOF',
+            transaction: {
+              reference: ref,
+              amount: link.amount,
+              fees: 30,
+              direction: 'cashin',
+              status: state.statusOverride.get(syncRef) ?? 'success',
+              payLink: {
+                title: 'Semence',
+                inputs: [],
+                redirectUrl:
+                  state.redirectOverride.get(syncRef) ?? link.redirectUrl,
+              },
+            },
           },
         });
       }
@@ -317,26 +338,39 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
     expect(church.body.target).toMatchObject({ type: 'ORGANIZATION' });
   });
 
-  it('refuse un callback sans jeton ou avec un mauvais jeton', async () => {
-    const body = {
-      reference: first.reference,
-      status: 'SUCCESS',
-      amount: 1000,
-      currency: 'XOF',
-    };
-    await callback(body, null).expect(401);
+  /** Notification au format documenté par FineoPay (sans jeton ni signature). */
+  const notif = (
+    syncRef: string,
+    status: string,
+    amount: number,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    syncRef,
+    title: 'Semence',
+    paylinkCode: `LINK-${syncRef}`,
+    reference: `TRX-${syncRef}`,
+    clientAccount: '2250700000000',
+    amount,
+    fees: 30,
+    status,
+    data: { name: 'Fidèle', phone: 700000000 },
+    ...extra,
+  });
+
+  it('refuse un jeton invalide ; sans jeton, rien n’est validé sans FineoPay', async () => {
+    const body = notif(first.reference, 'success', 1000);
     await callback(body, 'mauvais-jeton').expect(401);
     await callback(body, CALLBACK_TOKEN + 'x').expect(401);
+    // Transaction inconnue de FineoPay : notification forgée, rien ne change
+    await callback(
+      notif(first.reference, 'success', 1000, { reference: 'TRX-FAUX' }),
+      null,
+    ).expect(503);
     expect((await row(first.id)).status).toBe('PENDING');
   });
 
   it('refuse un callback dont le montant est incohérent', async () => {
-    await callback({
-      reference: first.reference,
-      status: 'SUCCESS',
-      amount: 10,
-      currency: 'XOF',
-    }).expect(400);
+    await callback(notif(first.reference, 'success', 10), null).expect(400);
     expect((await row(first.id)).status).toBe('PENDING');
     const log = await prisma.auditLog.findFirst({
       where: { entityId: first.id, action: 'payment.callback.mismatch' },
@@ -345,14 +379,11 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
   });
 
   it('ne valide pas si FineoPay ne confirme pas la transaction', async () => {
-    fake.state.statusOverride.set(first.reference, 'PENDING');
-    const res = await callback({
-      reference: first.reference,
-      status: 'SUCCESS',
-      amount: 1000,
-      currency: 'XOF',
-      transactionId: `TX-${first.reference}`,
-    }).expect(200);
+    fake.state.statusOverride.set(first.reference, 'pending');
+    const res = await callback(
+      notif(first.reference, 'success', 1000),
+      null,
+    ).expect(200);
     expect(res.body.ignored).toBe(true);
     expect((await row(first.id)).status).toBe('PENDING');
     fake.state.statusOverride.delete(first.reference);
@@ -361,22 +392,42 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
         payload: { path: ['transactionId'], equals: `TX-${first.reference}` },
       },
     });
+    await prisma.paymentWebhookEvent.deleteMany({
+      where: {
+        payload: { path: ['transactionId'], equals: `TRX-${first.reference}` },
+      },
+    });
+  });
+
+  it('ne valide pas une transaction payée sur un autre lien', async () => {
+    fake.state.redirectOverride.set(
+      first.reference,
+      'https://eclesify.com/semer/retour/autre-paiement',
+    );
+    const res = await callback(
+      notif(first.reference, 'success', 1000),
+      null,
+    ).expect(200);
+    expect(res.body.ignored).toBe(true);
+    expect((await row(first.id)).status).toBe('PENDING');
+    fake.state.redirectOverride.delete(first.reference);
+    await prisma.paymentWebhookEvent.deleteMany({
+      where: {
+        payload: { path: ['transactionId'], equals: `TRX-${first.reference}` },
+      },
+    });
   });
 
   it('valide un callback correct : SUCCEEDED, reçu, registre, e-mail', async () => {
-    const body = {
-      reference: first.reference,
-      status: 'SUCCESS',
-      amount: 1000,
-      currency: 'XOF',
-      transactionId: `TX-${first.reference}`,
+    const body = notif(first.reference, 'success', 1000, {
       card: { number: '4242424242424242', cvv: '123' },
-    };
-    const res = await callback(body).expect(200);
+    });
+    const res = await callback(body, null).expect(200);
     expect(res.body).toMatchObject({ received: true, status: 'SUCCEEDED' });
     const p = await row(first.id);
     expect(p.status).toBe('SUCCEEDED');
     expect(p.paidAt).not.toBeNull();
+    expect(p.providerReference).toBe(`TRX-${first.reference}`);
     expect(p.receiptNumber).toMatch(/^REC-\d{6}-[A-Z0-9]{8}$/);
     // Aucune donnée de carte conservée
     expect(JSON.stringify(p.providerPayload)).not.toContain('4242');
@@ -412,17 +463,14 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
   });
 
   it('est idempotent : un callback rejoué ne compte qu’une fois', async () => {
-    const body = {
-      reference: first.reference,
-      status: 'SUCCESS',
-      amount: 1000,
-      currency: 'XOF',
-      transactionId: `TX-${first.reference}`,
-    };
-    const again = await callback(body).expect(200);
+    const body = notif(first.reference, 'success', 1000);
+    const again = await callback(body, null).expect(200);
     expect(again.body.duplicate).toBe(true);
-    // Rejeu avec une variante (autre identifiant) : l'état garde le paiement une seule fois
-    await callback({ ...body, transactionId: 'AUTRE' }).expect(200);
+    // Rejeu avec une autre transaction du même lien : le paiement ne compte qu'une fois
+    await callback(
+      { ...body, reference: `TRX-${first.reference}-2` },
+      null,
+    ).expect(200);
     expect(
       await prisma.ledgerEntry.count({ where: { paymentId: first.id } }),
     ).toBe(3);
@@ -431,23 +479,19 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
   });
 
   it('ne fait jamais revenir en arrière un paiement réussi', async () => {
-    await callback({
-      reference: first.reference,
-      status: 'FAILED',
-      amount: 1000,
-    }).expect(200);
+    await callback(notif(first.reference, 'failed', 1000), null).expect(200);
     const p = await row(first.id);
     expect(p.status).toBe('SUCCEEDED');
   });
 
   it('enregistre un échec', async () => {
     const res = await seed(2000).expect(201);
-    await callback({
-      reference: res.body.reference,
-      status: 'FAILED',
-      amount: 2000,
-      reason: 'Solde insuffisant',
-    }).expect(200);
+    await callback(
+      notif(res.body.reference, 'failed', 2000, {
+        reason: 'Solde insuffisant',
+      }),
+      null,
+    ).expect(200);
     const status = await api()
       .get(`/api/v1/seeds/${res.body.id}`)
       .set(bearer(payer.token))
@@ -463,12 +507,8 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
   });
 
   it('refuse une référence inconnue', async () => {
-    await callback({
-      reference: 'ECL-INCONNU',
-      status: 'SUCCESS',
-      amount: 1,
-    }).expect(404);
-    await callback({ status: 'SUCCESS' }).expect(400);
+    await callback(notif('ECL-INCONNU', 'success', 1), null).expect(404);
+    await callback({ status: 'success' }, null).expect(400);
   });
 
   it('ne montre une semence qu’à son auteur', async () => {

@@ -59,20 +59,19 @@ export class PaymentCallbackService {
   /** Traite une notification déjà authentifiée (jeton vérifié par le contrôleur). */
   async handle(body: unknown): Promise<CallbackResult> {
     const n = parseNotification(body);
-    if (!n.reference && !n.providerReference) {
+    if (!n.reference && !n.linkCode) {
       throw new BadRequestException('Notification invalide.');
     }
-    // Notre référence (syncRef) d'abord ; à défaut, le code du lien FineoPay (linkCode) enregistré
-    // à la création (la « reference » d'une notification peut être celle de la transaction FineoPay).
+    // Notre référence (syncRef) d'abord ; à défaut, le code du lien FineoPay enregistré à la création
     const payment =
       (n.reference
         ? await this.prisma.payment.findUnique({
             where: { reference: n.reference },
           })
         : null) ??
-      (n.providerReference
+      (n.linkCode
         ? await this.prisma.payment.findFirst({
-            where: { providerReference: n.providerReference },
+            where: { providerReference: n.linkCode },
           })
         : null);
     if (!payment) throw new NotFoundException('Paiement introuvable.');
@@ -132,9 +131,33 @@ export class PaymentCallbackService {
       }
     }
 
+    // FineoPay n'authentifie pas ses notifications : un succès n'est retenu qu'après lecture de la
+    // transaction chez FineoPay (avec notre clé) : payée, encaissement, même montant, et payée sur
+    // NOTRE lien (son adresse de retour contient l'identifiant du paiement).
     let verifiedWithProvider = false;
-    if (n.status === 'SUCCEEDED' && this.fineopay.hasStatusRoute) {
-      const check = await this.reverify(payment.reference).catch(() => null);
+    if (n.status === 'SUCCEEDED') {
+      const notConfirmed = async (why: string, extra: object = {}) => {
+        await this.audit.log({
+          action: 'payment.callback.not_confirmed',
+          entityType: 'Payment',
+          entityId: payment.id,
+          data: { reference: payment.reference, why, ...extra },
+        });
+        await this.prisma.paymentWebhookEvent.update({
+          where: { id: eventDbId },
+          data: { processedAt: new Date(), error: `not_confirmed:${why}` },
+        });
+        this.logger.warn(
+          `Notification non confirmée (${payment.reference}) : ${why}.`,
+        );
+        return {
+          received: true as const,
+          ignored: true,
+          status: payment.status,
+        };
+      };
+      if (!n.providerReference) return notConfirmed('sans_transaction');
+      const check = await this.reverify(n.providerReference).catch(() => null);
       if (!check) {
         // FineoPay injoignable : erreur temporaire, FineoPay renverra la notification
         throw new HttpException(
@@ -142,19 +165,27 @@ export class PaymentCallbackService {
           HttpStatus.SERVICE_UNAVAILABLE,
         );
       }
-      if (check.status !== 'SUCCEEDED' || this.mismatch(payment, check)) {
-        await this.audit.log({
-          action: 'payment.callback.not_confirmed',
-          entityType: 'Payment',
-          entityId: payment.id,
-          data: { reference: payment.reference, providerStatus: check.status },
-        });
-        await this.prisma.paymentWebhookEvent.update({
-          where: { id: eventDbId },
-          data: { processedAt: new Date(), error: 'not_confirmed' },
-        });
-        return { received: true, ignored: true, status: payment.status };
+      const returnPath = `/semer/retour/${payment.id}`;
+      if (check.status !== 'SUCCEEDED') {
+        return notConfirmed('statut', { providerStatus: check.status });
       }
+      if (check.direction && check.direction !== 'cashin') {
+        return notConfirmed('sens', { direction: check.direction });
+      }
+      if (check.amount === undefined || this.mismatch(payment, check)) {
+        return notConfirmed('montant', { received: check.amount ?? null });
+      }
+      if (!check.redirectUrl?.includes(returnPath)) {
+        return notConfirmed('autre_lien');
+      }
+      const reused = await this.prisma.payment.findFirst({
+        where: {
+          providerReference: n.providerReference,
+          id: { not: payment.id },
+        },
+        select: { id: true },
+      });
+      if (reused) return notConfirmed('transaction_deja_utilisee');
       verifiedWithProvider = true;
     }
 

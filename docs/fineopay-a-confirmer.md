@@ -1,20 +1,34 @@
 # FineoPay : points à confirmer
 
-## Vérifié sur l'API réelle le 16/12/2026
+## Documentation officielle (trouvée le 16/12/2026) : https://devsandbox.fineopay.com/
 
-- **Authentification** : en-têtes `businessCode` et `apiKey` (sans « x- »). `Authorization: Bearer`, `X-API-Key`
-  et `X-Business-Code` sont refusés (« Identifiants requis mais non fourni »).
-- **Création** : `POST {FINEOPAY_BASE_URL}/checkout-link`. Champs enregistrés : `title` (obligatoire),
-  `description`, `amount`, `syncRef` (notre référence), `redirectUrl`, `autoRedirect`, `callbackUrl`.
-  Les autres champs (`reference`, `returnUrl`, `currency`, `customer`…) sont **ignorés sans erreur**.
-- **Réponse** : `{ success, message, data: { checkoutLink, linkCode } }`.
+Spécification OpenAPI : https://devsandbox.fineopay.com/api-spec.yaml
+
+- **Environnements** : bac à sable `https://dev.fineopay.com/api/v1/business/dev` ;
+  **production `https://api.fineopay.com/api/v1/business/dev`** (malgré le « /dev »).
+- **Authentification** : en-têtes `businessCode` et `apiKey` (vérifié : les autres formes sont refusées).
+- **Création** `POST /checkout-link` : `title`, `amount` (entier XOF, min. 100), `callbackUrl`, `redirectUrl`,
+  `autoRedirect`, `syncRef` (tous obligatoires), `inputs` facultatif. Les autres champs sont ignorés sans erreur.
+  Réponse : `{ data: { checkoutLink, linkCode } }`.
+- **Callback** (POST JSON sur `callbackUrl`, **sans jeton ni signature**) :
+  `{ syncRef, title, paylinkCode, reference: "TRX…", clientAccount, amount, fees, status: "success"|"failed", data }`.
+  `amount` = montant de base (hors frais).
+- **Détail d'une transaction** `GET /transactions/{reference}` (TRX…) :
+  `{ data: { transaction: { reference, amount, fees, direction: cashin|cashout, status: pending|success|failed,
+  payLink: { title, redirectUrl } } } }`. Une référence inconnue renvoie HTTP 500.
+- **Retour navigateur** : FineoPay ajoute `?reference=TRX…&syncRef=…&status=success|failed` à `redirectUrl`
+  (à ne pas croire sans vérification côté serveur).
 - **Lecture publique d'un lien** : `GET /api/v1/business/checkout/index?businessCode=…&linkCode=…` (sans clé)
   renvoie le lien, **y compris `callbackUrl`** : ne jamais mettre de secret dans l'URL de callback.
-- **Transactions** : `GET {FINEOPAY_BASE_URL}/transactions` liste les transactions du compte
-  (`reference` TRX…, `amount`, `status` success/failed/pending, `payLink`…). Le préfixe `/dev` renvoie
-  l'historique réel du compte : ce n'est probablement **pas** un bac à sable.
-- **Encore inconnu** : format et authentification du **callback** (jeton ? signature ?), route de
-  vérification d'une transaction précise.
+
+### Ce que fait l'API Eclesify
+Le callback n'est qu'un signal. Un succès n'est retenu qu'après `GET /transactions/{reference}` avec notre clé :
+statut `success`, sens `cashin`, même montant, `payLink.redirectUrl` contenant `/semer/retour/<id du paiement>`
+(preuve que la transaction a été payée sur NOTRE lien), et transaction pas déjà rattachée à un autre paiement.
+
+---
+
+Historique (avant la documentation) :
 
 **La documentation de FineoPay n'a pas pu être consultée.** Recherches faites : `fineopay.com`
 (site Nuxt sans page de documentation ni mention d'API dans ses fichiers), `docs.fineopay.com` et

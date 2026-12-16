@@ -24,18 +24,13 @@ export class FineoPayClient {
     return this.config.get(key, { infer: true });
   }
 
-  /** Vrai si l'adresse, le code business, la clé et le jeton de callback sont renseignés. */
+  /** Vrai si l'adresse, le code business et la clé sont renseignés. */
   isConfigured(): boolean {
     return !!(
       this.get('FINEOPAY_BASE_URL') &&
       this.get('FINEOPAY_BUSINESS_CODE') &&
-      this.get('FINEOPAY_API_KEY') &&
-      this.get('FINEOPAY_CALLBACK_TOKEN')
+      this.get('FINEOPAY_API_KEY')
     );
-  }
-
-  get hasStatusRoute(): boolean {
-    return this.isConfigured() && !!this.get('FINEOPAY_STATUS_PATH');
   }
 
   private url(path: string): string {
@@ -118,10 +113,9 @@ export class FineoPayClient {
     return parsed;
   }
 
-  /** Revérifie une transaction (si FINEOPAY_STATUS_PATH est défini : « {reference} » y est remplacé). */
+  /** Détail d'une transaction FineoPay (référence TRX…), pour revérifier une notification. */
   async fetchStatus(reference: string): Promise<ParsedNotification> {
     const template = this.get('FINEOPAY_STATUS_PATH');
-    if (!template) throw new FineoPayError('Route de vérification absente');
     const path = template.replace('{reference}', encodeURIComponent(reference));
     return parseNotification(await this.call('GET', path));
   }

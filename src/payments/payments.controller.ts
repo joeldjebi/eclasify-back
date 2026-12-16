@@ -99,12 +99,14 @@ export class FineoPayCallbackController {
   @HttpCode(200)
   @Throttle({ default: { limit: 300, ttl: 60_000 } })
   handle(@Req() req: Request, @Body() body: unknown) {
+    // FineoPay n'envoie ni jeton ni signature : la notification n'est qu'un signal, un succès est
+    // revérifié auprès de FineoPay (PaymentCallbackService). Un jeton présenté doit être le bon.
     const expected = this.config.get('FINEOPAY_CALLBACK_TOKEN', {
       infer: true,
     });
     const presented = presentedToken(req.headers, req.query);
-    if (!isValidCallbackToken(expected, presented)) {
-      this.logger.warn('Notification refusée : jeton absent ou invalide.');
+    if (presented && !isValidCallbackToken(expected, presented)) {
+      this.logger.warn('Notification refusée : jeton invalide.');
       throw new UnauthorizedException('Notification non autorisée.');
     }
     return this.callback.handle(body);

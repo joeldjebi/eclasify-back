@@ -60,7 +60,13 @@ function asObject(v: unknown): Json {
 /** Première valeur texte ou numérique trouvée, à la racine puis dans `data`. */
 function pick(body: unknown, keys: string[]): string | undefined {
   const root = asObject(body);
-  for (const scope of [root, asObject(root.data), asObject(root.payment)]) {
+  const data = asObject(root.data);
+  for (const scope of [
+    root,
+    data,
+    asObject(data.transaction),
+    asObject(root.payment),
+  ]) {
     for (const k of keys) {
       const v = scope[k];
       if (typeof v === 'string' && v.trim()) return v.trim();
@@ -136,16 +142,31 @@ export function normalizeStatus(raw: string | undefined): ProviderStatus {
 }
 
 export interface ParsedNotification {
+  /** Notre référence (syncRef) */
   reference?: string;
   status: ProviderStatus;
   rawStatus?: string;
   amount?: number;
   currency?: string;
+  /** Référence de la transaction FineoPay (TRX…) ; à défaut, identifiant du lien */
   providerReference?: string;
+  /** Code du lien de paiement (paylinkCode), enregistré à la création */
+  linkCode?: string;
+  /** cashin (encaissement) ou cashout (retrait), dans le détail d'une transaction */
+  direction?: string;
+  /** Adresse de retour du lien payé (payLink.redirectUrl), dans le détail d'une transaction */
+  redirectUrl?: string;
   reason?: string;
 }
 
-/** Lit une notification (callback) ou la réponse d'une vérification de statut. */
+/**
+ * Lit une notification (callback) ou le détail d'une transaction (`GET /transactions/{reference}`).
+ *
+ * Callback documenté par FineoPay (devsandbox.fineopay.com) : `{ syncRef, title, paylinkCode,
+ * reference: "TRX…", clientAccount, amount, fees, status: "success" | "failed", data: {…} }`, sans
+ * jeton ni signature. Détail d'une transaction : `{ data: { transaction: { reference, amount, fees,
+ * direction, status, payLink: { title, redirectUrl } } } }`. `amount` est le montant de base (hors frais).
+ */
 export function parseNotification(body: unknown): ParsedNotification {
   const rawStatus = pick(body, [
     'status',
@@ -160,30 +181,38 @@ export function parseNotification(body: unknown): ParsedNotification {
     'paid_amount',
   ]);
   const amount = amountText === undefined ? undefined : Number(amountText);
+  const syncRef = pick(body, ['syncRef', 'sync_ref']);
+  // Avec un syncRef, « reference » est celle de la transaction FineoPay (TRX…)
+  const fineopayRef = pick(body, ['reference']);
+  const root = asObject(body);
+  const tx = asObject(asObject(root.data).transaction);
+  const payLink = asObject((Object.keys(tx).length ? tx : root).payLink);
+  const redirectUrl =
+    typeof payLink.redirectUrl === 'string' ? payLink.redirectUrl : undefined;
   return {
-    reference: pick(body, [
-      'syncRef',
-      'sync_ref',
-      'reference',
-      'merchantReference',
-      'merchant_reference',
-      'orderId',
-      'order_id',
-      'externalReference',
-      'external_reference',
-    ]),
+    reference:
+      syncRef ??
+      pick(body, [
+        'merchantReference',
+        'merchant_reference',
+        'orderId',
+        'order_id',
+        'externalReference',
+        'external_reference',
+      ]) ??
+      (Object.keys(tx).length ? undefined : fineopayRef),
     status: normalizeStatus(rawStatus),
     rawStatus,
     amount:
       amount !== undefined && Number.isFinite(amount) ? amount : undefined,
     currency: pick(body, ['currency', 'currencyCode'])?.toUpperCase(),
-    providerReference: pick(body, [
-      'linkCode',
-      'transactionId',
-      'transaction_id',
-      'id',
-      'checkoutId',
-    ]),
+    providerReference:
+      syncRef || Object.keys(tx).length
+        ? fineopayRef
+        : pick(body, ['transactionId', 'transaction_id', 'id', 'checkoutId']),
+    linkCode: pick(body, ['paylinkCode', 'linkCode']),
+    direction: pick(body, ['direction'])?.toLowerCase(),
+    redirectUrl,
     reason: pick(body, [
       'reason',
       'message',
