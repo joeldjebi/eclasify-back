@@ -130,7 +130,7 @@ Dans `/home/eclesify/app/api/.env` (modèle : `deploy/env/api.env.production.exa
 
 ```
 MAIL_DRIVER=smtp
-MAIL_HOST=smtp.eclesify.com        # CNAME vers smtp-fr.securemail.pro ; sinon l'hôte indiqué par Amen
+MAIL_HOST=smtp-fr.securemail.pro   # hôte réel d'Amen (le certificat ne couvre pas smtp.eclesify.com)
 MAIL_PORT=465                      # 465 = SSL direct ; 587 = STARTTLS
 MAIL_SECURE=true                   # true avec 465 ; false avec 587
 MAIL_USER=no-reply@eclesify.com
