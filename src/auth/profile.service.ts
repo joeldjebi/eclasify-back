@@ -33,8 +33,25 @@ export class ProfileService {
     const email = dto.email?.trim().toLowerCase();
     const before = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { email: true, passwordHash: true, phone: true },
+      select: {
+        email: true,
+        passwordHash: true,
+        phone: true,
+        country: { select: { iso2: true } },
+      },
     });
+    // Numéro de contact : jamais écrit dans `phone` (identifiant de connexion de l'app, vérifié par SMS)
+    let contactPhone: string | null | undefined;
+    if (dto.contactPhone === null) {
+      contactPhone = null;
+    } else if (dto.contactPhone !== undefined) {
+      const iso2 = dto.contactCountry ?? before.country?.iso2;
+      if (!iso2) {
+        throw new BadRequestException('Choisissez le pays de votre numéro.');
+      }
+      contactPhone = (await this.users.resolvePhone(iso2, dto.contactPhone))
+        .phone;
+    }
     if (email) {
       const owner = await this.prisma.user.findUnique({ where: { email } });
       if (owner && owner.id !== userId) {
@@ -49,6 +66,7 @@ export class ProfileService {
         firstName: dto.firstName?.trim(),
         lastName: dto.lastName?.trim(),
         email,
+        contactPhone,
         ...(emailChanged ? { emailVerifiedAt: null } : {}),
         preacherTitle: dto.preacherTitle,
         bio: dto.bio,
@@ -65,7 +83,9 @@ export class ProfileService {
       action: 'profile.update',
       entityType: 'user',
       entityId: userId,
-      data: { fields: Object.keys(dto) },
+      data: {
+        fields: Object.keys(dto).filter((k) => k !== 'contactCountry'),
+      },
     });
   }
 

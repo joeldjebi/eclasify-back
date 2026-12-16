@@ -141,10 +141,11 @@ export class PrayerRequestsService {
       where: { id: user.id },
       select: {
         phone: true,
+        contactPhone: true,
         country: { select: { iso2: true, helpLines: true } },
       },
     });
-    if (dto.contactMe && !author.phone) {
+    if (dto.contactMe && !author.phone && !author.contactPhone) {
       throw new BadRequestException(
         'Ajoutez un numéro de téléphone à votre profil pour être recontacté(e).',
       );

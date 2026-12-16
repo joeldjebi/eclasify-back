@@ -40,6 +40,18 @@ export const EN_MESSAGES: Record<string, string> = {
     'This link isn’t valid. Please request a new one.',
   'Ajoutez d’abord une adresse e-mail à votre compte.':
     'Please add an email address to your account first.',
+  // ── Connexion par code e-mail ──
+  'Ce code a expiré. Demandez-en un nouveau.':
+    'This code has expired. Please request a new one.',
+  'Ce code n’est pas le bon. Vérifiez-le et réessayez.':
+    'That code isn’t right. Check it and try again.',
+  'Trop d’essais. Demandez un nouveau code.':
+    'Too many attempts. Please request a new code.',
+  'Cette adresse e-mail est déjà utilisée par un autre compte.':
+    'This email address is already used by another account.',
+  'Choisissez le pays de votre numéro.':
+    'Choose the country of your phone number.',
+  'Ce compte est suspendu.': 'This account is suspended.',
   // ── Demandes de prière et mur de prière ──
   'Choisissez l’église qui recevra votre demande.':
     'Choose the church that will receive your request.',
@@ -440,6 +452,11 @@ const PERIODS_EN: Record<string, string> = { minute: 'minute', heure: 'hour' };
 
 /** Messages français à valeur variable → anglais. */
 export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
+  [
+    /^Trop de codes demandés pour cette adresse\. Réessayez dans (\d+) min\.$/,
+    (_, min) =>
+      `Too many codes requested for this address. Try again in ${min} min.`,
+  ],
   [
     /^Patientez (\d+) s avant de demander un nouvel e-mail\.$/,
     (_, sec) => `Wait ${sec} s before requesting a new email.`,

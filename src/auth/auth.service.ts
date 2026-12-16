@@ -118,6 +118,7 @@ export class AuthService {
       select: {
         id: true,
         phone: true,
+        contactPhone: true,
         email: true,
         emailVerifiedAt: true,
         firstName: true,

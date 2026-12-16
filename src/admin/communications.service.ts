@@ -1,17 +1,24 @@
 import {
   BadRequestException,
+  RequestTimeoutException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AuditService } from '../common/audit/audit.service';
 import {
   paginate,
   PaginationQueryDto,
 } from '../common/dto/pagination-query.dto';
+import { Env } from '../config/env.validation';
 import { Prisma } from '../generated/prisma/client';
 import { CampaignWorker } from '../mail/campaign-worker';
-import { MailService } from '../mail/mail.service';
+import {
+  MailService,
+  MailTimeoutError,
+  withTimeout,
+} from '../mail/mail.service';
 import { renderInformation } from '../mail/templates';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -24,6 +31,9 @@ import {
 
 /** Un ministère est « actif » s'il a publié un message ces 90 derniers jours. */
 export const ACTIVE_WINDOW_DAYS = 90;
+
+/** Délai maximal de l'écriture d'audit après un e-mail de test. */
+const AUDIT_TIMEOUT_MS = 3_000;
 
 export interface ResolvedAudience {
   organizations: number;
@@ -45,6 +55,7 @@ export class CommunicationsService {
     private readonly audit: AuditService,
     private readonly mail: MailService,
     private readonly worker: CampaignWorker,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   private organizationWhere(
@@ -152,6 +163,8 @@ export class CommunicationsService {
     return {
       organizations,
       count: recipients.length,
+      /** Pause entre deux e-mails d'une campagne : sert à estimer la durée d'envoi. */
+      intervalMs: this.config.get('MAIL_CAMPAIGN_INTERVAL_MS', { infer: true }),
       sample: recipients.slice(0, 5).map((r) => ({
         name: r.name,
         email: r.email,
@@ -200,16 +213,31 @@ export class CommunicationsService {
       this.logger.error(
         `E-mail de test non envoyé (${this.mail.driver}) : ${e.code ?? ''} ${e.responseCode ?? ''} ${String(e.message ?? error).slice(0, 200)}`,
       );
+      if (error instanceof MailTimeoutError) {
+        throw new RequestTimeoutException(
+          'Le serveur e-mail n’a pas répondu à temps. Le message est peut-être déjà arrivé : vérifiez votre boîte avant de réessayer.',
+        );
+      }
       throw new BadRequestException(
         'Le test n’a pas pu être envoyé. Vérifiez la configuration e-mail du serveur.',
       );
     }
-    await this.audit.log({
-      actorId: userId,
-      action: 'communication.test',
-      entityType: 'mail_campaign',
-      data: { subject: dto.subject },
-    });
+    // L'e-mail est parti : la trace d'audit ne doit ni retarder ni faire échouer la réponse
+    try {
+      await withTimeout(
+        this.audit.log({
+          actorId: userId,
+          action: 'communication.test',
+          entityType: 'mail_campaign',
+          data: { subject: dto.subject },
+        }),
+        AUDIT_TIMEOUT_MS,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Audit du test non enregistré : ${String((error as Error).message).slice(0, 200)}`,
+      );
+    }
     return { sentTo: me.email };
   }
 

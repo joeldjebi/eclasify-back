@@ -362,6 +362,11 @@ describe('Communications du Super Admin (e2e)', () => {
       expect(mails[0].subject).toBe(`[Test] ${message.subject}`);
       expect(mails[0].replyTo).toBe('contact@eclesify.com');
     });
+
+    it('l’aperçu des destinataires donne la pause entre deux envois (estimation de durée)', async () => {
+      const res = await audience({ mode: 'all' }).expect(200);
+      expect(res.body.intervalMs).toBe(150);
+    });
   });
 
   describe('campagne', () => {

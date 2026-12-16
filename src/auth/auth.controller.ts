@@ -30,6 +30,13 @@ import {
   RecoveryVerifyDto,
 } from './dto/account.dto';
 import { EmailAuthService } from './email-auth.service';
+import { EmailCodeService } from './email-code.service';
+import {
+  RequestEmailChangeDto,
+  RequestEmailCodeDto,
+  VerifyEmailChangeDto,
+  VerifyEmailCodeDto,
+} from './dto/email-code.dto';
 import {
   ForgotPasswordDto,
   ResetPasswordDto,
@@ -58,6 +65,7 @@ export class AuthController {
     private readonly deletion: AccountDeletionService,
     private readonly recovery: RecoveryService,
     private readonly emailAuth: EmailAuthService,
+    private readonly emailCode: EmailCodeService,
   ) {}
 
   /**
@@ -80,6 +88,34 @@ export class AuthController {
   @HttpCode(200)
   verifyOtp(@Body() dto: VerifyOtpDto) {
     return this.auth.verifyOtp(dto);
+  }
+
+  /**
+   * Site, back-office : recevoir un code à 6 chiffres par e-mail (valable 10 min, 5 essais).
+   * Réponse identique que l'adresse ait un compte ou non : `{ message, retryAfterSec, codeLength }`.
+   * Limites : 20 demandes par heure et par IP ; par adresse, 1 code par minute et 5 par heure
+   * (429 avec `retryAfterSec`). Chaque demande remplace le code précédent.
+   */
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 3_600_000 } })
+  @Post('email-code/request')
+  @HttpCode(200)
+  requestEmailCode(@Body() dto: RequestEmailCodeDto) {
+    return this.emailCode.requestLogin(dto.email);
+  }
+
+  /**
+   * Site, back-office : valider le code et ouvrir une session (mêmes jetons que l'OTP SMS).
+   * Adresse inconnue : le compte est créé. Réponse : `{ accessToken, refreshToken, isNew,
+   * profileComplete }` (demander prénom et nom si `profileComplete` est faux).
+   * 400 avec `code` : CODE_EXPIRED, CODE_INVALID ou CODE_EXHAUSTED.
+   */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('email-code/verify')
+  @HttpCode(200)
+  verifyEmailCode(@Body() dto: VerifyEmailCodeDto) {
+    return this.emailCode.verifyLogin(dto.email, dto.code);
   }
 
   /** Back-office : créer un compte par e-mail. */
@@ -188,6 +224,37 @@ export class AuthController {
     @Body() dto: ChangePasswordDto,
   ) {
     return this.profile.changePassword(user.id, dto);
+  }
+
+  /**
+   * Ajouter ou changer son e-mail, étape 1 : un code à 6 chiffres part vers la nouvelle adresse.
+   * 409 si l'adresse est déjà utilisée par un autre compte ; 429 avec `retryAfterSec`.
+   * Réponse : `{ email, retryAfterSec, codeLength }`.
+   */
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 20, ttl: 3_600_000 } })
+  @Post('me/email/request')
+  @HttpCode(200)
+  requestEmailChange(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: RequestEmailChangeDto,
+  ) {
+    return this.emailCode.requestChange(user.id, dto.email);
+  }
+
+  /**
+   * Ajouter ou changer son e-mail, étape 2 : `{ code }` enregistre l'adresse, déjà vérifiée.
+   * 400 avec `code` : CODE_EXPIRED, CODE_INVALID ou CODE_EXHAUSTED. Réponse : `{ email, emailVerified }`.
+   */
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('me/email/verify')
+  @HttpCode(200)
+  confirmEmailChange(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: VerifyEmailChangeDto,
+  ) {
+    return this.emailCode.confirmChange(user.id, dto.code);
   }
 
   /** Changer de numéro, étape 1 : recevoir un code sur le nouveau numéro (`retryAfterSec` : délai avant renvoi). */

@@ -47,7 +47,7 @@ const inboxSelect = {
   createdAt: true,
   noteEnc: true,
   need: { select: { slug: true, label: true, labelEn: true } },
-  user: { select: { firstName: true, phone: true } },
+  user: { select: { firstName: true, phone: true, contactPhone: true } },
   assignedTo: { select: { id: true, firstName: true, lastName: true } },
   wallPost: { select: { id: true, status: true } },
 } satisfies Prisma.PrayerRequestSelect;
@@ -239,7 +239,10 @@ export class PrayerInboxService {
       isNew: wasNew && row.status === PrayerStatus.RECEIVED,
       text: this.crypto.decryptText(row.id, row.textEnc),
       // Numéro communiqué seulement si le fidèle l'a autorisé (jamais en mode anonyme)
-      phone: row.contactMe && !row.anonymous ? row.user.phone : null,
+      phone:
+        row.contactMe && !row.anonymous
+          ? (row.user.phone ?? row.user.contactPhone)
+          : null,
       note: row.noteEnc ? this.crypto.decryptNote(row.id, row.noteEnc) : null,
     };
   }

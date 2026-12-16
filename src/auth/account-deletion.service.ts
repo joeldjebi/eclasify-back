@@ -310,7 +310,12 @@ export class AccountDeletionService
       async (tx) => {
         const user = await tx.user.findUniqueOrThrow({
           where: { id: userId },
-          select: { status: true, phone: true, avatarMediaId: true },
+          select: {
+            status: true,
+            phone: true,
+            email: true,
+            avatarMediaId: true,
+          },
         });
         if (user.status === UserStatus.DELETED) return [];
 
@@ -409,6 +414,10 @@ export class AccountDeletionService
         // Rôles d'équipe, codes
         await tx.branchRole.deleteMany({ where: { userId } });
         await tx.recoveryCode.deleteMany({ where: { userId } });
+        if (user.email) {
+          await tx.emailCode.deleteMany({ where: { email: user.email } });
+        }
+        await tx.emailCode.deleteMany({ where: { userId } });
         if (user.phone) {
           await tx.otpCode.deleteMany({ where: { phone: user.phone } });
         }
@@ -449,6 +458,7 @@ export class AccountDeletionService
             deletedAt: new Date(),
             deletionScheduledAt: null,
             phone: null,
+            contactPhone: null,
             email: null,
             passwordHash: null,
             firstName: DELETED_USER_NAME,

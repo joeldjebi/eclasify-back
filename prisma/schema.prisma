@@ -87,6 +87,9 @@ model User {
   countryId           String?    @map("country_id") @db.Uuid
   phone               String?    @unique // format international, ex : "+2250700000000"
   email               String?    @unique
+  // Numéro de contact saisi depuis le site ou le back-office : NON vérifié par SMS, jamais un identifiant
+  // de connexion (l'app mobile ne reconnaît que `phone`). Sert aux semences et aux demandes de prière.
+  contactPhone        String?    @map("contact_phone")
   passwordHash        String?    @map("password_hash") // back-office uniquement
   // Adresse e-mail confirmée par le lien reçu (null = pas encore) ; remis à null si l'adresse change
   emailVerifiedAt     DateTime?  @map("email_verified_at")
@@ -165,6 +168,27 @@ model RecoveryCode {
 
   @@index([userId, createdAt])
   @@map("recovery_codes")
+}
+
+enum EmailCodePurpose {
+  LOGIN // connexion ou inscription par code (site, back-office)
+  EMAIL_CHANGE // ajout ou changement de l'e-mail depuis le profil
+}
+
+// Code à 6 chiffres envoyé par e-mail : seul son hash est stocké ; un seul code valide par adresse et motif
+model EmailCode {
+  id         String           @id @default(uuid()) @db.Uuid
+  purpose    EmailCodePurpose
+  email      String // adresse de destination (minuscules), connue ou non d'un compte
+  userId     String?          @map("user_id") @db.Uuid // compte connecté (EMAIL_CHANGE)
+  codeHash   String           @map("code_hash")
+  attempts   Int              @default(0)
+  expiresAt  DateTime         @map("expires_at")
+  consumedAt DateTime?        @map("consumed_at") // utilisé ou remplacé par un code plus récent
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  @@index([email, purpose, createdAt])
+  @@map("email_codes")
 }
 
 enum AuthTokenPurpose {

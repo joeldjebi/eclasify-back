@@ -296,3 +296,96 @@ export function renderInformation(input: {
     text,
   };
 }
+
+// ── Code de connexion par e-mail ─────────────
+
+export const LOGIN_CODE_TTL_MINUTES = 10;
+
+const CODE_COPY = {
+  fr: {
+    login: {
+      subject: (code: string) => `Votre code Eclesify : ${code}`,
+      preheader: (code: string) =>
+        `${code} est votre code de connexion Eclesify.`,
+      title: 'Votre code de connexion',
+      intro:
+        'Saisissez ce code dans Eclesify pour vous connecter ou créer votre compte :',
+    },
+    change: {
+      subject: (code: string) => `Votre code Eclesify : ${code}`,
+      preheader: (code: string) =>
+        `${code} confirme l’ajout de cette adresse à votre compte Eclesify.`,
+      title: 'Confirmez votre adresse e-mail',
+      intro:
+        'Saisissez ce code dans Eclesify pour confirmer que cette adresse est bien la vôtre :',
+    },
+    validity: (m: number) =>
+      `Ce code est valable ${m} minutes et ne peut servir qu’une fois.`,
+    security:
+      'Ne communiquez jamais ce code, à personne : l’équipe Eclesify ne vous le demandera jamais. Si vous n’êtes pas à l’origine de cette demande, ignorez simplement cet e-mail.',
+  },
+  en: {
+    login: {
+      subject: (code: string) => `Your Eclesify code: ${code}`,
+      preheader: (code: string) => `${code} is your Eclesify sign-in code.`,
+      title: 'Your sign-in code',
+      intro:
+        'Enter this code in Eclesify to sign in or to create your account:',
+    },
+    change: {
+      subject: (code: string) => `Your Eclesify code: ${code}`,
+      preheader: (code: string) =>
+        `${code} confirms adding this address to your Eclesify account.`,
+      title: 'Confirm your email address',
+      intro:
+        'Enter this code in Eclesify to confirm that this address is yours:',
+    },
+    validity: (m: number) =>
+      `This code is valid for ${m} minutes and can only be used once.`,
+    security:
+      'Never share this code with anyone: the Eclesify team will never ask you for it. If you didn’t make this request, simply ignore this email.',
+  },
+} as const;
+
+/** E-mail « Votre code Eclesify : 123456 » : code en grand, durée de validité et mise en garde. */
+export function renderLoginCode(input: {
+  lang: AppLanguage;
+  code: string;
+  ttlMinutes?: number;
+  purpose?: 'login' | 'change';
+}): RenderedMail {
+  const lang = input.lang;
+  const ttl = input.ttlMinutes ?? LOGIN_CODE_TTL_MINUTES;
+  const c = CODE_COPY[lang][input.purpose ?? 'login'];
+  const shared = CODE_COPY[lang];
+  const content = [
+    `<h1 style="margin:0 0 20px;font-size:24px;line-height:1.3;font-weight:700;color:${BRAND_TEXT};">${escapeHtml(c.title)}</h1>`,
+    paragraph(escapeHtml(c.intro)),
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;width:100%;"><tr><td align="center" bgcolor="#EFF4FF" style="border:1px solid #D6E2FF;border-radius:12px;padding:22px 12px;font-family:'Courier New',Courier,monospace;font-size:40px;line-height:1;font-weight:700;letter-spacing:10px;color:${BRAND_BLUE};">${escapeHtml(input.code)}</td></tr></table>`,
+    paragraph(escapeHtml(shared.validity(ttl)), BRAND_TEXT, 15),
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;width:100%;"><tr><td bgcolor="#FFF7E6" style="border-left:4px solid #F59E0B;border-radius:6px;padding:12px 14px;font-size:14px;line-height:1.55;color:#4B5563;">${escapeHtml(shared.security)}</td></tr></table>`,
+    paragraph(escapeHtml(COPY[lang].team), BRAND_TEXT, 15),
+  ].join('\n');
+  const text = [
+    c.intro,
+    '',
+    `    ${input.code}`,
+    '',
+    shared.validity(ttl),
+    '',
+    shared.security,
+    '',
+    COPY[lang].team,
+    textFooter(lang),
+  ].join('\n');
+  return {
+    subject: c.subject(input.code),
+    html: layout({
+      lang,
+      title: c.title,
+      preheader: c.preheader(input.code),
+      content,
+    }),
+    text,
+  };
+}

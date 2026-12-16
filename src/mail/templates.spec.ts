@@ -1,6 +1,7 @@
 import { markdownToHtml, markdownToText } from './markdown';
 import {
   renderInformation,
+  renderLoginCode,
   renderPasswordChanged,
   renderPasswordReset,
   renderVerifyEmail,
@@ -83,5 +84,21 @@ describe('modèles d’e-mails', () => {
     expect(
       renderPasswordChanged({ lang: 'fr', name: '<i>x</i>' }).html,
     ).not.toContain('<i>x</i>');
+  });
+});
+
+describe('renderLoginCode', () => {
+  it('met le code dans le sujet et en grand, avec durée et mise en garde (FR)', () => {
+    const m = renderLoginCode({ lang: 'fr', code: '123456' });
+    expect(m.subject).toBe('Votre code Eclesify : 123456');
+    expect(m.html).toContain('>123456</td>');
+    expect(m.html).toContain('10 minutes');
+    expect(m.text).toContain('Ne communiquez jamais ce code');
+  });
+
+  it('existe en anglais', () => {
+    const m = renderLoginCode({ lang: 'en', code: '654321' });
+    expect(m.subject).toBe('Your Eclesify code: 654321');
+    expect(m.text).toContain('Never share this code');
   });
 });

@@ -7,6 +7,7 @@ import { AuthController } from './auth.controller';
 import { RecoveryService } from './recovery.service';
 import { AuthService } from './auth.service';
 import { EmailAuthService } from './email-auth.service';
+import { EmailCodeService } from './email-code.service';
 import { AvatarService } from './avatar.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { OtpService } from './otp.service';
@@ -36,6 +37,7 @@ import { TokenService } from './token.service';
     AccountDeletionService,
     RecoveryService,
     EmailAuthService,
+    EmailCodeService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
   ],
 })

@@ -50,6 +50,22 @@ export class UpdateProfileDto {
   @MaxLength(1000)
   bio?: string | null;
 
+  /**
+   * Numéro de contact facultatif (non vérifié par SMS, jamais un identifiant de connexion) ;
+   * null ou "" pour l'effacer. Avec `contactCountry` (code pays ISO, ex : CI) ; par défaut, le pays du compte.
+   */
+  @IsOptional()
+  @TrimOrNull()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(30)
+  contactPhone?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  contactCountry?: string;
+
   /** Langue de l'app (fr, en) ; null pour suivre la langue de l'appareil */
   @IsOptional()
   @ValidateIf((_, v) => v !== null)
