@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { AuditService } from '../common/audit/audit.service';
@@ -37,6 +38,8 @@ export interface ResolvedAudience {
 
 @Injectable()
 export class CommunicationsService {
+  private readonly logger = new Logger(CommunicationsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -187,7 +190,16 @@ export class CommunicationsService {
         }),
         ...(dto.replyTo ? { replyTo: dto.replyTo } : {}),
       });
-    } catch {
+    } catch (error) {
+      // Cause technique dans le journal du serveur (jamais renvoyée au client) pour le diagnostic
+      const e = error as {
+        code?: string;
+        responseCode?: number;
+        message?: string;
+      };
+      this.logger.error(
+        `E-mail de test non envoyé (${this.mail.driver}) : ${e.code ?? ''} ${e.responseCode ?? ''} ${String(e.message ?? error).slice(0, 200)}`,
+      );
       throw new BadRequestException(
         'Le test n’a pas pu être envoyé. Vérifiez la configuration e-mail du serveur.',
       );
