@@ -114,6 +114,13 @@ export class CreateCountryDto {
   @Max(100)
   commissionRate?: number;
 
+  /** Montant minimum d'un retrait (devise du pays) ; null = aucun minimum */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsNumber()
+  @Min(0)
+  minWithdrawalAmount?: number | null;
+
   /**
    * Numéros d'aide affichés en cas de détresse (facultatif). Aucun numéro n'est fourni par défaut :
    * le Super Admin saisit ceux qu'il a vérifiés pour le pays.

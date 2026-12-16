@@ -16,29 +16,31 @@ datasource db {
 // ─────────────────────────────────────────────
 
 model Country {
-  id               String    @id @default(uuid()) @db.Uuid
-  iso2             String    @unique @db.Char(2)
-  iso3             String    @unique @db.Char(3)
-  name             String
-  nameEn           String?   @map("name_en") // nom anglais (repli sur name s'il est vide)
-  phoneCode        String    @map("phone_code") // ex : "+225"
-  phoneLength      Int       @map("phone_length") // nombre de chiffres du numéro national
-  currencyCode     String    @map("currency_code") @db.Char(3) // ex : "XOF"
-  currencySymbol   String    @map("currency_symbol") // ex : "FCFA"
-  currencyDecimals Int       @default(0) @map("currency_decimals")
-  timezone         String // ex : "Africa/Abidjan"
-  defaultLocale    String    @default("fr") @map("default_locale")
-  flag             String?
+  id                  String    @id @default(uuid()) @db.Uuid
+  iso2                String    @unique @db.Char(2)
+  iso3                String    @unique @db.Char(3)
+  name                String
+  nameEn              String?   @map("name_en") // nom anglais (repli sur name s'il est vide)
+  phoneCode           String    @map("phone_code") // ex : "+225"
+  phoneLength         Int       @map("phone_length") // nombre de chiffres du numéro national
+  currencyCode        String    @map("currency_code") @db.Char(3) // ex : "XOF"
+  currencySymbol      String    @map("currency_symbol") // ex : "FCFA"
+  currencyDecimals    Int       @default(0) @map("currency_decimals")
+  timezone            String // ex : "Africa/Abidjan"
+  defaultLocale       String    @default("fr") @map("default_locale")
+  flag                String?
   // Numéros d'aide affichés en cas de détresse (facultatif, saisi par le Super Admin) :
   // [{ "label": "…", "labelEn": "…", "phone": "…" }]
-  helpLines        Json?     @map("help_lines")
-  suggestedAmounts Decimal[] @map("suggested_amounts") @db.Decimal(18, 2)
-  minAmount        Decimal   @map("min_amount") @db.Decimal(18, 2)
-  maxAmount        Decimal   @map("max_amount") @db.Decimal(18, 2)
-  commissionRate   Decimal?  @map("commission_rate") @db.Decimal(5, 2) // en %, à définir
-  isActive         Boolean   @default(false) @map("is_active")
-  createdAt        DateTime  @default(now()) @map("created_at")
-  updatedAt        DateTime  @updatedAt @map("updated_at")
+  helpLines           Json?     @map("help_lines")
+  suggestedAmounts    Decimal[] @map("suggested_amounts") @db.Decimal(18, 2)
+  minAmount           Decimal   @map("min_amount") @db.Decimal(18, 2)
+  maxAmount           Decimal   @map("max_amount") @db.Decimal(18, 2)
+  commissionRate      Decimal?  @map("commission_rate") @db.Decimal(5, 2) // en %, à définir
+  // Montant minimum d'un retrait dans ce pays (devise du pays) ; vide = pas de minimum
+  minWithdrawalAmount Decimal?  @map("min_withdrawal_amount") @db.Decimal(18, 2)
+  isActive            Boolean   @default(false) @map("is_active")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
 
   paymentMethods CountryPaymentMethod[]
   organizations  Organization[]
@@ -131,6 +133,8 @@ model User {
   payments             Payment[]
   withdrawalsRequested Withdrawal[]       @relation("WithdrawalRequester")
   withdrawalsApproved  Withdrawal[]       @relation("WithdrawalApprover")
+  withdrawalsPaid      Withdrawal[]       @relation("WithdrawalPayer")
+  withdrawalsClosed    Withdrawal[]       @relation("WithdrawalCloser")
   auditLogs            AuditLog[]
   refreshTokens        RefreshToken[]
   organizationsCreated Organization[]     @relation("OrganizationCreator")
@@ -1042,6 +1046,7 @@ enum WithdrawalStatus {
   PAID
   REJECTED
   FAILED
+  CANCELLED // annulée par le demandeur avant examen
 }
 
 enum PayoutMethod {
@@ -1055,9 +1060,16 @@ model Withdrawal {
   amount            Decimal          @db.Decimal(18, 2)
   status            WithdrawalStatus @default(REQUESTED)
   method            PayoutMethod
-  destination       String // numéro Mobile Money ou coordonnées bancaires
+  destination       String // numéro Mobile Money (E.164) ou RIB / IBAN
+  provider          String? // opérateur Mobile Money ou banque
+  holderName        String           @map("holder_name") // titulaire du compte
+  note              String?
   requestedById     String           @map("requested_by_id") @db.Uuid
   approvedById      String?          @map("approved_by_id") @db.Uuid
+  approvedAt        DateTime?        @map("approved_at")
+  paidById          String?          @map("paid_by_id") @db.Uuid
+  closedById        String?          @map("closed_by_id") @db.Uuid // refus, échec ou annulation
+  closedAt          DateTime?        @map("closed_at")
   providerReference String?          @map("provider_reference")
   failureReason     String?          @map("failure_reason")
   paidAt            DateTime?        @map("paid_at")
@@ -1067,8 +1079,12 @@ model Withdrawal {
   wallet        Wallet        @relation(fields: [walletId], references: [id])
   requestedBy   User          @relation("WithdrawalRequester", fields: [requestedById], references: [id])
   approvedBy    User?         @relation("WithdrawalApprover", fields: [approvedById], references: [id])
+  paidBy        User?         @relation("WithdrawalPayer", fields: [paidById], references: [id])
+  closedBy      User?         @relation("WithdrawalCloser", fields: [closedById], references: [id])
   ledgerEntries LedgerEntry[]
 
+  @@index([walletId, status])
+  @@index([status, createdAt])
   @@map("withdrawals")
 }
 

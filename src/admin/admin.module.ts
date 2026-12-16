@@ -8,6 +8,7 @@ import { AdminOrganizationInsightsService } from './admin-organization-insights.
 import { AdminStatsService } from './admin-stats.service';
 import { AdminTeachingsService } from './admin-teachings.service';
 import { AdminUsersService } from './admin-users.service';
+import { AdminWithdrawalsService } from './admin-withdrawals.service';
 import {
   AdminAuditLogsController,
   AdminCommunicationsController,
@@ -17,6 +18,7 @@ import {
   AdminStatsController,
   AdminTeachingsController,
   AdminUsersController,
+  AdminWithdrawalsController,
   CatalogFeaturedController,
 } from './admin.controller';
 import { CommunicationsService } from './communications.service';
@@ -38,6 +40,7 @@ import { FeaturedService } from './featured.service';
     AdminOrganizationInsightsController,
     AdminCommunicationsController,
     AdminPushController,
+    AdminWithdrawalsController,
     CatalogFeaturedController,
   ],
   providers: [
@@ -47,6 +50,7 @@ import { FeaturedService } from './featured.service';
     FeaturedService,
     AdminAuditLogsService,
     AdminOrganizationInsightsService,
+    AdminWithdrawalsService,
     CommunicationsService,
     PushCampaignsService,
   ],

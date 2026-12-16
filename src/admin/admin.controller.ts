@@ -31,6 +31,12 @@ import { AdminOrganizationInsightsService } from './admin-organization-insights.
 import { AdminStatsService } from './admin-stats.service';
 import { AdminTeachingsService } from './admin-teachings.service';
 import { AdminUsersService } from './admin-users.service';
+import { AdminWithdrawalsService } from './admin-withdrawals.service';
+import {
+  AdminWithdrawalListQueryDto,
+  WithdrawalPayDto,
+  WithdrawalReasonDto,
+} from './dto/withdrawals.dto';
 import {
   AdminAuditLogsQueryDto,
   AdminOrgPaymentsQueryDto,
@@ -500,5 +506,70 @@ export class AdminPushController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.push.cancel(user.id, id);
+  }
+}
+
+/** Super Admin : demandes de retrait des ministères (versement manuel, marqué « payé » avec la référence). */
+@ApiTags('Super Admin — Retraits')
+@ApiBearerAuth()
+@SuperAdmin()
+@Controller('admin/withdrawals')
+export class AdminWithdrawalsController {
+  constructor(private readonly withdrawals: AdminWithdrawalsService) {}
+
+  /** Tous ministères : filtres status, organizationId, country, from, to, q ; tri (en attente d'abord par défaut). */
+  @Get()
+  list(@Query() query: AdminWithdrawalListQueryDto) {
+    return this.withdrawals.list(query);
+  }
+
+  /** Nombre de demandes à traiter (à examiner ou à payer). */
+  @Get('pending-count')
+  pendingCount() {
+    return this.withdrawals.pendingCount();
+  }
+
+  @Get(':id')
+  detail(@Param('id', ParseUUIDPipe) id: string) {
+    return this.withdrawals.detail(id);
+  }
+
+  @Post(':id/approve')
+  @HttpCode(200)
+  approve(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.withdrawals.approve(user.id, id);
+  }
+
+  @Post(':id/reject')
+  @HttpCode(200)
+  reject(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: WithdrawalReasonDto,
+  ) {
+    return this.withdrawals.reject(user.id, id, dto.reason);
+  }
+
+  @Post(':id/pay')
+  @HttpCode(200)
+  pay(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: WithdrawalPayDto,
+  ) {
+    return this.withdrawals.pay(user.id, id, dto.providerReference);
+  }
+
+  @Post(':id/fail')
+  @HttpCode(200)
+  fail(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: WithdrawalReasonDto,
+  ) {
+    return this.withdrawals.fail(user.id, id, dto.reason);
   }
 }

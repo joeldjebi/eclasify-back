@@ -8,7 +8,10 @@ import {
   Prisma,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { searchWords } from '../common/dto/sort-query';
+import { OrgSeedHistoryQueryDto } from './dto/withdrawals.dto';
 import { OrgSeedListQueryDto } from './dto/seeds.dto';
+import { periodFilter } from './withdrawal-rules';
 
 const FINANCE_ROLES: BranchRoleType[] = [
   BranchRoleType.ORG_ADMIN,
@@ -24,8 +27,21 @@ export class OrgSeedsService {
     private readonly access: AccessService,
   ) {}
 
-  private async branchIds(user: AuthUser, organizationId: string) {
-    if (user.isSuperAdmin) {
+  /**
+   * Branches sur lesquelles l'utilisateur a les droits finance : toutes celles du ministère pour
+   * un administrateur du ministère, sinon ses branches et leurs descendantes.
+   */
+  async branchIds(user: AuthUser, organizationId: string) {
+    const isOrgAdmin =
+      !user.isSuperAdmin &&
+      (await this.prisma.branchRole.count({
+        where: {
+          userId: user.id,
+          role: BranchRoleType.ORG_ADMIN,
+          branch: { organizationId },
+        },
+      })) > 0;
+    if (user.isSuperAdmin || isOrgAdmin) {
       const all = await this.prisma.branch.findMany({
         where: { organizationId },
         select: { id: true },
@@ -121,6 +137,91 @@ export class OrgSeedsService {
           : null,
       })),
       nextCursor: rows.length > limit ? page[page.length - 1].id : null,
+    };
+  }
+
+  /**
+   * Historique paginé des semences réussies (console du ministère) : recherche (fidèle,
+   * référence, enseignement), période sur la date de paiement, branche, tri et total.
+   */
+  async history(
+    user: AuthUser,
+    organizationId: string,
+    q: OrgSeedHistoryQueryDto,
+  ) {
+    const allowed = await this.branchIds(user, organizationId);
+    if (q.branchId && !allowed.includes(q.branchId)) {
+      throw new ForbiddenException(
+        'Vous n’avez pas les droits sur les semences de cette branche.',
+      );
+    }
+    const paidAt = periodFilter(q.from, q.to);
+    const where: Prisma.PaymentWhereInput = {
+      branchId: q.branchId ? q.branchId : { in: allowed },
+      type: PaymentType.SEED,
+      status: PaymentStatus.SUCCEEDED,
+      ...(paidAt ? { paidAt } : {}),
+      AND: searchWords(q.q).map((w) => ({
+        OR: [
+          { reference: { contains: w, mode: 'insensitive' as const } },
+          {
+            payer: { firstName: { contains: w, mode: 'insensitive' as const } },
+          },
+          {
+            payer: { lastName: { contains: w, mode: 'insensitive' as const } },
+          },
+          {
+            teaching: { title: { contains: w, mode: 'insensitive' as const } },
+          },
+        ],
+      })),
+    };
+    const order = q.order ?? 'desc';
+    const sort = q.sort ?? 'createdAt';
+    const orderBy: Prisma.PaymentOrderByWithRelationInput[] = [
+      sort === 'amount'
+        ? { amount: order }
+        : sort === 'net'
+          ? { netAmount: order }
+          : { paidAt: order },
+      { id: 'asc' },
+    ];
+    const [rows, total] = await Promise.all([
+      this.prisma.payment.findMany({
+        where,
+        include: {
+          branch: { select: { name: true } },
+          teaching: { select: { title: true } },
+          live: { select: { title: true } },
+          payer: { select: { firstName: true, lastName: true } },
+        },
+        orderBy,
+        skip: (q.page - 1) * q.limit,
+        take: q.limit,
+      }),
+      this.prisma.payment.count({ where }),
+    ]);
+    return {
+      items: rows.map((p) => ({
+        id: p.id,
+        reference: p.reference,
+        amount: Number(p.amount),
+        commission: Number(p.commissionAmount ?? 0),
+        net: Number(p.netAmount ?? p.amount),
+        currencyCode: p.currencyCode,
+        paidAt: p.paidAt ?? p.createdAt,
+        branchId: p.branchId,
+        branch: p.branch.name,
+        target: p.teaching?.title ?? p.live?.title ?? null,
+        payer: p.payer
+          ? [p.payer.firstName, p.payer.lastName?.slice(0, 1)]
+              .filter(Boolean)
+              .join(' ') || null
+          : null,
+      })),
+      total,
+      page: q.page,
+      limit: q.limit,
     };
   }
 }

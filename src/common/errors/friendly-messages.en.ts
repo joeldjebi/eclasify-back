@@ -26,6 +26,31 @@ export const DEFAULT_MESSAGES_EN: Record<number, string> = {
 /** Message français montré → message anglais. */
 export const EN_MESSAGES: Record<string, string> = {
   // ── Semences et paiements ──
+  'Vous n’avez pas les droits sur les semences de cette branche.':
+    'You don’t have access to the seeds of this branch.',
+  'Vous n’avez pas les droits sur les retraits de cette branche.':
+    'You don’t have access to the withdrawals of this branch.',
+  'Le numéro Mobile Money doit être au format international, par exemple +2250700000000.':
+    'The Mobile Money number must be in international format, for example +2250700000000.',
+  'Les coordonnées bancaires (RIB ou IBAN) sont invalides.':
+    'The bank details (account number or IBAN) are invalid.',
+  'Vous n’avez pas les droits pour retirer le solde de cette branche.':
+    'You don’t have the rights to withdraw this branch’s balance.',
+  'Les retraits sont réservés aux églises vérifiées.':
+    'Withdrawals are reserved for verified churches.',
+  'Le montant comporte trop de décimales pour cette devise.':
+    'The amount has too many decimals for this currency.',
+  'Le montant est inférieur au minimum de retrait de votre pays.':
+    'The amount is below the minimum withdrawal for your country.',
+  'Le solde disponible est insuffisant pour ce retrait.':
+    'The available balance is not enough for this withdrawal.',
+  'Une demande de retrait est déjà en cours pour cette branche.':
+    'A withdrawal request is already in progress for this branch.',
+  'Une autre opération est en cours sur ce solde. Réessayez dans un instant.':
+    'Another operation is in progress on this balance. Please try again in a moment.',
+  'Demande de retrait introuvable.': 'Withdrawal request not found.',
+  'Cette demande a déjà été examinée : elle ne peut plus être annulée.':
+    'This request has already been reviewed and can no longer be cancelled.',
   'Choisissez ce pour quoi vous semez : un message, un live ou une église.':
     'Choose what you are sowing into: a message, a live or a church.',
   'Cette église ne peut pas recevoir de semences pour le moment.':

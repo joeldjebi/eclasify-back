@@ -27,7 +27,13 @@ import {
   MySeedListQueryDto,
   OrgSeedListQueryDto,
 } from './dto/seeds.dto';
+import {
+  CreateWithdrawalDto,
+  OrgSeedHistoryQueryDto,
+  OrgWithdrawalListQueryDto,
+} from './dto/withdrawals.dto';
 import { OrgSeedsService } from './org-seeds.service';
+import { WithdrawalsService } from './withdrawals.service';
 import { PaymentCallbackService } from './payment-callback.service';
 import { SeedsService } from './seeds.service';
 
@@ -80,6 +86,61 @@ export class OrgSeedsController {
     @Query() query: OrgSeedListQueryDto,
   ) {
     return this.orgSeeds.list(user, organizationId, query);
+  }
+
+  /** Historique paginé (page, limit, q, from, to, branchId, sort, order) avec total. */
+  @Get('history')
+  history(
+    @CurrentUser() user: AuthUser,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Query() query: OrgSeedHistoryQueryDto,
+  ) {
+    return this.orgSeeds.history(user, organizationId, query);
+  }
+}
+
+/** Église : soldes par branche et demandes de retrait (droits finance). */
+@ApiTags('Retraits — église')
+@ApiBearerAuth()
+@Controller('organizations/:organizationId/withdrawals')
+export class OrgWithdrawalsController {
+  constructor(private readonly withdrawals: WithdrawalsService) {}
+
+  @Get('balances')
+  balances(
+    @CurrentUser() user: AuthUser,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+  ) {
+    return this.withdrawals.balances(user, organizationId);
+  }
+
+  @Get()
+  list(
+    @CurrentUser() user: AuthUser,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Query() query: OrgWithdrawalListQueryDto,
+  ) {
+    return this.withdrawals.list(user, organizationId, query);
+  }
+
+  @Post()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  create(
+    @CurrentUser() user: AuthUser,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Body() dto: CreateWithdrawalDto,
+  ) {
+    return this.withdrawals.create(user, organizationId, dto);
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  cancel(
+    @CurrentUser() user: AuthUser,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.withdrawals.cancel(user, organizationId, id);
   }
 }
 

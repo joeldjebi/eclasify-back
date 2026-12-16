@@ -7,9 +7,11 @@ import { PaymentExpiryService } from './payment-expiry.service';
 import {
   FineoPayCallbackController,
   OrgSeedsController,
+  OrgWithdrawalsController,
   SeedsController,
 } from './payments.controller';
 import { SeedsService } from './seeds.service';
+import { WithdrawalsService } from './withdrawals.service';
 
 /** Semences : paiement par FineoPay, callback, reçus, expiration et vue de l'église. */
 @Module({
@@ -17,12 +19,14 @@ import { SeedsService } from './seeds.service';
   controllers: [
     SeedsController,
     OrgSeedsController,
+    OrgWithdrawalsController,
     FineoPayCallbackController,
   ],
   providers: [
     FineoPayClient,
     SeedsService,
     OrgSeedsService,
+    WithdrawalsService,
     PaymentCallbackService,
     PaymentExpiryService,
   ],
