@@ -5,6 +5,7 @@ import {
   createTestApp,
   loginSuperAdmin,
   loginWithOtp,
+  markVerifiedByToken,
   randomCiPhone,
 } from './helpers';
 
@@ -49,6 +50,7 @@ describe('Organisations, branches et rôles (e2e)', () => {
         lastName: 'Kouassi',
       })
       .expect(201);
+    await markVerifiedByToken(app, reg.body.accessToken as string);
     pastor = reg.body.accessToken;
 
     // Un e-mail ne peut servir qu'une fois

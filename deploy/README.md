@@ -101,8 +101,8 @@ une fois publiée une version de l'app qui affiche 6 cases.
    ses variables, **retirer** `OTP_DEFAULT_CODE` (sinon aucun SMS ne part), redémarrer
    (`systemctl restart eclesify-api`), puis se connecter depuis l'app avec un vrai numéro.
    En cas d'échec : `journalctl -u eclesify-api | grep -i sms`.
-2. (Recommandé) Brancher les e-mails : `MAIL_DRIVER=smtp` et `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`,
-   `MAIL_PASS`, `MAIL_FROM` — nécessaire à la récupération de compte par e-mail de secours.
+2. Brancher les e-mails (**obligatoire** : sans eux, personne ne peut vérifier son adresse ni
+   réinitialiser son mot de passe) : voir « E-mails (SMTP Amen) » ci-dessous.
 3. Dans `.env` : `NODE_ENV=production`, vérifier que `OTP_DEFAULT_CODE` est absent et que
    `SMS_DRIVER` n'est pas `log` (l'API refuse sinon de démarrer, avec un message explicite).
 4. `systemctl restart eclesify-api && systemctl status eclesify-api` ; en cas de refus de démarrage,
@@ -120,9 +120,45 @@ Retour arrière : remettre `NODE_ENV=staging` (et `OTP_DEFAULT_CODE=2604` si bes
 - Récupération (numéro perdu) : `POST /auth/recovery/request|check|verify`, par l'e-mail de secours
   (nécessite `MAIL_DRIVER=smtp` pour que les e-mails partent vraiment).
 
+## E-mails (SMTP Amen)
+
+Expéditeur : **no-reply@eclesify.com** (boîte Amen). Utilisés pour : vérification de l'adresse à
+l'inscription, mot de passe oublié (et confirmation de changement), récupération de compte par
+e-mail de secours, et e-mails d'information du Super Admin (page « Communications »).
+
+Dans `/home/eclesify/app/api/.env` (modèle : `deploy/env/api.env.production.example`) :
+
+```
+MAIL_DRIVER=smtp
+MAIL_HOST=smtp.eclesify.com        # CNAME vers smtp-fr.securemail.pro ; sinon l'hôte indiqué par Amen
+MAIL_PORT=465                      # 465 = SSL direct ; 587 = STARTTLS
+MAIL_SECURE=true                   # true avec 465 ; false avec 587
+MAIL_USER=no-reply@eclesify.com
+MAIL_PASS=...                      # à SAISIR SUR LE SERVEUR (nano .env), jamais dans le dépôt ni dans un message
+MAIL_FROM="Eclesify <no-reply@eclesify.com>"
+PRO_APP_URL=https://pro.eclesify.com   # base des liens envoyés aux églises (/reinitialiser, /verifier-email)
+SA_APP_URL=https://sa.eclesify.com     # base des liens envoyés au Super Admin
+MAIL_CAMPAIGN_INTERVAL_MS=2000         # campagnes : 1 e-mail toutes les 2 s (débit limité)
+```
+
+Le port et le mode SSL sont à confirmer avec Amen : essayer 465 + `MAIL_SECURE=true`, puis 587 +
+`MAIL_SECURE=false` si la connexion échoue. Après `systemctl restart eclesify-api`, tester avec
+« Mot de passe oublié ? » sur une adresse réelle, ou « M'envoyer un test » dans Communications.
+En cas d'échec : `journalctl -u eclesify-api | grep -i mail` (les adresses sont masquées et les
+jetons des liens ne sont jamais écrits dans les journaux).
+
+- **Migration `20261219100000_email_auth`** : `npm run prisma:deploy`. Elle marque comme vérifiés tous
+  les comptes qui ont déjà une adresse e-mail (back-office et Super Admin) : personne n'est bloqué
+  à la mise en production. Seules les nouvelles inscriptions passent par la vérification.
+- Liens à usage unique : mot de passe oublié valable 1 h, vérification de l'e-mail 24 h ; seul le
+  hash du jeton est en base. Renvoi limité à 1 par minute et 5 par heure et par compte.
+- Campagnes : file en base, envoyée par l'API en arrière-plan à `MAIL_CAMPAIGN_INTERVAL_MS`
+  (reprise automatique après un redémarrage). Un seul processus API doit tourner (débit global).
+- Le Super Admin peut aussi se faire envoyer un test depuis la page Communications avant l'envoi réel.
+
 ## Avant la vraie production
 
 - Fournisseur SMS branché, puis `NODE_ENV=production` et suppression de `OTP_DEFAULT_CODE` (voir ci-dessus).
-- Fournisseur d'e-mails (SMTP) pour la récupération de compte.
+- SMTP Amen branché (vérification d'adresse, mot de passe oublié, récupération, communications) : voir « E-mails (SMTP Amen) ».
 - Nouvelles clés Wasabi (les clés actuelles sont provisoires).
 - Mot de passe personnel pour le Super Admin.

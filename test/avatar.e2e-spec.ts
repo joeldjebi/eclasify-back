@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
-import { createTestApp, loginWithOtp, randomCiPhone } from './helpers';
+import {
+  createTestApp,
+  loginWithOtp,
+  markVerifiedByToken,
+  randomCiPhone,
+} from './helpers';
 
 /** Photo de profil : envoi, recadrage carré, remplacement, suppression. */
 describe('Photo de profil (e2e)', () => {
@@ -178,6 +183,7 @@ describe('Photo de profil (e2e)', () => {
         lastName: 'Photo',
       })
       .expect(201);
+    await markVerifiedByToken(app, reg.body.accessToken as string);
     const pastor = reg.body.accessToken as string;
     await api()
       .post('/api/v1/auth/me/avatar')

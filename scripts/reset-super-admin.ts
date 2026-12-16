@@ -48,6 +48,7 @@ async function main() {
         firstName: 'Super',
         lastName: 'Admin',
         isSuperAdmin: true,
+        emailVerifiedAt: new Date(),
       },
     });
     console.log(`Super Admin créé : ${email}`);
@@ -57,7 +58,12 @@ async function main() {
   await prisma.$transaction([
     prisma.user.update({
       where: { id: target.id },
-      data: { email, passwordHash, status: 'ACTIVE' },
+      data: {
+        email,
+        passwordHash,
+        status: 'ACTIVE',
+        emailVerifiedAt: target.emailVerifiedAt ?? new Date(),
+      },
     }),
     prisma.refreshToken.updateMany({
       where: { userId: target.id, revokedAt: null },

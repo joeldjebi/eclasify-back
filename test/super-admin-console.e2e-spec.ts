@@ -9,6 +9,7 @@ import {
   createTestApp,
   loginSuperAdmin,
   loginWithOtp,
+  markVerifiedByToken,
   randomCiPhone,
 } from './helpers';
 
@@ -541,6 +542,8 @@ describe('Console Super Admin (e2e)', () => {
         .send({ email, password, firstName: 'Awa', lastName: `Koné${tag}` })
         .expect(201);
       userRefresh = reg.body.refreshToken;
+      // Adresse vérifiée : le compte pourra devenir Super Admin
+      await markVerifiedByToken(app, reg.body.accessToken as string);
       userId = await me(reg.body.accessToken as string);
     });
 

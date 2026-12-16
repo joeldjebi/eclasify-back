@@ -10,7 +10,7 @@ import { MediaProcessorService } from '../src/media/media-processor.service';
 import { backfillCoverThumbnails } from '../src/media/thumbnail-backfill';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { StorageService } from '../src/storage/storage.service';
-import { createTestApp, loginSuperAdmin } from './helpers';
+import { createTestApp, loginSuperAdmin, markVerifiedByToken } from './helpers';
 
 /**
  * Pochettes : miniature automatique des vidéos, versions recadrées des couvertures,
@@ -160,6 +160,7 @@ describe('Pochettes des enseignements (e2e)', () => {
         lastName: 'Pochette',
       })
       .expect(201);
+    await markVerifiedByToken(app, reg.body.accessToken as string);
     pastor = reg.body.accessToken;
     const org = await api()
       .post('/api/v1/organizations')

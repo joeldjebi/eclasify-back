@@ -18,6 +18,7 @@ import {
   AuthUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
+import { AllowUnverified } from '../common/decorators/allow-unverified.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { MEDIA_RULES } from '../media/media-rules';
 import { AccountDeletionService } from './account-deletion.service';
@@ -28,6 +29,12 @@ import {
   RecoveryRequestDto,
   RecoveryVerifyDto,
 } from './dto/account.dto';
+import { EmailAuthService } from './email-auth.service';
+import {
+  ForgotPasswordDto,
+  ResetPasswordDto,
+  VerifyEmailDto,
+} from './dto/email-auth.dto';
 import { RecoveryService } from './recovery.service';
 import { AvatarService } from './avatar.service';
 import { LoginDto } from './dto/login.dto';
@@ -40,6 +47,7 @@ import { ProfileService } from './profile.service';
 import { TokenService } from './token.service';
 
 @ApiTags('Authentification')
+@AllowUnverified()
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -49,6 +57,7 @@ export class AuthController {
     private readonly avatar: AvatarService,
     private readonly deletion: AccountDeletionService,
     private readonly recovery: RecoveryService,
+    private readonly emailAuth: EmailAuthService,
   ) {}
 
   /**
@@ -88,6 +97,51 @@ export class AuthController {
   @HttpCode(200)
   login(@Body() dto: LoginDto) {
     return this.auth.login(dto);
+  }
+
+  // ── Mot de passe oublié et vérification de l'e-mail ───
+
+  /**
+   * Mot de passe oublié : envoie un lien à usage unique (valable 1 h) si un compte utilise
+   * cette adresse. La réponse est toujours la même, que l'adresse soit connue ou non.
+   * Limites : 10 demandes par heure et par adresse IP ; par compte, 1 e-mail par minute et 5 par heure.
+   */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 3_600_000 } })
+  @Post('password/forgot')
+  @HttpCode(200)
+  forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.emailAuth.forgotPassword(dto.email);
+  }
+
+  /**
+   * Nouveau mot de passe grâce au lien reçu. Toutes les sessions du compte sont fermées.
+   * 400 avec `code` : TOKEN_EXPIRED, TOKEN_USED, TOKEN_REPLACED ou TOKEN_INVALID.
+   */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
+  @Post('password/reset')
+  @HttpCode(200)
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.emailAuth.resetPassword(dto.token, dto.password);
+  }
+
+  /** Vérifier l'adresse e-mail grâce au lien reçu (valable 24 h, usage unique). */
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 900_000 } })
+  @Post('email/verify')
+  @HttpCode(200)
+  verifyEmail(@Body() dto: VerifyEmailDto) {
+    return this.emailAuth.verifyEmail(dto.token);
+  }
+
+  /** Renvoyer l'e-mail de vérification (1 par minute et 5 par heure ; 429 avec `retryAfterSec`). */
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 20, ttl: 3_600_000 } })
+  @Post('email/resend')
+  @HttpCode(200)
+  resendVerification(@CurrentUser() user: AuthUser) {
+    return this.emailAuth.resend(user.id);
   }
 
   /** Renouveler la session (le refresh token utilisé est révoqué). */

@@ -16,8 +16,10 @@ import { OtpService } from './otp.service';
 import { UsersService } from '../users/users.service';
 import { RegisterDto } from './dto/register.dto';
 import { hashPassword, verifyPassword } from './password';
+import { isBackofficeAccount } from './jwt-auth.guard';
 import { TokenService } from './token.service';
 import { AccountDeletionService } from './account-deletion.service';
+import { EmailAuthService } from './email-auth.service';
 
 @Injectable()
 export class AuthService {
@@ -28,6 +30,7 @@ export class AuthService {
     private readonly users: UsersService,
     private readonly storage: StorageService,
     private readonly deletion: AccountDeletionService,
+    private readonly emailAuth: EmailAuthService,
   ) {}
 
   /**
@@ -87,6 +90,8 @@ export class AuthService {
         lastName: dto.lastName,
       },
     });
+    // Inscription non terminée tant que l'adresse n'est pas vérifiée (lien envoyé par e-mail)
+    await this.emailAuth.sendVerification({ ...user, email });
     return this.tokens.issue(user.id);
   }
 
@@ -114,6 +119,7 @@ export class AuthService {
         id: true,
         phone: true,
         email: true,
+        emailVerifiedAt: true,
         firstName: true,
         lastName: true,
         preacherTitle: true,
@@ -150,7 +156,7 @@ export class AuthService {
         },
       },
     });
-    const { passwordHash, ...rest } = await presentUserAvatar(
+    const { passwordHash, emailVerifiedAt, ...rest } = await presentUserAvatar(
       this.storage,
       user,
     );
@@ -161,6 +167,15 @@ export class AuthService {
         ? localizeName(rest.country, currentLanguage())
         : null,
       hasPassword: passwordHash !== null,
+      emailVerified: emailVerifiedAt !== null,
+      // Inscription non terminée : back-office inaccessible tant que l'adresse n'est pas vérifiée
+      emailVerificationRequired:
+        emailVerifiedAt === null &&
+        isBackofficeAccount({
+          email: rest.email,
+          passwordHash,
+          phone: rest.phone,
+        }),
     };
   }
 }

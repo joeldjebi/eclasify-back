@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
 import { MediaProcessorService } from '../src/media/media-processor.service';
-import { createTestApp, loginSuperAdmin } from './helpers';
+import { createTestApp, loginSuperAdmin, markVerifiedByToken } from './helpers';
 
 /** Prédication vidéo : envoi, compression MP4 + piste audio, publication, liens dans le catalogue. */
 describe('Prédications vidéo (e2e)', () => {
@@ -67,6 +67,7 @@ describe('Prédications vidéo (e2e)', () => {
         lastName: 'Video',
       })
       .expect(201);
+    await markVerifiedByToken(app, reg.body.accessToken as string);
     pastor = reg.body.accessToken;
     const org = await api()
       .post('/api/v1/organizations')

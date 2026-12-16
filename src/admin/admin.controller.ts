@@ -13,6 +13,7 @@ import {
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { tmpdir } from 'node:os';
@@ -48,6 +49,15 @@ import {
   SetUserStatusDto,
   UpdateCollectionDto,
 } from './dto/admin.dto';
+import { CommunicationsService } from './communications.service';
+import {
+  AudienceRequestDto,
+  CampaignRecipientsQueryDto,
+  CreateCampaignDto,
+  PreviewDto,
+  TestSendDto,
+} from './dto/communications.dto';
+import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { FeaturedService } from './featured.service';
 
 /** Super Admin : tableau de bord global. */
@@ -360,5 +370,61 @@ export class CatalogFeaturedController {
     @CurrentUser() user: AuthUser | undefined,
   ) {
     return this.featured.publicFeatured(user?.id, query.seed);
+  }
+}
+
+/**
+ * Super Admin : e-mails d'information aux administrateurs des ministères. L'envoi passe par
+ * une file à débit limité (MAIL_CAMPAIGN_INTERVAL_MS) : la requête ne bloque jamais.
+ */
+@ApiTags('Super Admin — Communications')
+@ApiBearerAuth()
+@SuperAdmin()
+@Controller('admin/communications')
+export class AdminCommunicationsController {
+  constructor(private readonly communications: CommunicationsService) {}
+
+  /** Nombre réel de destinataires (administrateurs avec e-mail vérifié, dédoublonnés) et quelques exemples. */
+  @Post('audience')
+  @HttpCode(200)
+  audience(@Body() dto: AudienceRequestDto) {
+    return this.communications.audienceSummary(dto.audience);
+  }
+
+  /** Aperçu dans le gabarit Eclesify : `{ subject, html, text }` (Markdown converti en HTML sûr). */
+  @Post('preview')
+  @HttpCode(200)
+  preview(@Body() dto: PreviewDto) {
+    return this.communications.preview(dto);
+  }
+
+  /** Envoie l'e-mail uniquement à l'adresse du Super Admin connecté. */
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('test')
+  @HttpCode(200)
+  test(@CurrentUser() user: AuthUser, @Body() dto: TestSendDto) {
+    return this.communications.sendTest(user.id, dto);
+  }
+
+  /** Crée la campagne et met les envois en file ; renvoie la campagne (statut QUEUED). */
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post()
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreateCampaignDto) {
+    return this.communications.create(user.id, dto);
+  }
+
+  /** Historique des campagnes (date, auteur, sujet, filtres, envois réussis et en échec). */
+  @Get()
+  list(@Query() query: PaginationQueryDto) {
+    return this.communications.list(query);
+  }
+
+  /** Détail d'une campagne et état de chaque destinataire (filtre `status`). */
+  @Get(':id')
+  detail(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: CampaignRecipientsQueryDto,
+  ) {
+    return this.communications.detail(id, query);
   }
 }

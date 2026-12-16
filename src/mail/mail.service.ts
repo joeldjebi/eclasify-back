@@ -12,6 +12,10 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  /** Version HTML (modèles Eclesify) ; `text` reste la version texte brut */
+  html?: string;
+  /** Adresse de réponse (facultative ; par défaut, aucune) */
+  replyTo?: string;
 }
 
 /** Pilote d'envoi d'e-mails, indépendant du fournisseur. */
@@ -23,6 +27,11 @@ export interface MailSender {
 export const MAIL_SENDER = Symbol('MAIL_SENDER');
 
 /** Masque une adresse : a•••@exemple.com. */
+/** Masque les jetons des liens (…?token=abc → …?token=•••) dans les journaux. */
+export function maskTokens(text: string): string {
+  return text.replace(/token=[\w-]+/g, 'token=•••');
+}
+
 export function maskEmail(email: string): string {
   const [local, domain] = email.split('@');
   if (!domain) return '•••';
@@ -39,7 +48,7 @@ export class LogMailSender implements MailSender {
     this.logger.log(
       this.revealContent
         ? `[E-mail non envoyé — pilote log] ${to} · ${subject}\n${text}`
-        : `[E-mail non envoyé — pilote log] ${maskEmail(to)} · ${subject}\n${maskCodes(text)}`,
+        : `[E-mail non envoyé — pilote log] ${maskEmail(to)} · ${subject}\n${maskCodes(maskTokens(text))}`,
     );
     return Promise.resolve();
   }
@@ -78,12 +87,14 @@ export class SmtpMailSender implements MailSender {
       });
   }
 
-  async send({ to, subject, text }: MailMessage): Promise<void> {
+  async send({ to, subject, text, html, replyTo }: MailMessage): Promise<void> {
     await this.transport.sendMail({
       from: this.options.from,
       to,
       subject,
       text,
+      ...(html ? { html } : {}),
+      ...(replyTo ? { replyTo } : {}),
     });
   }
 }
@@ -104,6 +115,19 @@ export class MailService implements OnApplicationShutdown {
       this.pending.delete(task),
     );
     this.pending.add(task);
+  }
+
+  /**
+   * Envoi immédiat, une seule tentative : l'erreur remonte à l'appelant (file des campagnes,
+   * e-mail de test). Aucune donnée sensible dans le message d'erreur renvoyé.
+   */
+  async sendNow(message: MailMessage): Promise<void> {
+    await this.sender.send(message);
+  }
+
+  /** Nom du pilote actif (log, smtp). */
+  get driver(): string {
+    return this.sender.name;
   }
 
   private async deliver(message: MailMessage, purpose: string) {

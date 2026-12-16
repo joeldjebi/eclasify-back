@@ -25,6 +25,21 @@ export const DEFAULT_MESSAGES_EN: Record<number, string> = {
 
 /** Message français montré → message anglais. */
 export const EN_MESSAGES: Record<string, string> = {
+  // ── Mot de passe oublié et vérification de l'e-mail ──
+  'Vérifiez votre adresse e-mail pour continuer : un lien vous a été envoyé.':
+    'Confirm your email address to continue: a link has been sent to you.',
+  'Vérifiez d’abord votre adresse e-mail : un lien vous a été envoyé.':
+    'Please confirm your email address first: a link has been sent to you.',
+  'Ce lien a expiré. Demandez-en un nouveau.':
+    'This link has expired. Please request a new one.',
+  'Ce lien a déjà été utilisé. Demandez-en un nouveau si besoin.':
+    'This link has already been used. Request a new one if needed.',
+  'Ce lien n’est plus valable : un lien plus récent a été envoyé. Utilisez le dernier e-mail reçu.':
+    'This link is no longer valid: a more recent one was sent. Use the latest email you received.',
+  'Ce lien n’est pas valide. Demandez-en un nouveau.':
+    'This link isn’t valid. Please request a new one.',
+  'Ajoutez d’abord une adresse e-mail à votre compte.':
+    'Please add an email address to your account first.',
   // ── Demandes de prière et mur de prière ──
   'Choisissez l’église qui recevra votre demande.':
     'Choose the church that will receive your request.',
@@ -425,6 +440,15 @@ const PERIODS_EN: Record<string, string> = { minute: 'minute', heure: 'hour' };
 
 /** Messages français à valeur variable → anglais. */
 export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
+  [
+    /^Patientez (\d+) s avant de demander un nouvel e-mail\.$/,
+    (_, sec) => `Wait ${sec} s before requesting a new email.`,
+  ],
+  [
+    /^Trop d’e-mails demandés pour cette adresse\. Réessayez dans (\d+) min\.$/,
+    (_, min) =>
+      `Too many emails requested for this address. Try again in ${min} min.`,
+  ],
   [
     /^Ce fichier est un peu lourd \(max (\d+) Mo\)\. Essayez une version plus légère\.$/,
     (_, mb) =>

@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { CampaignWorker } from './campaign-worker';
 import { Env, NodeEnv } from '../config/env.validation';
 import {
   LogMailSender,
@@ -34,7 +35,8 @@ export function createMailSender(config: ConfigService<Env, true>): MailSender {
       useFactory: createMailSender,
     },
     MailService,
+    CampaignWorker,
   ],
-  exports: [MailService],
+  exports: [MailService, CampaignWorker],
 })
 export class MailModule {}

@@ -175,6 +175,24 @@ class EnvironmentVariables {
   @IsString()
   MAIL_FROM: string = 'Eclesify <no-reply@eclesify.local>';
 
+  /** Adresse du back-office des églises, utilisée dans les liens des e-mails (sans « / » final) */
+  @IsString()
+  PRO_APP_URL: string = 'https://pro.eclesify.com';
+
+  /** Adresse de la console Super Admin, utilisée dans les liens des e-mails destinés au Super Admin */
+  @IsString()
+  SA_APP_URL: string = 'https://sa.eclesify.com';
+
+  /** Campagnes du Super Admin : délai entre deux e-mails, en millisecondes (limites du SMTP) */
+  @IsInt()
+  @Min(0)
+  @Max(600_000)
+  MAIL_CAMPAIGN_INTERVAL_MS: number = 2000;
+
+  /** Interrupteur de la file des campagnes (false : les campagnes restent en attente) */
+  @IsBoolean()
+  MAIL_CAMPAIGN_WORKER: boolean = true;
+
   // ── Suppression de compte ──
   /** Délai de grâce avant l'anonymisation d'un compte dont la suppression est demandée, en jours */
   @IsInt()
@@ -339,6 +357,9 @@ export function validateEnv(config: Record<string, unknown>): Env {
   // « true »/« false » → booléen (la conversion implicite ferait de « false » un vrai)
   if (typeof cleaned.MAIL_SECURE === 'string') {
     cleaned.MAIL_SECURE = cleaned.MAIL_SECURE === 'true';
+  }
+  if (typeof cleaned.MAIL_CAMPAIGN_WORKER === 'string') {
+    cleaned.MAIL_CAMPAIGN_WORKER = cleaned.MAIL_CAMPAIGN_WORKER === 'true';
   }
   if (typeof cleaned.HLS_ENABLED === 'string') {
     cleaned.HLS_ENABLED = cleaned.HLS_ENABLED === 'true';

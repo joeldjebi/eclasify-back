@@ -11,6 +11,7 @@ import {
   createTestApp,
   loginSuperAdmin,
   loginWithOtp,
+  markVerifiedByToken,
   randomCiPhone,
 } from './helpers';
 
@@ -96,6 +97,7 @@ describe('Envoi groupé d’une série : brouillon serveur et envoi final (e2e)'
         lastName: 'Kouassi',
       })
       .expect(201);
+    await markVerifiedByToken(app, reg.body.accessToken as string);
     pastor = reg.body.accessToken;
     pastorUserId = (await api().get('/api/v1/auth/me').set(bearer(pastor))).body
       .id;

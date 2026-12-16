@@ -6,6 +6,8 @@ export interface AuthUser {
   isSuperAdmin: boolean;
   /** Langue choisie par le fidèle (fr, en), null = celle de l'appareil */
   locale?: string | null;
+  /** Compte du back-office dont l'adresse e-mail n'est pas encore vérifiée */
+  emailUnverified?: boolean;
 }
 
 export interface AuthenticatedRequest extends Request {

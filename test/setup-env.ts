@@ -13,3 +13,6 @@ process.env.RANKINGS_CACHE_TTL_SEC = '0';
 process.env.HLS_ENABLED = 'false';
 // Verrou de conversion propre aux tests (ne gêne pas une API de développement qui convertirait en même temps)
 process.env.MEDIA_LOCK_PATH = join(tmpdir(), 'eclesify-test-conversion.lock');
+// File des campagnes e-mail : arrêtée par défaut (test/communications.e2e-spec.ts l'active),
+// pour qu'une application de test n'envoie pas les campagnes d'une autre
+process.env.MAIL_CAMPAIGN_WORKER = 'false';

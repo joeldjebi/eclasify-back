@@ -10,6 +10,7 @@ import {
   createTestApp,
   loginSuperAdmin,
   loginWithOtp,
+  markVerifiedByToken,
   randomCiPhone,
 } from './helpers';
 
@@ -100,6 +101,7 @@ describe('Contenus : médias, enseignements, catalogue (e2e)', () => {
         lastName: 'Yao',
       })
       .expect(201);
+    await markVerifiedByToken(app, reg.body.accessToken as string);
     pastor = reg.body.accessToken;
     pastorUserId = (await api().get('/api/v1/auth/me').set(bearer(pastor))).body
       .id;

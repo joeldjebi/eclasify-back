@@ -21,7 +21,7 @@ import { MediaProcessorService } from '../src/media/media-processor.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { StorageService } from '../src/storage/storage.service';
 import { LocalStorageDriver } from '../src/storage/local-storage.driver';
-import { createTestApp, loginSuperAdmin } from './helpers';
+import { createTestApp, loginSuperAdmin, markVerifiedByToken } from './helpers';
 
 jest.setTimeout(300_000);
 
@@ -196,6 +196,7 @@ describe('HLS : streaming adaptatif et audio léger (e2e)', () => {
         lastName: 'Hls',
       })
       .expect(201);
+    await markVerifiedByToken(app, reg.body.accessToken as string);
     pastor = reg.body.accessToken;
     userId =
       reg.body.user?.id ??

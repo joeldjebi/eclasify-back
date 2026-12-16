@@ -9,6 +9,7 @@ import { AdminTeachingsService } from './admin-teachings.service';
 import { AdminUsersService } from './admin-users.service';
 import {
   AdminAuditLogsController,
+  AdminCommunicationsController,
   AdminFeaturedController,
   AdminOrganizationInsightsController,
   AdminStatsController,
@@ -16,6 +17,7 @@ import {
   AdminUsersController,
   CatalogFeaturedController,
 } from './admin.controller';
+import { CommunicationsService } from './communications.service';
 import { FeaturedService } from './featured.service';
 
 /**
@@ -31,6 +33,7 @@ import { FeaturedService } from './featured.service';
     AdminFeaturedController,
     AdminAuditLogsController,
     AdminOrganizationInsightsController,
+    AdminCommunicationsController,
     CatalogFeaturedController,
   ],
   providers: [
@@ -40,6 +43,7 @@ import { FeaturedService } from './featured.service';
     FeaturedService,
     AdminAuditLogsService,
     AdminOrganizationInsightsService,
+    CommunicationsService,
   ],
 })
 export class AdminModule {}

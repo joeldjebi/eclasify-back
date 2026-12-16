@@ -1,7 +1,12 @@
 import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
-import { createTestApp, loginWithOtp, randomCiPhone } from './helpers';
+import {
+  createTestApp,
+  loginWithOtp,
+  markVerifiedByToken,
+  randomCiPhone,
+} from './helpers';
 
 describe('Mon profil (e2e)', () => {
   let app: INestApplication<App>;
@@ -73,6 +78,7 @@ describe('Mon profil (e2e)', () => {
         lastName: 'B',
       })
       .expect(201);
+    await markVerifiedByToken(app, reg.body.accessToken as string);
     const { accessToken, refreshToken } = reg.body;
 
     await api()
@@ -135,6 +141,7 @@ describe('Mon profil (e2e)', () => {
         lastName: 'B',
       })
       .expect(201);
+    await markVerifiedByToken(app, reg.body.accessToken as string);
     const token = reg.body.accessToken;
     const phone = randomCiPhone();
 

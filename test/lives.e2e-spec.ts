@@ -9,7 +9,12 @@ import { configureApp } from '../src/app.setup';
 import { LivesSchedulerService } from '../src/lives/lives-scheduler.service';
 import { LivesService } from '../src/lives/lives.service';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { loginSuperAdmin, loginWithOtp, randomCiPhone } from './helpers';
+import {
+  loginSuperAdmin,
+  loginWithOtp,
+  markVerifiedByToken,
+  randomCiPhone,
+} from './helpers';
 
 type LiveBody = {
   id: string;
@@ -111,6 +116,7 @@ describe('Lives (e2e)', () => {
         lastName: 'Live',
       })
       .expect(201);
+    await markVerifiedByToken(app, reg.body.accessToken as string);
     pastor = reg.body.accessToken;
 
     const org = await api()

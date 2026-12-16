@@ -120,6 +120,8 @@ async function seedSuperAdmin() {
       firstName: 'Super',
       lastName: 'Admin',
       isSuperAdmin: true,
+      // Compte de confiance : pas de vérification par e-mail
+      emailVerifiedAt: new Date(),
     },
   });
   console.log(`Super Admin créé : ${email}`);

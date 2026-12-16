@@ -88,6 +88,8 @@ model User {
   phone               String?    @unique // format international, ex : "+2250700000000"
   email               String?    @unique
   passwordHash        String?    @map("password_hash") // back-office uniquement
+  // Adresse e-mail confirmée par le lien reçu (null = pas encore) ; remis à null si l'adresse change
+  emailVerifiedAt     DateTime?  @map("email_verified_at")
   firstName           String?    @map("first_name")
   lastName            String?    @map("last_name")
   avatarUrl           String?    @map("avatar_url") // ancien lien externe (remplacé par avatarMediaId)
@@ -131,6 +133,8 @@ model User {
   commentLikes         CommentLike[]
   commentReports       CommentReport[]
   recoveryCodes        RecoveryCode[]
+  authTokens           AuthToken[]
+  mailCampaigns        MailCampaign[]
   teachingImpacts      TeachingImpact[]
   testimonies          Testimony[]        @relation("TestimonyAuthor")
   testimoniesModerated Testimony[]        @relation("TestimonyModerator")
@@ -161,6 +165,86 @@ model RecoveryCode {
 
   @@index([userId, createdAt])
   @@map("recovery_codes")
+}
+
+enum AuthTokenPurpose {
+  PASSWORD_RESET // lien « mot de passe oublié » (1 h)
+  EMAIL_VERIFY // lien de vérification de l'adresse e-mail (24 h)
+}
+
+// Lien à usage unique envoyé par e-mail : seul le hash du jeton est stocké
+model AuthToken {
+  id         String           @id @default(uuid()) @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  purpose    AuthTokenPurpose
+  tokenHash  String           @unique @map("token_hash")
+  email      String // adresse à laquelle le lien a été envoyé
+  expiresAt  DateTime         @map("expires_at")
+  consumedAt DateTime?        @map("consumed_at") // utilisé ou remplacé par un lien plus récent
+  usedAt     DateTime?        @map("used_at") // utilisé réellement (distingue « déjà utilisé » de « remplacé »)
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, createdAt])
+  @@map("auth_tokens")
+}
+
+enum MailCampaignStatus {
+  QUEUED
+  SENDING
+  DONE
+}
+
+enum MailRecipientStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+}
+
+// E-mail d'information envoyé par le Super Admin aux administrateurs des ministères
+model MailCampaign {
+  id             String             @id @default(uuid()) @db.Uuid
+  createdById    String?            @map("created_by_id") @db.Uuid
+  subject        String             @db.VarChar(200)
+  body           String // Markdown (converti en HTML sûr à l'envoi)
+  replyTo        String?            @map("reply_to")
+  filters        Json // critères de choix des destinataires
+  status         MailCampaignStatus @default(QUEUED)
+  recipientCount Int                @default(0) @map("recipient_count")
+  sentCount      Int                @default(0) @map("sent_count")
+  failedCount    Int                @default(0) @map("failed_count")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  startedAt      DateTime?          @map("started_at")
+  finishedAt     DateTime?          @map("finished_at")
+
+  createdBy  User?                   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  recipients MailCampaignRecipient[]
+
+  @@index([createdAt])
+  @@map("mail_campaigns")
+}
+
+model MailCampaignRecipient {
+  id            String              @id @default(uuid()) @db.Uuid
+  campaignId    String              @map("campaign_id") @db.Uuid
+  userId        String?             @map("user_id") @db.Uuid
+  email         String
+  name          String?
+  organizations String[] // ministères dont il est administrateur (noms)
+  locale        String?             @db.VarChar(5)
+  status        MailRecipientStatus @default(PENDING)
+  attempts      Int                 @default(0)
+  error         String?             @db.VarChar(300)
+  claimedAt     DateTime?           @map("claimed_at")
+  sentAt        DateTime?           @map("sent_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
+
+  campaign MailCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, status])
+  @@map("mail_campaign_recipients")
 }
 
 model OtpCode {

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -12,6 +13,8 @@ import { RequestOtpDto } from './dto/request-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { OtpService } from './otp.service';
 import { hashPassword, verifyPassword } from './password';
+import { EmailAuthService } from './email-auth.service';
+import { isBackofficeAccount } from './jwt-auth.guard';
 import { TokenService } from './token.service';
 
 /** Gestion de son propre compte : identité, e-mail, mot de passe, téléphone. */
@@ -23,27 +26,40 @@ export class ProfileService {
     private readonly otp: OtpService,
     private readonly tokens: TokenService,
     private readonly audit: AuditService,
+    private readonly emailAuth: EmailAuthService,
   ) {}
 
   async update(userId: string, dto: UpdateProfileDto) {
-    const email = dto.email?.toLowerCase();
+    const email = dto.email?.trim().toLowerCase();
+    const before = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { email: true, passwordHash: true, phone: true },
+    });
     if (email) {
       const owner = await this.prisma.user.findUnique({ where: { email } });
       if (owner && owner.id !== userId) {
         throw new ConflictException('Cette adresse e-mail est déjà utilisée.');
       }
     }
-    await this.prisma.user.update({
+    // Nouvelle adresse : le compte repasse en « non vérifié » jusqu'au clic sur le nouveau lien
+    const emailChanged = Boolean(email) && email !== before.email;
+    const user = await this.prisma.user.update({
       where: { id: userId },
       data: {
         firstName: dto.firstName?.trim(),
         lastName: dto.lastName?.trim(),
         email,
+        ...(emailChanged ? { emailVerifiedAt: null } : {}),
         preacherTitle: dto.preacherTitle,
         bio: dto.bio,
         locale: dto.locale,
       },
     });
+    if (emailChanged && user.email) {
+      if (isBackofficeAccount(user)) {
+        await this.emailAuth.sendVerification({ ...user, email: user.email });
+      }
+    }
     await this.audit.log({
       actorId: userId,
       action: 'profile.update',
@@ -86,6 +102,7 @@ export class ProfileService {
       entityType: 'user',
       entityId: userId,
     });
+    this.emailAuth.notifyPasswordChanged(user);
     // Nouvelle session pour l'appareil courant
     return this.tokens.issue(userId);
   }
@@ -94,6 +111,21 @@ export class ProfileService {
   async requestPhoneChange(userId: string, dto: RequestOtpDto) {
     const { phone } = await this.users.resolvePhone(dto.country, dto.phone);
     await this.assertPhoneFree(userId, phone);
+    // Un numéro ne doit pas contourner la vérification de l'adresse e-mail
+    const me = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: {
+        email: true,
+        passwordHash: true,
+        phone: true,
+        emailVerifiedAt: true,
+      },
+    });
+    if (isBackofficeAccount(me) && !me.emailVerifiedAt) {
+      throw new ForbiddenException(
+        'Vérifiez d’abord votre adresse e-mail : un lien vous a été envoyé.',
+      );
+    }
     const { retryAfterSec, codeLength } = await this.otp.send(
       phone,
       'phone_change',

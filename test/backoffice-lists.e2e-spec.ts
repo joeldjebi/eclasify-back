@@ -10,6 +10,7 @@ import {
   createTestApp,
   loginSuperAdmin,
   loginWithOtp,
+  markVerifiedByToken,
   randomCiPhone,
 } from './helpers';
 
@@ -85,6 +86,7 @@ describe('Back-office : listes, filtres et nouvelles routes (e2e)', () => {
         lastName: 'Listes',
       })
       .expect(201);
+    await markVerifiedByToken(app, reg.body.accessToken as string);
     pastor = reg.body.accessToken;
 
     const org = await api()
