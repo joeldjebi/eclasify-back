@@ -41,6 +41,8 @@ export const EN_MESSAGES: Record<string, string> = {
   'Paiement introuvable.': 'Payment not found.',
   'Montant incohérent.': 'Amount mismatch.',
   'Notification non autorisée.': 'Notification not authorized.',
+  // ── Notifications push ──
+  'Notification introuvable.': 'Notification not found.',
   // ── Mot de passe oublié et vérification de l'e-mail ──
   'Vérifiez votre adresse e-mail pour continuer : un lien vous a été envoyé.':
     'Confirm your email address to continue: a link has been sent to you.',

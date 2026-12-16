@@ -106,6 +106,8 @@ model User {
   // Suppression demandée : le compte sera anonymisé à cette date (annulée par une reconnexion)
   deletionScheduledAt DateTime?  @map("deletion_scheduled_at")
   deletedAt           DateTime?  @map("deleted_at") // anonymisation effectuée
+  // Le fidèle accepte les notifications push (false : aucune campagne ne lui est envoyée)
+  pushEnabled         Boolean    @default(true) @map("push_enabled")
   createdAt           DateTime   @default(now()) @map("created_at")
   updatedAt           DateTime   @updatedAt @map("updated_at")
 
@@ -138,6 +140,9 @@ model User {
   recoveryCodes        RecoveryCode[]
   authTokens           AuthToken[]
   mailCampaigns        MailCampaign[]
+  pushDevices          PushDevice[]
+  pushCampaigns        PushCampaign[]
+  pushOpens            PushCampaignOpen[]
   teachingImpacts      TeachingImpact[]
   testimonies          Testimony[]        @relation("TestimonyAuthor")
   testimoniesModerated Testimony[]        @relation("TestimonyModerator")
@@ -1453,4 +1458,112 @@ model PrayerWallReport {
   @@unique([postId, userId])
   @@index([postId, resolvedAt])
   @@map("prayer_wall_reports")
+}
+
+// ─────────────────────────────────────────────
+// Notifications push (Firebase Cloud Messaging)
+// ─────────────────────────────────────────────
+
+enum PushPlatform {
+  IOS
+  ANDROID
+}
+
+// Appareil d'un fidèle : un jeton FCM est unique ; un jeton réattribué change de propriétaire
+model PushDevice {
+  id         String       @id @default(uuid()) @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  token      String       @unique @db.VarChar(4096)
+  platform   PushPlatform
+  locale     String?      @db.VarChar(5)
+  appVersion String?      @map("app_version") @db.VarChar(40)
+  lastSeenAt DateTime     @default(now()) @map("last_seen_at")
+  createdAt  DateTime     @default(now()) @map("created_at")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([lastSeenAt])
+  @@map("push_devices")
+}
+
+enum PushCampaignStatus {
+  SCHEDULED // programmée, pas encore due
+  QUEUED // due, destinataires pas encore figés
+  SENDING
+  DONE
+  CANCELED
+}
+
+enum PushDeliveryStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+}
+
+// Notification push envoyée par le Super Admin
+model PushCampaign {
+  id             String             @id @default(uuid()) @db.Uuid
+  createdById    String?            @map("created_by_id") @db.Uuid
+  title          String             @db.VarChar(100)
+  body           String             @db.VarChar(500) // peut contenir {prenom} et {nom}
+  imageUrl       String?            @map("image_url") @db.VarChar(500)
+  route          String?            @db.VarChar(300) // lien d'ouverture, ex : eclesify://app/t/<id>
+  lang           String?            @db.VarChar(5) // langue du message ; vide = toutes les langues
+  filters        Json // critères d'audience
+  status         PushCampaignStatus @default(QUEUED)
+  scheduledAt    DateTime?          @map("scheduled_at")
+  recipientCount Int                @default(0) @map("recipient_count") // fidèles
+  deviceCount    Int                @default(0) @map("device_count") // appareils
+  sentCount      Int                @default(0) @map("sent_count")
+  failedCount    Int                @default(0) @map("failed_count")
+  openedCount    Int                @default(0) @map("opened_count")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  materializedAt DateTime?          @map("materialized_at") // destinataires figés
+  startedAt      DateTime?          @map("started_at")
+  finishedAt     DateTime?          @map("finished_at")
+
+  createdBy  User?              @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  deliveries PushDelivery[]
+  opens      PushCampaignOpen[]
+
+  @@index([createdAt])
+  @@index([status, scheduledAt])
+  @@map("push_campaigns")
+}
+
+// Un envoi vers un appareil (le jeton est copié : il survit à la purge de l'appareil)
+model PushDelivery {
+  id         String             @id @default(uuid()) @db.Uuid
+  campaignId String             @map("campaign_id") @db.Uuid
+  userId     String             @map("user_id") @db.Uuid
+  token      String             @db.VarChar(4096)
+  status     PushDeliveryStatus @default(PENDING)
+  attempts   Int                @default(0)
+  error      String?            @db.VarChar(300)
+  claimedAt  DateTime?          @map("claimed_at")
+  sentAt     DateTime?          @map("sent_at")
+  createdAt  DateTime           @default(now()) @map("created_at")
+
+  campaign PushCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, token])
+  @@index([campaignId, status])
+  @@map("push_deliveries")
+}
+
+// Ouverture d'une notification par un fidèle (une seule par campagne et par fidèle)
+model PushCampaignOpen {
+  id         String   @id @default(uuid()) @db.Uuid
+  campaignId String   @map("campaign_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  openedAt   DateTime @default(now()) @map("opened_at")
+
+  campaign PushCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, userId])
+  @@map("push_campaign_opens")
 }

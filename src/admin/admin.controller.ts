@@ -57,6 +57,13 @@ import {
   PreviewDto,
   TestSendDto,
 } from './dto/communications.dto';
+import { PushCampaignsService } from './push-campaigns.service';
+import {
+  CreatePushCampaignDto,
+  PushAudienceRequestDto,
+  PushCampaignQueryDto,
+  PushMessageDto,
+} from './dto/push.dto';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { FeaturedService } from './featured.service';
 
@@ -426,5 +433,71 @@ export class AdminCommunicationsController {
     @Query() query: CampaignRecipientsQueryDto,
   ) {
     return this.communications.detail(id, query);
+  }
+}
+
+/** Super Admin : notifications push aux fidèles (Firebase Cloud Messaging). */
+@ApiTags('Super Admin — Notifications push')
+@ApiBearerAuth()
+@SuperAdmin()
+@Controller('admin/push')
+export class AdminPushController {
+  constructor(private readonly push: PushCampaignsService) {}
+
+  /** Fonction disponible ? `{ available, driver }` (available=false : identifiants Firebase manquants). */
+  @Get('status')
+  status() {
+    return this.push.status();
+  }
+
+  /** Villes des églises, pour le choix de l'audience. */
+  @Get('cities')
+  cities() {
+    return this.push.cities();
+  }
+
+  /** Nombre de fidèles et d'appareils touchés, répartition par plateforme, quelques exemples. */
+  @Post('audience')
+  @HttpCode(200)
+  audience(@Body() dto: PushAudienceRequestDto) {
+    return this.push.audienceSummary(dto.audience, dto.lang);
+  }
+
+  /** Envoie la notification uniquement aux appareils du Super Admin connecté. */
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('test')
+  @HttpCode(200)
+  test(@CurrentUser() user: AuthUser, @Body() dto: PushMessageDto) {
+    return this.push.sendTest(user.id, dto);
+  }
+
+  /** Crée la campagne (immédiate ou programmée) ; l'envoi se fait en arrière-plan. */
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('campaigns')
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreatePushCampaignDto) {
+    return this.push.create(user.id, dto);
+  }
+
+  @Get('campaigns')
+  list(@Query() query: PaginationQueryDto) {
+    return this.push.list(query);
+  }
+
+  @Get('campaigns/:id')
+  detail(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: PushCampaignQueryDto,
+  ) {
+    return this.push.detail(id, query);
+  }
+
+  /** Annule une campagne programmée, avant son départ. */
+  @Post('campaigns/:id/cancel')
+  @HttpCode(200)
+  cancel(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.push.cancel(user.id, id);
   }
 }

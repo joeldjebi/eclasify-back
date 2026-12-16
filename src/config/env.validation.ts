@@ -221,6 +221,53 @@ class EnvironmentVariables {
   @IsBoolean()
   MAIL_CAMPAIGN_WORKER: boolean = true;
 
+  // ── Notifications push (Firebase Cloud Messaging, API HTTP v1) ──
+  /**
+   * Pilote : log (aucun appel réel, écrit dans les journaux) ou fcm. Par défaut : log en
+   * développement et en tests, fcm ailleurs (fonction « indisponible » tant que les
+   * identifiants Firebase ne sont pas renseignés ; l'API démarre quand même).
+   */
+  @IsOptional()
+  @IsIn(['log', 'fcm'])
+  PUSH_DRIVER?: 'log' | 'fcm';
+
+  /** Identifiant du projet Firebase, ex : eclesify-30049 */
+  @IsOptional()
+  @Matches(/^[a-z][a-z0-9-]{3,}$/)
+  FIREBASE_PROJECT_ID?: string;
+
+  /** Chemin du JSON du compte de service (hors du dépôt, chmod 600) */
+  @IsOptional()
+  @IsString()
+  FIREBASE_SERVICE_ACCOUNT_FILE?: string;
+
+  /** Alternative au fichier : le JSON du compte de service encodé en base64 */
+  @IsOptional()
+  @IsString()
+  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
+
+  /** Délai maximal d'un appel réseau vers Firebase / Google, en millisecondes */
+  @IsInt()
+  @Min(1000)
+  @Max(60_000)
+  PUSH_TIMEOUT_MS: number = 10_000;
+
+  /** Interrupteur de la file des notifications (false : elles restent en attente) */
+  @IsBoolean()
+  PUSH_WORKER: boolean = true;
+
+  /** Appareils traités par lot (500 au maximum : limite de FCM pour les envois groupés) */
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  PUSH_BATCH_SIZE: number = 500;
+
+  /** Anti-abus : campagnes push qu'un même Super Admin peut lancer par 24 h */
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  PUSH_MAX_CAMPAIGNS_PER_DAY: number = 20;
+
   // ── Suppression de compte ──
   /** Délai de grâce avant l'anonymisation d'un compte dont la suppression est demandée, en jours */
   @IsInt()
@@ -442,6 +489,9 @@ export function validateEnv(config: Record<string, unknown>): Env {
   }
   if (typeof cleaned.MAIL_CAMPAIGN_WORKER === 'string') {
     cleaned.MAIL_CAMPAIGN_WORKER = cleaned.MAIL_CAMPAIGN_WORKER === 'true';
+  }
+  if (typeof cleaned.PUSH_WORKER === 'string') {
+    cleaned.PUSH_WORKER = cleaned.PUSH_WORKER === 'true';
   }
   if (typeof cleaned.HLS_ENABLED === 'string') {
     cleaned.HLS_ENABLED = cleaned.HLS_ENABLED === 'true';

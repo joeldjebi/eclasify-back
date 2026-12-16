@@ -240,6 +240,35 @@ jetons des liens ne sont jamais écrits dans les journaux).
   (reprise automatique après un redémarrage). Un seul processus API doit tourner (débit global).
 - Le Super Admin peut aussi se faire envoyer un test depuis la page Communications avant l'envoi réel.
 
+## Notifications push (Firebase FCM)
+
+Projet Firebase : **eclesify-30049**. L'API envoie via FCM HTTP v1 avec un compte de service
+(aucun paquet lourd : jeton OAuth2 signé par l'API). Sans configuration, l'API démarre et la page
+« Notifications push » du Super Admin indique « indisponible ».
+
+1. Console Firebase > Paramètres du projet > Comptes de service > « Générer une nouvelle clé
+   privée » : un fichier JSON est téléchargé sur votre poste. Ne le collez nulle part (ni chat, ni dépôt).
+2. Le copier sur le serveur sans l'afficher, depuis votre poste :
+
+```
+ssh root@SERVEUR 'install -d -m 700 -o eclesify -g eclesify /home/eclesify/secrets'
+scp ~/Downloads/eclesify-30049-firebase-adminsdk-XXXX.json root@SERVEUR:/home/eclesify/secrets/firebase-sa.json
+ssh root@SERVEUR 'chown eclesify:eclesify /home/eclesify/secrets/firebase-sa.json && chmod 600 /home/eclesify/secrets/firebase-sa.json'
+```
+
+   Puis supprimer le JSON téléchargé de votre poste. (Variante : `base64 -w0 fichier.json`, à
+   coller sur le serveur avec `nano` dans `FIREBASE_SERVICE_ACCOUNT_JSON`, jamais dans un message.)
+3. Dans `/home/eclesify/app/api/.env` : `FIREBASE_PROJECT_ID=eclesify-30049` et
+   `FIREBASE_SERVICE_ACCOUNT_FILE=/home/eclesify/secrets/firebase-sa.json`.
+4. `npm run prisma:deploy` (migration `push_notifications`), puis `systemctl restart eclesify-api`.
+5. Vérifier : page « Notifications push » (bandeau d'indisponibilité absent), puis
+   « M'envoyer un test » depuis un compte connecté sur l'app mobile.
+
+- Envoi en arrière-plan par lots de `PUSH_BATCH_SIZE` (500) ; reprise après redémarrage ; un jeton
+  que FCM déclare invalide (UNREGISTERED) est supprimé automatiquement. Les campagnes programmées
+  sont déclenchées par l'API (vérification toutes les 30 s) : rien à planifier. Un seul processus API.
+- Le contrat pour l'app mobile est dans `docs/push-notifications.md`.
+
 ## Avant la vraie production
 
 - Fournisseur SMS branché, puis `NODE_ENV=production` et suppression de `OTP_DEFAULT_CODE` (voir ci-dessus).

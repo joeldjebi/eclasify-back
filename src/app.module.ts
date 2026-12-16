@@ -20,6 +20,7 @@ import { OrganizationsModule } from './organizations/organizations.module';
 import { PaymentsModule } from './payments/payments.module';
 import { PrayerModule } from './prayer/prayer.module';
 import { PlaybackModule } from './playback/playback.module';
+import { PushModule } from './push/push.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { SmsModule } from './sms/sms.module';
 import { SocialModule } from './social/social.module';
@@ -59,6 +60,7 @@ import { UsersModule } from './users/users.module';
     TestimoniesModule,
     PrayerModule,
     PaymentsModule,
+    PushModule,
     AdminModule,
   ],
   providers: [

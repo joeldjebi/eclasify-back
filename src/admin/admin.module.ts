@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { HlsModule } from '../media/hls/hls.module';
 import { MediaModule } from '../media/media.module';
+import { PushModule } from '../push/push.module';
 import { TeachingsModule } from '../teachings/teachings.module';
 import { AdminAuditLogsService } from './admin-audit-logs.service';
 import { AdminOrganizationInsightsService } from './admin-organization-insights.service';
@@ -12,12 +13,14 @@ import {
   AdminCommunicationsController,
   AdminFeaturedController,
   AdminOrganizationInsightsController,
+  AdminPushController,
   AdminStatsController,
   AdminTeachingsController,
   AdminUsersController,
   CatalogFeaturedController,
 } from './admin.controller';
 import { CommunicationsService } from './communications.service';
+import { PushCampaignsService } from './push-campaigns.service';
 import { FeaturedService } from './featured.service';
 
 /**
@@ -25,7 +28,7 @@ import { FeaturedService } from './featured.service';
  * mise en avant éditoriale, journal d'activité ; et l'accueil éditorial de l'app (/catalog/featured).
  */
 @Module({
-  imports: [TeachingsModule, MediaModule, HlsModule],
+  imports: [PushModule, TeachingsModule, MediaModule, HlsModule],
   controllers: [
     AdminStatsController,
     AdminUsersController,
@@ -34,6 +37,7 @@ import { FeaturedService } from './featured.service';
     AdminAuditLogsController,
     AdminOrganizationInsightsController,
     AdminCommunicationsController,
+    AdminPushController,
     CatalogFeaturedController,
   ],
   providers: [
@@ -44,6 +48,7 @@ import { FeaturedService } from './featured.service';
     AdminAuditLogsService,
     AdminOrganizationInsightsService,
     CommunicationsService,
+    PushCampaignsService,
   ],
 })
 export class AdminModule {}
