@@ -471,6 +471,11 @@ const PERIODS_EN: Record<string, string> = { minute: 'minute', heure: 'hour' };
 /** Messages français à valeur variable → anglais. */
 export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
   [
+    /^Montants suggérés hors limites \((.+)\) : ils doivent être compris entre le minimum et le maximum\.$/,
+    (_, amounts) =>
+      `Suggested amounts out of range (${amounts}): they must be between the minimum and the maximum.`,
+  ],
+  [
     /^Le montant minimal est de (.+)\.$/,
     (_, amount) => `The minimum amount is ${amount}.`,
   ],

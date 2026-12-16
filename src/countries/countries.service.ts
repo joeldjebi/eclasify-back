@@ -124,6 +124,9 @@ export class CountriesService {
       timezone: dto.timezone ?? current.timezone,
       minAmount: dto.minAmount ?? current.minAmount.toNumber(),
       maxAmount: dto.maxAmount ?? current.maxAmount.toNumber(),
+      suggestedAmounts:
+        dto.suggestedAmounts ??
+        current.suggestedAmounts.map((a) => Number(a)),
     });
     const country = await this.prisma.country.update({
       where: { id },
@@ -187,6 +190,7 @@ export class CountriesService {
     timezone?: string;
     minAmount?: number;
     maxAmount?: number;
+    suggestedAmounts?: number[];
   }) {
     if (
       values.timezone &&
@@ -203,6 +207,17 @@ export class CountriesService {
     ) {
       throw new BadRequestException(
         'Le montant minimum doit être inférieur au montant maximum.',
+      );
+    }
+    // Un montant suggéré hors des limites serait proposé puis refusé au paiement
+    const { minAmount: min, maxAmount: max } = values;
+    const outside = (values.suggestedAmounts ?? []).filter(
+      (a) =>
+        (min !== undefined && a < min) || (max !== undefined && a > max),
+    );
+    if (outside.length) {
+      throw new BadRequestException(
+        `Montants suggérés hors limites (${outside.join(', ')}) : ils doivent être compris entre le minimum et le maximum.`,
       );
     }
   }
