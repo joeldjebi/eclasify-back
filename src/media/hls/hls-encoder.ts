@@ -82,8 +82,10 @@ async function probeSource(path: string): Promise<Probe> {
   const { stdout } = await runLowPriority('ffprobe', [
     '-v',
     'error',
-    '-show_entries',
-    'format=duration:stream=codec_type,width,height,avg_frame_rate,r_frame_rate:stream_side_data=rotation:stream_tags=rotate',
+    // Sortie complète (format + flux) : la section `stream_side_data` de -show_entries n'existe
+    // pas dans ffprobe 4.4 (Ubuntu 22.04) ; la rotation est lue dans side_data_list ou les tags.
+    '-show_format',
+    '-show_streams',
     '-of',
     'json',
     path,
