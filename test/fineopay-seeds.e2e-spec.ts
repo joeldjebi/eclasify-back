@@ -38,12 +38,14 @@ function startFakeFineoPay() {
         checkouts.push({ headers: req.headers, body });
         if (state.mode === 'error') return send(500, { message: 'boom' });
         const reply = () => {
-          amounts.set(String(body.reference), Number(body.amount));
+          // Format réel de FineoPay : { data: { checkoutLink, linkCode } }, notre référence en syncRef
+          amounts.set(String(body.syncRef), Number(body.amount));
           send(200, {
             success: true,
+            message: 'Lien de paiement généré avec succès',
             data: {
-              checkoutUrl: `https://pay.fake.test/c/${String(body.reference)}`,
-              transactionId: `TX-${String(body.reference)}`,
+              checkoutLink: `https://pay.fake.test/c/${String(body.syncRef)}`,
+              linkCode: `LINK-${String(body.syncRef)}`,
             },
           });
         };
@@ -282,15 +284,15 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
     first = { id: res.body.id, reference: res.body.reference };
     const sentToFake = fake.checkouts[0];
     expect(sentToFake.body).toMatchObject({
-      businessCode: 'test_business',
+      title: `Semence - Message ${tag}`,
       amount: 1000,
-      currency: 'XOF',
-      reference: first.reference,
+      syncRef: first.reference,
+      autoRedirect: true,
     });
     expect(String(sentToFake.body.callbackUrl)).toMatch(
       /\/api\/v1\/payments\/fineopay\/callback$/,
     );
-    expect(String(sentToFake.body.returnUrl)).toContain(
+    expect(String(sentToFake.body.redirectUrl)).toContain(
       `/semer/retour/${first.id}?from=app`,
     );
     const p = await row(first.id);
@@ -555,7 +557,8 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
   });
 
   it('envoie la clé API à FineoPay uniquement dans ses en-têtes', () => {
-    expect(fake.checkouts[0].headers['x-api-key']).toBe(API_KEY);
+    expect(fake.checkouts[0].headers['apikey']).toBe(API_KEY);
+    expect(fake.checkouts[0].headers['businesscode']).toBe('test_business');
     expect(JSON.stringify(fake.checkouts[0].body)).not.toContain(API_KEY);
   });
 });

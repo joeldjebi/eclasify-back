@@ -54,7 +54,7 @@ describe('adaptateur FineoPay', () => {
     expect(JSON.stringify(sanitizeNotification(n))).not.toContain('4242');
   });
 
-  it('construit la requête sans champs vides', () => {
+  it('construit la requête au format réel de FineoPay', () => {
     const body = buildCheckoutBody({
       businessCode: 'b',
       amount: 500,
@@ -65,8 +65,46 @@ describe('adaptateur FineoPay', () => {
       callbackUrl: 'https://c',
       payer: {},
     });
-    expect(body).not.toHaveProperty('customer');
-    expect(authHeaders('k', 'b')['x-api-key']).toBe('k');
+    expect(body).toEqual({
+      title: 'd',
+      description: 'd',
+      amount: 500,
+      syncRef: 'R',
+      redirectUrl: 'https://r',
+      autoRedirect: true,
+      callbackUrl: 'https://c',
+    });
+    expect(authHeaders('k', 'b')).toEqual({ businessCode: 'b', apiKey: 'k' });
+  });
+});
+
+describe('réponses réelles de FineoPay', () => {
+  it('lit le lien et le code renvoyés à la création', () => {
+    expect(
+      parseCheckoutResponse({
+        success: true,
+        message: 'Lien de paiement généré avec succès',
+        data: {
+          checkoutLink: 'https://app.fineopay.com/b/abc/checkout',
+          linkCode: 'abc',
+        },
+      }),
+    ).toEqual({
+      paymentUrl: 'https://app.fineopay.com/b/abc/checkout',
+      providerReference: 'abc',
+    });
+  });
+
+  it('retrouve notre référence (syncRef) avant celle de la transaction', () => {
+    const n = parseNotification({
+      reference: 'TRX123',
+      syncRef: 'SEM-1',
+      status: 'success',
+      linkCode: 'abc',
+    });
+    expect(n.reference).toBe('SEM-1');
+    expect(n.status).toBe('SUCCEEDED');
+    expect(n.providerReference).toBe('abc');
   });
 });
 

@@ -19,38 +19,35 @@ export interface CheckoutInput {
   payer: { name?: string; phone?: string; email?: string };
 }
 
-/** En-têtes d'authentification : la clé API est envoyée de deux façons usuelles (voir le fichier « à confirmer »). */
+/**
+ * En-têtes d'authentification, vérifiés sur l'API FineoPay le 16/12/2026 : `businessCode` et `apiKey`
+ * (sans préfixe « x- » ; `Authorization: Bearer` et `X-API-Key` sont refusés : « Identifiants requis »).
+ */
 export function authHeaders(
   apiKey: string,
   businessCode: string,
 ): Record<string, string> {
-  return {
-    authorization: `Bearer ${apiKey}`,
-    'x-api-key': apiKey,
-    'x-business-code': businessCode,
-  };
+  return { businessCode, apiKey };
 }
 
-/** Corps JSON de la création d'un lien de paiement. */
+/**
+ * Corps JSON de la création d'un lien de paiement (`POST …/checkout-link`), vérifié le 16/12/2026
+ * en relisant le lien créé (`GET /business/checkout/index`) : FineoPay enregistre `title`
+ * (obligatoire), `description`, `amount`, `syncRef` (notre référence), `redirectUrl`, `autoRedirect`
+ * et `callbackUrl`. Il IGNORE sans erreur les autres champs (`reference`, `returnUrl`, `currency`,
+ * `customer`…) : la devise est celle du compte marchand (XOF), le payeur se saisit sur la page.
+ */
 export function buildCheckoutBody(
   input: CheckoutInput,
 ): Record<string, unknown> {
-  const payer = Object.fromEntries(
-    Object.entries({
-      name: input.payer.name,
-      phone: input.payer.phone,
-      email: input.payer.email,
-    }).filter(([, v]) => !!v),
-  );
   return {
-    businessCode: input.businessCode,
-    amount: input.amount,
-    currency: input.currency,
-    reference: input.reference,
+    title: input.description,
     description: input.description,
-    returnUrl: input.returnUrl,
+    amount: input.amount,
+    syncRef: input.reference,
+    redirectUrl: input.returnUrl,
+    autoRedirect: true,
     callbackUrl: input.callbackUrl,
-    ...(Object.keys(payer).length > 0 ? { customer: payer } : {}),
   };
 }
 
@@ -95,7 +92,9 @@ export function parseCheckoutResponse(body: unknown): CheckoutResult | null {
   if (!paymentUrl || !/^https:\/\/\S+$/i.test(paymentUrl)) return null;
   return {
     paymentUrl,
+    // Réponse réelle : { data: { checkoutLink, linkCode } }
     providerReference: pick(body, [
+      'linkCode',
       'transactionId',
       'transaction_id',
       'id',
@@ -163,6 +162,8 @@ export function parseNotification(body: unknown): ParsedNotification {
   const amount = amountText === undefined ? undefined : Number(amountText);
   return {
     reference: pick(body, [
+      'syncRef',
+      'sync_ref',
       'reference',
       'merchantReference',
       'merchant_reference',
@@ -177,6 +178,7 @@ export function parseNotification(body: unknown): ParsedNotification {
       amount !== undefined && Number.isFinite(amount) ? amount : undefined,
     currency: pick(body, ['currency', 'currencyCode'])?.toUpperCase(),
     providerReference: pick(body, [
+      'linkCode',
       'transactionId',
       'transaction_id',
       'id',

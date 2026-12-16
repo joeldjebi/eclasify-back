@@ -59,12 +59,22 @@ export class PaymentCallbackService {
   /** Traite une notification déjà authentifiée (jeton vérifié par le contrôleur). */
   async handle(body: unknown): Promise<CallbackResult> {
     const n = parseNotification(body);
-    if (!n.reference) {
+    if (!n.reference && !n.providerReference) {
       throw new BadRequestException('Notification invalide.');
     }
-    const payment = await this.prisma.payment.findUnique({
-      where: { reference: n.reference },
-    });
+    // Notre référence (syncRef) d'abord ; à défaut, le code du lien FineoPay (linkCode) enregistré
+    // à la création (la « reference » d'une notification peut être celle de la transaction FineoPay).
+    const payment =
+      (n.reference
+        ? await this.prisma.payment.findUnique({
+            where: { reference: n.reference },
+          })
+        : null) ??
+      (n.providerReference
+        ? await this.prisma.payment.findFirst({
+            where: { providerReference: n.providerReference },
+          })
+        : null);
     if (!payment) throw new NotFoundException('Paiement introuvable.');
 
     if (n.status === 'UNKNOWN' || n.status === 'PENDING') {
