@@ -51,6 +51,7 @@ export const EN_MESSAGES: Record<string, string> = {
   'Une autre opération est en cours sur ce solde. Réessayez dans un instant.':
     'Another operation is in progress on this balance. Please try again in a moment.',
   'Demande de retrait introuvable.': 'Withdrawal request not found.',
+  'La période choisie est invalide.': 'The selected period is not valid.',
   'Cette demande a déjà été examinée : elle ne peut plus être annulée.':
     'This request has already been reviewed and can no longer be cancelled.',
   'Choisissez ce pour quoi vous semez : un message, un live ou une église.':

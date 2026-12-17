@@ -5,11 +5,17 @@ import { notStaffOf } from '../engagement/staff-sql';
 import {
   BranchRoleType,
   PaymentStatus,
-  PaymentType,
   Prisma,
   WithdrawalStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  FEE_BY_MINISTRY,
+  FEE_BY_PAYER,
+  PAID_PAYMENT,
+  PAYMENT_TOTAL,
+} from './finance-sql';
+import { TRANSACTION_TYPES } from './dto/finance.dto';
 import { StorageService } from '../storage/storage.service';
 import { coverImageSelect, resolveCover } from '../teachings/cover';
 import { displayName, preacherSelect } from '../users/preacher';
@@ -657,87 +663,139 @@ export class AdminOrganizationInsightsService {
   async finances(id: string, query: AdminOrgPaymentsQueryDto) {
     const org = await this.organization(id);
     const orgId = Prisma.sql`${id}::uuid`;
-    const type = query.type ?? PaymentType.SEED;
+    // Sans type demandé : semences, achats et billets
+    const type = query.type ?? null;
+    const typeSql = type
+      ? Prisma.sql`p.type::text = ${type}`
+      : Prisma.sql`p.type::text IN (${Prisma.join([...TRANSACTION_TYPES])})`;
     const where: Prisma.PaymentWhereInput = {
       branch: { organizationId: id },
-      type,
+      type: type ?? { in: [...TRANSACTION_TYPES] },
       ...(query.status ? { status: query.status } : {}),
     };
-    const [rows, total, byStatus, wallets, withdrawals, fees] =
-      await Promise.all([
-        this.prisma.payment.findMany({
-          where,
-          select: {
-            id: true,
-            reference: true,
-            type: true,
-            status: true,
-            amount: true,
-            totalAmount: true,
-            serviceFeeAmount: true,
-            feeBearer: true,
-            providerFeeEstimate: true,
-            currencyCode: true,
-            message: true,
-            paidAt: true,
-            createdAt: true,
-            payerPhone: true,
-            payer: { select: { id: true, firstName: true, lastName: true } },
-            teaching: { select: { id: true, title: true } },
-            branch: { select: { id: true, name: true } },
-            paymentMethod: { select: { name: true, type: true } },
-          },
-          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-          ...paginate(query),
-        }),
-        this.prisma.payment.count({ where }),
-        this.prisma.$queryRaw<
-          { status: string; count: number; amount: number }[]
-        >`
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+    monthStart.setUTCMonth(monthStart.getUTCMonth() - 11);
+    const [
+      rows,
+      total,
+      byStatus,
+      wallets,
+      withdrawals,
+      fees,
+      byType,
+      feeSplit,
+      monthly,
+    ] = await Promise.all([
+      this.prisma.payment.findMany({
+        where,
+        select: {
+          id: true,
+          reference: true,
+          type: true,
+          status: true,
+          amount: true,
+          totalAmount: true,
+          serviceFeeAmount: true,
+          feeBearer: true,
+          providerFeeEstimate: true,
+          currencyCode: true,
+          message: true,
+          paidAt: true,
+          createdAt: true,
+          payerPhone: true,
+          payer: { select: { id: true, firstName: true, lastName: true } },
+          teaching: { select: { id: true, title: true } },
+          branch: { select: { id: true, name: true } },
+          paymentMethod: { select: { name: true, type: true } },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...paginate(query),
+      }),
+      this.prisma.payment.count({ where }),
+      this.prisma.$queryRaw<
+        { status: string; count: number; amount: number }[]
+      >`
         SELECT p.status::text AS status, COUNT(*)::int AS count, COALESCE(SUM(p.amount), 0)::float8 AS amount
         FROM payments p JOIN branches b ON b.id = p.branch_id AND b.organization_id = ${orgId}
-        WHERE p.type::text = ${type}
+        WHERE ${typeSql}
         GROUP BY p.status`,
-        this.prisma.$queryRaw<
-          {
-            branchId: string;
-            branchName: string;
-            currencyCode: string;
-            balance: number;
-            available: number;
-          }[]
-        >`
+      this.prisma.$queryRaw<
+        {
+          branchId: string;
+          branchName: string;
+          currencyCode: string;
+          balance: number;
+          available: number;
+          reserved: number;
+        }[]
+      >`
         SELECT b.id::text AS "branchId", b.name AS "branchName", w.currency_code AS "currencyCode",
           COALESCE(SUM(le.amount), 0)::float8 AS balance,
-          COALESCE(SUM(le.amount) FILTER (WHERE le.available_at <= now()), 0)::float8 AS available
+          COALESCE(SUM(le.amount) FILTER (WHERE le.available_at <= now()), 0)::float8 AS available,
+          COALESCE((SELECT SUM(wd.amount) FROM withdrawals wd WHERE wd.wallet_id = w.id
+            AND wd.status::text IN ('REQUESTED', 'APPROVED', 'PROCESSING')), 0)::float8 AS reserved
         FROM branches b
         JOIN wallets w ON w.branch_id = b.id
         LEFT JOIN ledger_entries le ON le.wallet_id = w.id
         WHERE b.organization_id = ${orgId}
-        GROUP BY b.id, b.name, w.currency_code
+        GROUP BY b.id, b.name, w.id, w.currency_code
         ORDER BY b.name`,
-        this.prisma.$queryRaw<
-          { status: string; count: number; amount: number }[]
-        >`
-        SELECT wd.status::text AS status, COUNT(*)::int AS count, COALESCE(SUM(wd.amount), 0)::float8 AS amount
+      this.prisma.$queryRaw<
+        {
+          status: string;
+          count: number;
+          amount: number;
+          fees: number;
+          net: number;
+        }[]
+      >`
+        SELECT wd.status::text AS status, COUNT(*)::int AS count, COALESCE(SUM(wd.amount), 0)::float8 AS amount,
+          COALESCE(SUM(wd.fee_amount), 0)::float8 AS fees,
+          COALESCE(SUM(COALESCE(wd.net_amount, wd.amount)), 0)::float8 AS net
         FROM withdrawals wd
         JOIN wallets w ON w.id = wd.wallet_id
         JOIN branches b ON b.id = w.branch_id AND b.organization_id = ${orgId}
         GROUP BY wd.status`,
-        // Frais de service encaissés (paiements réussis de ce type) : FA, FAF estimé, CE estimée
-        this.prisma.payment.aggregate({
-          where: {
-            ...where,
-            status: PaymentStatus.SUCCEEDED,
-            serviceFeeAmount: { not: null },
-          },
-          _sum: {
-            serviceFeeAmount: true,
-            providerFeeEstimate: true,
-            providerFeeReported: true,
-          },
-        }),
-      ]);
+      // Frais de service encaissés (paiements réussis de ce type) : FA, FAF estimé, CE estimée
+      this.prisma.payment.aggregate({
+        where: {
+          ...where,
+          status: PaymentStatus.SUCCEEDED,
+          serviceFeeAmount: { not: null },
+        },
+        _sum: {
+          serviceFeeAmount: true,
+          providerFeeEstimate: true,
+          providerFeeReported: true,
+        },
+      }),
+      // Encaissé par type (paiements réussis) : nombre, prix, total payé
+      this.prisma.$queryRaw<
+        { type: string; count: number; price: number; total: number }[]
+      >`
+        SELECT p.type::text AS type, COUNT(*)::int AS count, COALESCE(SUM(p.amount), 0)::float8 AS price,
+          COALESCE(SUM(${PAYMENT_TOTAL}), 0)::float8 AS total
+        FROM payments p JOIN branches b ON b.id = p.branch_id AND b.organization_id = ${orgId}
+        WHERE ${PAID_PAYMENT} AND p.type::text IN (${Prisma.join([...TRANSACTION_TYPES])})
+        GROUP BY p.type`,
+      // Frais de service payés par les fidèles / pris en charge par le ministère
+      this.prisma.$queryRaw<{ payers: number; ministry: number }[]>`
+        SELECT COALESCE(SUM(${FEE_BY_PAYER}), 0)::float8 AS payers,
+          COALESCE(SUM(${FEE_BY_MINISTRY}), 0)::float8 AS ministry
+        FROM payments p JOIN branches b ON b.id = p.branch_id AND b.organization_id = ${orgId}
+        WHERE ${PAID_PAYMENT} AND p.type::text IN (${Prisma.join([...TRANSACTION_TYPES])})`,
+      // 12 derniers mois : semences et ventes boutique (prix)
+      this.prisma.$queryRaw<
+        { month: string; type: string; count: number; amount: number }[]
+      >`
+        SELECT to_char(date_trunc('month', p.paid_at), 'YYYY-MM') AS month, p.type::text AS type,
+          COUNT(*)::int AS count, COALESCE(SUM(p.amount), 0)::float8 AS amount
+        FROM payments p JOIN branches b ON b.id = p.branch_id AND b.organization_id = ${orgId}
+        WHERE ${PAID_PAYMENT} AND p.type::text IN ('SEED', 'PURCHASE') AND p.paid_at >= ${monthStart}
+        GROUP BY 1, 2 ORDER BY 1`,
+    ]);
     const feeCollected = Number(fees._sum.serviceFeeAmount ?? 0);
     const feeProvider = Number(fees._sum.providerFeeEstimate ?? 0);
     const pendingStatuses: string[] = [
@@ -751,6 +809,25 @@ export class AdminOrganizationInsightsService {
       summary: {
         byStatus,
         wallets,
+        walletTotals: {
+          total: wallets.reduce((n, w) => n + w.balance + w.reserved, 0),
+          available: wallets.reduce((n, w) => n + w.available, 0),
+          reserved: wallets.reduce((n, w) => n + w.reserved, 0),
+        },
+        seeds: byType.find((t) => t.type === 'SEED') ?? {
+          type: 'SEED',
+          count: 0,
+          price: 0,
+          total: 0,
+        },
+        shop: byType.find((t) => t.type === 'PURCHASE') ?? {
+          type: 'PURCHASE',
+          count: 0,
+          price: 0,
+          total: 0,
+        },
+        serviceFeesSplit: feeSplit[0] ?? { payers: 0, ministry: 0 },
+        monthly,
         // FA encaissé, FAF (FineoPay) estimé avec le taux du pays, CE (Eclesify) estimée = FA − FAF
         serviceFees: {
           collected: feeCollected,
@@ -769,6 +846,15 @@ export class AdminOrganizationInsightsService {
           paidAmount: withdrawals
             .filter((w) => w.status === WithdrawalStatus.PAID)
             .reduce((n, w) => n + w.amount, 0),
+          paidNet: withdrawals
+            .filter((w) => w.status === WithdrawalStatus.PAID)
+            .reduce((n, w) => n + w.net, 0),
+          paidCount: withdrawals
+            .filter((w) => w.status === WithdrawalStatus.PAID)
+            .reduce((n, w) => n + w.count, 0),
+          feesPaid: withdrawals
+            .filter((w) => w.status === WithdrawalStatus.PAID)
+            .reduce((n, w) => n + w.fees, 0),
         },
       },
       items: rows.map(

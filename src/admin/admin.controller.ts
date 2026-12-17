@@ -31,7 +31,14 @@ import { AdminOrganizationInsightsService } from './admin-organization-insights.
 import { AdminStatsService } from './admin-stats.service';
 import { AdminTeachingsService } from './admin-teachings.service';
 import { AdminUsersService } from './admin-users.service';
+import { AdminFinanceReportService } from './admin-finance-report.service';
+import { AdminTransactionsService } from './admin-transactions.service';
 import { AdminWithdrawalsService } from './admin-withdrawals.service';
+import {
+  AdminFinanceReportQueryDto,
+  AdminTransactionListQueryDto,
+  AdminTransactionStatsQueryDto,
+} from './dto/finance.dto';
 import {
   AdminWithdrawalListQueryDto,
   WithdrawalPayDto,
@@ -571,5 +578,47 @@ export class AdminWithdrawalsController {
     @Body() dto: WithdrawalReasonDto,
   ) {
     return this.withdrawals.fail(user.id, id, dto.reason);
+  }
+}
+
+/** Super Admin : transactions (semences, achats, billets) de tous les ministères. */
+@ApiTags('Super Admin — Transactions')
+@ApiBearerAuth()
+@SuperAdmin()
+@Controller('admin/transactions')
+export class AdminTransactionsController {
+  constructor(private readonly transactions: AdminTransactionsService) {}
+
+  /** Liste paginée : filtres type, status, organizationId, country, method, from, to, q ; tri sort/order. */
+  @Get()
+  list(@Query() query: AdminTransactionListQueryDto) {
+    return this.transactions.list(query);
+  }
+
+  /** Statistiques de la période filtrée (mêmes filtres, sauf status) : par type, statut, jour/semaine/mois, tops. */
+  @Get('stats')
+  stats(@Query() query: AdminTransactionStatsQueryDto) {
+    return this.transactions.stats(query);
+  }
+
+  /** Détail complet d'un paiement (sans donnée de carte). */
+  @Get(':id')
+  detail(@Param('id', ParseUUIDPipe) id: string) {
+    return this.transactions.detail(id);
+  }
+}
+
+/** Super Admin : bilan financier de la plateforme (par devise). */
+@ApiTags('Super Admin — Bilan financier')
+@ApiBearerAuth()
+@SuperAdmin()
+@Controller('admin/finance')
+export class AdminFinanceController {
+  constructor(private readonly report: AdminFinanceReportService) {}
+
+  /** Entrées, répartition, sorties, soldes et écart de contrôle ; from/to (jours inclus), compare, currency. */
+  @Get('report')
+  getReport(@Query() query: AdminFinanceReportQueryDto) {
+    return this.report.report(query);
   }
 }

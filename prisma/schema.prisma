@@ -1021,6 +1021,8 @@ model Payment {
   @@index([payerId])
   @@index([status, createdAt])
   @@index([liveId])
+  @@index([status, paidAt])
+  @@index([createdAt])
   @@map("payments")
 }
 
@@ -1087,6 +1089,7 @@ model LedgerEntry {
   withdrawal Withdrawal? @relation(fields: [withdrawalId], references: [id])
 
   @@index([walletId, createdAt])
+  @@index([type, createdAt])
   @@map("ledger_entries")
 }
 
@@ -1140,6 +1143,7 @@ model Withdrawal {
 
   @@index([walletId, status])
   @@index([status, createdAt])
+  @@index([status, paidAt])
   @@map("withdrawals")
 }
 

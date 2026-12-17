@@ -5,6 +5,8 @@ import { PushModule } from '../push/push.module';
 import { TeachingsModule } from '../teachings/teachings.module';
 import { AdminAuditLogsService } from './admin-audit-logs.service';
 import { AdminOrganizationInsightsService } from './admin-organization-insights.service';
+import { AdminFinanceReportService } from './admin-finance-report.service';
+import { AdminTransactionsService } from './admin-transactions.service';
 import { AdminStatsService } from './admin-stats.service';
 import { AdminTeachingsService } from './admin-teachings.service';
 import { AdminUsersService } from './admin-users.service';
@@ -12,6 +14,8 @@ import { AdminWithdrawalsService } from './admin-withdrawals.service';
 import {
   AdminAuditLogsController,
   AdminCommunicationsController,
+  AdminFinanceController,
+  AdminTransactionsController,
   AdminFeaturedController,
   AdminOrganizationInsightsController,
   AdminPushController,
@@ -41,6 +45,8 @@ import { FeaturedService } from './featured.service';
     AdminCommunicationsController,
     AdminPushController,
     AdminWithdrawalsController,
+    AdminTransactionsController,
+    AdminFinanceController,
     CatalogFeaturedController,
   ],
   providers: [
@@ -51,6 +57,8 @@ import { FeaturedService } from './featured.service';
     AdminAuditLogsService,
     AdminOrganizationInsightsService,
     AdminWithdrawalsService,
+    AdminTransactionsService,
+    AdminFinanceReportService,
     CommunicationsService,
     PushCampaignsService,
   ],

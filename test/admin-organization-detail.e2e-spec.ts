@@ -359,7 +359,8 @@ describe("Fiche d'un ministère — Super Admin (e2e)", () => {
       .query({ limit: 2 })
       .set(bearer(superAdmin))
       .expect(200);
-    expect(res.body.type).toBe('SEED');
+    // Sans type demandé : semences, achats et billets (type renvoyé : null)
+    expect(res.body.type).toBeNull();
     expect(res.body.total).toBe(3);
     expect(res.body.items).toHaveLength(2);
     const ok = res.body.summary.byStatus.find(
