@@ -1,6 +1,7 @@
 import {
   LedgerEntryType,
   Prisma,
+  WalletOwnerType,
   WithdrawalStatus,
 } from '../generated/prisma/client';
 
@@ -45,6 +46,11 @@ export interface TransitionInput {
   data: Prisma.WithdrawalUncheckedUpdateManyInput;
   /** Libère la réserve (refus, échec, annulation) par une écriture de +montant. */
   reverse?: boolean;
+  /**
+   * Paiement : crédite le portefeuille PLATFORM des frais de retrait (PLATFORM_COMMISSION),
+   * dans la même transaction. Sans effet pour un retrait sans frais.
+   */
+  collectFee?: boolean;
   description?: string;
 }
 
@@ -76,6 +82,35 @@ export async function transitionWithdrawal(
         description: input.description ?? 'Retrait libéré',
       },
     });
+  }
+  if (input.collectFee) {
+    const w = await tx.withdrawal.findUniqueOrThrow({
+      where: { id: input.id },
+      select: {
+        feeAmount: true,
+        providerReference: true,
+        wallet: { select: { currencyCode: true } },
+      },
+    });
+    if (w.feeAmount && w.feeAmount.gt(0)) {
+      const currencyCode = w.wallet.currencyCode;
+      const platform =
+        (await tx.wallet.findFirst({
+          where: { ownerType: WalletOwnerType.PLATFORM, currencyCode },
+        })) ??
+        (await tx.wallet.create({
+          data: { ownerType: WalletOwnerType.PLATFORM, currencyCode },
+        }));
+      await tx.ledgerEntry.create({
+        data: {
+          walletId: platform.id,
+          type: LedgerEntryType.PLATFORM_COMMISSION,
+          amount: w.feeAmount,
+          withdrawalId: input.id,
+          description: `Frais de retrait ${w.providerReference ?? input.id}`,
+        },
+      });
+    }
   }
   return true;
 }

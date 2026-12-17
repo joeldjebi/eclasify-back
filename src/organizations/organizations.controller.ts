@@ -22,6 +22,7 @@ import { AddMemberDto } from './dto/add-member.dto';
 import { CreateBranchDto } from './dto/create-branch.dto';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
 import { UpdateBranchDto } from './dto/update-branch.dto';
+import { UpdateServiceFeeSettingsDto } from './dto/service-fee-settings.dto';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
 import { MembersService } from './members.service';
 import { OrganizationsService } from './organizations.service';
@@ -68,6 +69,25 @@ export class OrganizationsController {
     @Body() dto: UpdateOrganizationDto,
   ) {
     return this.organizations.update(user.id, orgId, dto);
+  }
+
+  /** Frais de service : qui les paie (semences, boutique, billets) et taux du pays (ORG_ADMIN). */
+  @Get('organizations/:orgId/service-fees')
+  getServiceFees(
+    @CurrentUser() user: AuthUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ) {
+    return this.organizations.getServiceFeeSettings(user.id, orgId);
+  }
+
+  /** Choisir qui paie les frais : `seedFeeBearer`, `shopFeeBearer`, `ticketFeeBearer` = PAYER | ORGANIZATION (ORG_ADMIN). */
+  @Patch('organizations/:orgId/service-fees')
+  updateServiceFees(
+    @CurrentUser() user: AuthUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() dto: UpdateServiceFeeSettingsDto,
+  ) {
+    return this.organizations.updateServiceFeeSettings(user.id, orgId, dto);
   }
 
   /**

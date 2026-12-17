@@ -13,6 +13,8 @@ import {
   LedgerEntryType,
   Prisma,
   PaymentStatus,
+  PaymentType,
+  ServiceFeeBearer,
   WalletOwnerType,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -32,6 +34,13 @@ export interface CallbackResult {
   duplicate?: boolean;
   ignored?: boolean;
 }
+
+/** Libellé du registre par type de paiement. */
+const PAYMENT_LABELS: Partial<Record<PaymentType, string>> = {
+  [PaymentType.SEED]: 'Semence',
+  [PaymentType.PURCHASE]: 'Achat',
+  [PaymentType.TICKET]: 'Billet',
+};
 
 /** Statuts dont un paiement peut passer à SUCCEEDED (jamais depuis SUCCEEDED ni REFUNDED). */
 const CAN_SUCCEED: PaymentStatus[] = [
@@ -135,6 +144,7 @@ export class PaymentCallbackService {
     // transaction chez FineoPay (avec notre clé) : payée, encaissement, même montant, et payée sur
     // NOTRE lien (son adresse de retour contient l'identifiant du paiement).
     let verifiedWithProvider = false;
+    let verifiedFee: number | undefined;
     if (n.status === 'SUCCEEDED') {
       const notConfirmed = async (why: string, extra: object = {}) => {
         await this.audit.log({
@@ -187,11 +197,12 @@ export class PaymentCallbackService {
       });
       if (reused) return notConfirmed('transaction_deja_utilisee');
       verifiedWithProvider = true;
+      verifiedFee = check.providerFee ?? n.providerFee;
     }
 
     const result =
       n.status === 'SUCCEEDED'
-        ? await this.succeed(payment.id, n)
+        ? await this.succeed(payment.id, n, verifiedFee)
         : await this.fail(payment.id, n);
 
     await this.prisma.paymentWebhookEvent.update({
@@ -207,6 +218,7 @@ export class PaymentCallbackService {
         data: {
           reference: payment.reference,
           amount: Number(payment.amount),
+          total: Number(payment.totalAmount ?? payment.amount),
           currency: payment.currencyCode,
           source: 'fineopay_callback',
           amountVerified: n.amount !== undefined,
@@ -227,11 +239,17 @@ export class PaymentCallbackService {
   }
 
   private mismatch(
-    payment: { amount: Prisma.Decimal; currencyCode: string },
+    payment: {
+      amount: Prisma.Decimal;
+      totalAmount?: Prisma.Decimal | null;
+      currencyCode: string;
+    },
     n: ParsedNotification,
   ): Record<string, unknown> | null {
-    if (n.amount !== undefined && n.amount !== Number(payment.amount)) {
-      return { expected: Number(payment.amount), received: n.amount };
+    // Montant attendu = celui envoyé à FineoPay (total) ; ancien paiement : le prix
+    const expected = Number(payment.totalAmount ?? payment.amount);
+    if (n.amount !== undefined && n.amount !== expected) {
+      return { expected, received: n.amount };
     }
     if (n.currency && n.currency !== payment.currencyCode) {
       return {
@@ -242,8 +260,25 @@ export class PaymentCallbackService {
     return null;
   }
 
-  /** PENDING → SUCCEEDED, reçu et écritures du registre dans une seule transaction. */
-  private async succeed(paymentId: string, n: ParsedNotification) {
+  /**
+   * PENDING → SUCCEEDED, reçu et écritures du registre dans une seule transaction. Générique par
+   * type de paiement (semence, achat, billet).
+   *
+   * Nouveau paiement (frais de service figés, `serviceFeeAmount` non NULL) :
+   *  - branche : +prix PAYMENT_RECEIVED ; si le ministère paie les frais (ORGANIZATION), puis
+   *    −FA PLATFORM_COMMISSION « Frais de service » (le net de la branche reste lisible : la somme
+   *    des deux écritures = prix − FA, et le prix reçu reste visible) ;
+   *  - plateforme (même devise) : +FA PLATFORM_COMMISSION. Le FA = FAF (FineoPay) + CE (Eclesify) :
+   *    la part FineoPay n'est PAS séparée dans le registre tant que le sens de `fees` n'est pas
+   *    confirmé ; le FAF estimé est conservé sur le paiement (providerFeeEstimate).
+   * Ancien paiement (commission) : +montant PAYMENT_RECEIVED, −commission sur la branche et
+   * +commission sur la plateforme, comme avant.
+   */
+  private async succeed(
+    paymentId: string,
+    n: ParsedNotification,
+    providerFee?: number,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const providerReference = n.providerReference
         ? await this.freeProviderReference(tx, paymentId, n.providerReference)
@@ -257,6 +292,9 @@ export class PaymentCallbackService {
           failureReason: null,
           providerPayload: sanitizeNotification(n) as Prisma.InputJsonValue,
           ...(providerReference ? { providerReference } : {}),
+          ...(providerFee !== undefined
+            ? { providerFeeReported: providerFee }
+            : {}),
         },
       });
       const p = await tx.payment.findUniqueOrThrow({
@@ -265,7 +303,19 @@ export class PaymentCallbackService {
       if (moved.count === 0) return { changed: false, status: p.status };
 
       const amount = Number(p.amount);
-      const commission = Number(p.commissionAmount ?? 0);
+      const isNew =
+        p.serviceFeeAmount !== null && p.serviceFeeAmount !== undefined;
+      // Frais prélevés sur la branche (ancienne commission, ou frais de service pris en charge)
+      const fee = isNew
+        ? Number(p.serviceFeeAmount)
+        : Number(p.commissionAmount ?? 0);
+      const platformFee = fee; // la plateforme encaisse toujours le FA (ou l'ancienne commission)
+      const branchFee = isNew
+        ? p.feeBearer === ServiceFeeBearer.ORGANIZATION
+          ? fee
+          : 0
+        : fee;
+      const label = PAYMENT_LABELS[p.type] ?? 'Paiement';
       const branchWallet = await tx.wallet.upsert({
         where: { branchId: p.branchId },
         update: {},
@@ -281,19 +331,21 @@ export class PaymentCallbackService {
           type: LedgerEntryType.PAYMENT_RECEIVED,
           amount,
           paymentId: p.id,
-          description: `Semence ${p.reference}`,
+          description: `${label} ${p.reference}`,
         },
       });
-      if (commission > 0) {
+      if (branchFee > 0) {
         await tx.ledgerEntry.create({
           data: {
             walletId: branchWallet.id,
             type: LedgerEntryType.PLATFORM_COMMISSION,
-            amount: -commission,
+            amount: -branchFee,
             paymentId: p.id,
-            description: `Commission ${p.reference}`,
+            description: `${isNew ? 'Frais de service' : 'Commission'} ${p.reference}`,
           },
         });
+      }
+      if (platformFee > 0) {
         const platform =
           (await tx.wallet.findFirst({
             where: {
@@ -311,9 +363,9 @@ export class PaymentCallbackService {
           data: {
             walletId: platform.id,
             type: LedgerEntryType.PLATFORM_COMMISSION,
-            amount: commission,
+            amount: platformFee,
             paymentId: p.id,
-            description: `Commission ${p.reference}`,
+            description: `${isNew ? 'Frais de service' : 'Commission'} ${p.reference}`,
           },
         });
       }
@@ -375,7 +427,10 @@ export class PaymentCallbackService {
         church: p.branch.organization.name,
         target:
           p.teaching?.title ?? p.live?.title ?? p.branch.organization.name,
-        amount: formatMoney(Number(p.amount), p.country.currencySymbol),
+        amount: formatMoney(
+          Number(p.totalAmount ?? p.amount),
+          p.country.currencySymbol,
+        ),
       });
       this.mail.queue({ to: p.payer.email, ...mail }, 'seed-receipt');
     } catch (error) {

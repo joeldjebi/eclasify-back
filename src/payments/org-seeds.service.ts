@@ -6,12 +6,38 @@ import {
   PaymentStatus,
   PaymentType,
   Prisma,
+  ServiceFeeBearer,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { searchWords } from '../common/dto/sort-query';
 import { OrgSeedHistoryQueryDto } from './dto/withdrawals.dto';
 import { OrgSeedListQueryDto } from './dto/seeds.dto';
 import { periodFilter } from './withdrawal-rules';
+
+/**
+ * Frais d'une semence pour le ministère : `commission` = ce qui est retiré du prix (ancienne
+ * commission, ou frais de service pris en charge par le ministère), `serviceFee` = frais de service
+ * (quel que soit le payeur), `feeBearer`, `total` = payé par le fidèle, `net` = reçu par l'église.
+ */
+function feeView(p: {
+  amount: Prisma.Decimal;
+  totalAmount: Prisma.Decimal | null;
+  commissionAmount: Prisma.Decimal | null;
+  serviceFeeAmount: Prisma.Decimal | null;
+  feeBearer: ServiceFeeBearer | null;
+  netAmount: Prisma.Decimal | null;
+}) {
+  const serviceFee = Number(p.serviceFeeAmount ?? 0);
+  return {
+    commission:
+      Number(p.commissionAmount ?? 0) +
+      (p.feeBearer === ServiceFeeBearer.ORGANIZATION ? serviceFee : 0),
+    serviceFee,
+    feeBearer: p.feeBearer,
+    total: Number(p.totalAmount ?? p.amount),
+    net: Number(p.netAmount ?? p.amount),
+  };
+}
 
 const FINANCE_ROLES: BranchRoleType[] = [
   BranchRoleType.ORG_ADMIN,
@@ -69,11 +95,27 @@ export class OrgSeedsService {
   async summary(user: AuthUser, organizationId: string) {
     const branchIds = await this.branchIds(user, organizationId);
     const where = { branchId: { in: branchIds }, type: PaymentType.SEED };
-    const [ok, pending, byCurrency] = await Promise.all([
+    const succeeded = { ...where, status: PaymentStatus.SUCCEEDED };
+    const [ok, orgFees, payerFees, pending, byCurrency] = await Promise.all([
       this.prisma.payment.aggregate({
-        where: { ...where, status: PaymentStatus.SUCCEEDED },
+        where: succeeded,
         _count: true,
-        _sum: { amount: true, commissionAmount: true, netAmount: true },
+        _sum: {
+          amount: true,
+          totalAmount: true,
+          commissionAmount: true,
+          netAmount: true,
+        },
+      }),
+      // Frais de service pris en charge par le ministère
+      this.prisma.payment.aggregate({
+        where: { ...succeeded, feeBearer: ServiceFeeBearer.ORGANIZATION },
+        _sum: { serviceFeeAmount: true },
+      }),
+      // Frais de service payés par les fidèles (en plus du prix)
+      this.prisma.payment.aggregate({
+        where: { ...succeeded, feeBearer: ServiceFeeBearer.PAYER },
+        _sum: { serviceFeeAmount: true },
       }),
       this.prisma.payment.count({
         where: { ...where, status: PaymentStatus.PENDING },
@@ -86,8 +128,17 @@ export class OrgSeedsService {
     return {
       currencyCode: byCurrency?.currencyCode ?? null,
       count: ok._count,
+      // `gross` = prix des semences ; `total` = payé par les fidèles (prix + frais s'ils les paient)
       gross: Number(ok._sum.amount ?? 0),
-      commission: Number(ok._sum.commissionAmount ?? 0),
+      total: Number(ok._sum.totalAmount ?? ok._sum.amount ?? 0),
+      // `serviceFee` : frais de service supportés par le ministère ; `commission` = même chose
+      // + ancienne commission (anciens paiements) : c'est ce qui est retiré du prix
+      serviceFee: Number(orgFees._sum.serviceFeeAmount ?? 0),
+      commission:
+        Number(ok._sum.commissionAmount ?? 0) +
+        Number(orgFees._sum.serviceFeeAmount ?? 0),
+      // Frais de service payés par les fidèles : information, non retirés du prix
+      serviceFeePaidByPayers: Number(payerFees._sum.serviceFeeAmount ?? 0),
       net: Number(ok._sum.netAmount ?? 0),
       pending,
     };
@@ -121,8 +172,7 @@ export class OrgSeedsService {
         receiptNumber: p.receiptNumber,
         status: p.status,
         amount: Number(p.amount),
-        commission: Number(p.commissionAmount ?? 0),
-        net: Number(p.netAmount ?? p.amount),
+        ...feeView(p),
         currencyCode: p.currencyCode,
         message: p.message,
         createdAt: p.createdAt,
@@ -206,8 +256,7 @@ export class OrgSeedsService {
         id: p.id,
         reference: p.reference,
         amount: Number(p.amount),
-        commission: Number(p.commissionAmount ?? 0),
-        net: Number(p.netAmount ?? p.amount),
+        ...feeView(p),
         currencyCode: p.currencyCode,
         paidAt: p.paidAt ?? p.createdAt,
         branchId: p.branchId,

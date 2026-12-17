@@ -16,6 +16,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { MAX_SERVICE_FEE_RATE } from '../../payments/service-fee';
 
 export class HelpLineDto {
   /** Nom du service, ex : « Ligne d'écoute » */
@@ -107,12 +108,51 @@ export class CreateCountryDto {
   @IsPositive()
   maxAmount!: number;
 
-  /** Commission Eclesify en %, ex : 7 */
+  /**
+   * OBSOLÈTE : ancienne commission, plus utilisée pour calculer un paiement (remplacée par les frais
+   * de service). Acceptée pour compatibilité, sans effet.
+   */
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(100)
   commissionRate?: number;
+
+  /** Frais de service des semences, en % du prix (0 à 50, 2 décimales) ; 5 par défaut */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_SERVICE_FEE_RATE)
+  seedServiceFeeRate?: number;
+
+  /** Frais de service de la boutique, en % du prix (0 à 50) ; 7 par défaut */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_SERVICE_FEE_RATE)
+  shopServiceFeeRate?: number;
+
+  /** Frais de service des billets, en % du prix (0 à 50) ; 10 par défaut */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_SERVICE_FEE_RATE)
+  ticketServiceFeeRate?: number;
+
+  /** Frais de retrait, en % du montant retiré (0 à 50) ; 0 par défaut */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_SERVICE_FEE_RATE)
+  withdrawalFeeRate?: number;
+
+  /** Taux FineoPay estimé, en % (0 à 50), pour le suivi seulement ; null = inconnu */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_SERVICE_FEE_RATE)
+  providerFeeRate?: number | null;
 
   /** Montant minimum d'un retrait (devise du pays) ; null = aucun minimum */
   @IsOptional()

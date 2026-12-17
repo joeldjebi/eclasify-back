@@ -24,6 +24,7 @@ import { Env } from '../config/env.validation';
 import { isValidCallbackToken, presentedToken } from './callback-token';
 import {
   CreateSeedDto,
+  FeeQuoteQueryDto,
   MySeedListQueryDto,
   OrgSeedListQueryDto,
 } from './dto/seeds.dto';
@@ -36,13 +37,29 @@ import { OrgSeedsService } from './org-seeds.service';
 import { WithdrawalsService } from './withdrawals.service';
 import { PaymentCallbackService } from './payment-callback.service';
 import { SeedsService } from './seeds.service';
+import { ServiceFeeService } from './service-fee.service';
 
 /** Fidèle : semer (paiement FineoPay), suivre le statut, « Mes semences ». */
 @ApiTags('Semences')
 @ApiBearerAuth()
 @Controller()
 export class SeedsController {
-  constructor(private readonly seeds: SeedsService) {}
+  constructor(
+    private readonly seeds: SeedsService,
+    private readonly fees: ServiceFeeService,
+  ) {}
+
+  /**
+   * Devis public (sans connexion) : `GET /seeds/quote?branchId=…&amount=…[&type=SEED|PURCHASE|TICKET]`
+   * → { type, price, serviceFee, serviceFeeRate, total, net, feeBearer, currency, currencySymbol,
+   * currencyDecimals }. À afficher AVANT de payer.
+   */
+  @Public()
+  @Get('seeds/quote')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  quote(@Query() query: FeeQuoteQueryDto) {
+    return this.fees.quote(query);
+  }
 
   /** Crée la semence et renvoie `paymentUrl` : la page de paiement FineoPay à ouvrir. */
   @Post('seeds')

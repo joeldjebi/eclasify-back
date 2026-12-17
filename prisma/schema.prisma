@@ -16,31 +16,40 @@ datasource db {
 // ─────────────────────────────────────────────
 
 model Country {
-  id                  String    @id @default(uuid()) @db.Uuid
-  iso2                String    @unique @db.Char(2)
-  iso3                String    @unique @db.Char(3)
-  name                String
-  nameEn              String?   @map("name_en") // nom anglais (repli sur name s'il est vide)
-  phoneCode           String    @map("phone_code") // ex : "+225"
-  phoneLength         Int       @map("phone_length") // nombre de chiffres du numéro national
-  currencyCode        String    @map("currency_code") @db.Char(3) // ex : "XOF"
-  currencySymbol      String    @map("currency_symbol") // ex : "FCFA"
-  currencyDecimals    Int       @default(0) @map("currency_decimals")
-  timezone            String // ex : "Africa/Abidjan"
-  defaultLocale       String    @default("fr") @map("default_locale")
-  flag                String?
+  id                   String    @id @default(uuid()) @db.Uuid
+  iso2                 String    @unique @db.Char(2)
+  iso3                 String    @unique @db.Char(3)
+  name                 String
+  nameEn               String?   @map("name_en") // nom anglais (repli sur name s'il est vide)
+  phoneCode            String    @map("phone_code") // ex : "+225"
+  phoneLength          Int       @map("phone_length") // nombre de chiffres du numéro national
+  currencyCode         String    @map("currency_code") @db.Char(3) // ex : "XOF"
+  currencySymbol       String    @map("currency_symbol") // ex : "FCFA"
+  currencyDecimals     Int       @default(0) @map("currency_decimals")
+  timezone             String // ex : "Africa/Abidjan"
+  defaultLocale        String    @default("fr") @map("default_locale")
+  flag                 String?
   // Numéros d'aide affichés en cas de détresse (facultatif, saisi par le Super Admin) :
   // [{ "label": "…", "labelEn": "…", "phone": "…" }]
-  helpLines           Json?     @map("help_lines")
-  suggestedAmounts    Decimal[] @map("suggested_amounts") @db.Decimal(18, 2)
-  minAmount           Decimal   @map("min_amount") @db.Decimal(18, 2)
-  maxAmount           Decimal   @map("max_amount") @db.Decimal(18, 2)
-  commissionRate      Decimal?  @map("commission_rate") @db.Decimal(5, 2) // en %, à définir
+  helpLines            Json?     @map("help_lines")
+  suggestedAmounts     Decimal[] @map("suggested_amounts") @db.Decimal(18, 2)
+  minAmount            Decimal   @map("min_amount") @db.Decimal(18, 2)
+  maxAmount            Decimal   @map("max_amount") @db.Decimal(18, 2)
+  // OBSOLÈTE : ancienne commission déduite ; plus lue pour calculer un paiement (historique seulement)
+  commissionRate       Decimal?  @map("commission_rate") @db.Decimal(5, 2)
+  // Frais de service (FA) par type de paiement, en % du prix, réglés par le Super Admin pour ce pays
+  seedServiceFeeRate   Decimal   @default(5) @map("seed_service_fee_rate") @db.Decimal(5, 2) // semences
+  shopServiceFeeRate   Decimal   @default(7) @map("shop_service_fee_rate") @db.Decimal(5, 2) // boutique (PURCHASE)
+  ticketServiceFeeRate Decimal   @default(10) @map("ticket_service_fee_rate") @db.Decimal(5, 2) // billets (TICKET)
+  // Frais de retrait, en % du montant retiré (déduits du net versé au ministère)
+  withdrawalFeeRate    Decimal   @default(0) @map("withdrawal_fee_rate") @db.Decimal(5, 2)
+  // Taux FineoPay ESTIMÉ en % (suivi seulement : FA = frais FineoPay + commission Eclesify)
+  providerFeeRate      Decimal?  @map("provider_fee_rate") @db.Decimal(5, 2)
   // Montant minimum d'un retrait dans ce pays (devise du pays) ; vide = pas de minimum
-  minWithdrawalAmount Decimal?  @map("min_withdrawal_amount") @db.Decimal(18, 2)
-  isActive            Boolean   @default(false) @map("is_active")
-  createdAt           DateTime  @default(now()) @map("created_at")
-  updatedAt           DateTime  @updatedAt @map("updated_at")
+  minWithdrawalAmount  Decimal?  @map("min_withdrawal_amount") @db.Decimal(18, 2)
+  isActive             Boolean   @default(false) @map("is_active")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
 
   paymentMethods CountryPaymentMethod[]
   organizations  Organization[]
@@ -48,6 +57,12 @@ model Country {
   payments       Payment[]
 
   @@map("countries")
+}
+
+// Qui paie les frais de service : le fidèle (prix + FA) ou le ministère (prix − FA pour la branche)
+enum ServiceFeeBearer {
+  PAYER
+  ORGANIZATION
 }
 
 enum PaymentMethodType {
@@ -350,6 +365,10 @@ model Organization {
   youtubeChannelUrl      String?            @map("youtube_channel_url") @db.VarChar(300)
   facebookPageUrl        String?            @map("facebook_page_url") @db.VarChar(300)
   tiktokUsername         String?            @map("tiktok_username") @db.VarChar(60)
+  // Qui supporte les frais de service, par type de paiement (choix du ministère)
+  seedFeeBearer          ServiceFeeBearer   @default(PAYER) @map("seed_fee_bearer")
+  shopFeeBearer          ServiceFeeBearer   @default(PAYER) @map("shop_fee_bearer")
+  ticketFeeBearer        ServiceFeeBearer   @default(PAYER) @map("ticket_fee_bearer")
   createdAt              DateTime           @default(now()) @map("created_at")
   updatedAt              DateTime           @updatedAt @map("updated_at")
 
@@ -931,32 +950,42 @@ enum PaymentStatus {
 }
 
 model Payment {
-  id                String        @id @default(uuid()) @db.Uuid
-  reference         String        @unique // référence unique envoyée à FineoPay
-  type              PaymentType
-  status            PaymentStatus @default(INITIATED)
-  amount            Decimal       @db.Decimal(18, 2)
-  currencyCode      String        @map("currency_code") @db.Char(3)
-  countryId         String        @map("country_id") @db.Uuid
-  branchId          String        @map("branch_id") @db.Uuid // branche bénéficiaire
-  payerId           String?       @map("payer_id") @db.Uuid
-  payerPhone        String?       @map("payer_phone")
-  paymentMethodId   String?       @map("payment_method_id") @db.Uuid
-  teachingId        String?       @map("teaching_id") @db.Uuid // type SEED : message visé
-  liveId            String?       @map("live_id") @db.Uuid // type SEED : live visé
-  message           String? // message optionnel au prédicateur
-  providerReference String?       @unique @map("provider_reference")
-  providerPayload   Json?         @map("provider_payload") // dernière notification FineoPay (jamais de données de carte)
-  checkoutUrl       String?       @map("checkout_url") // page de paiement FineoPay
-  commissionRate    Decimal?      @map("commission_rate") @db.Decimal(5, 2) // taux appliqué, figé à la création
-  commissionAmount  Decimal?      @map("commission_amount") @db.Decimal(18, 2)
-  netAmount         Decimal?      @map("net_amount") @db.Decimal(18, 2) // montant - commission, pour l'église
-  receiptNumber     String?       @unique @map("receipt_number") // reçu, émis au succès
-  failureReason     String?       @map("failure_reason")
-  expiresAt         DateTime?     @map("expires_at")
-  paidAt            DateTime?     @map("paid_at")
-  createdAt         DateTime      @default(now()) @map("created_at")
-  updatedAt         DateTime      @updatedAt @map("updated_at")
+  id                  String            @id @default(uuid()) @db.Uuid
+  reference           String            @unique // référence unique envoyée à FineoPay
+  type                PaymentType
+  status              PaymentStatus     @default(INITIATED)
+  amount              Decimal           @db.Decimal(18, 2) // PRIX (semence, article, billet), hors frais de service
+  currencyCode        String            @map("currency_code") @db.Char(3)
+  countryId           String            @map("country_id") @db.Uuid
+  branchId            String            @map("branch_id") @db.Uuid // branche bénéficiaire
+  payerId             String?           @map("payer_id") @db.Uuid
+  payerPhone          String?           @map("payer_phone")
+  paymentMethodId     String?           @map("payment_method_id") @db.Uuid
+  teachingId          String?           @map("teaching_id") @db.Uuid // type SEED : message visé
+  liveId              String?           @map("live_id") @db.Uuid // type SEED : live visé
+  message             String? // message optionnel au prédicateur
+  providerReference   String?           @unique @map("provider_reference")
+  providerPayload     Json?             @map("provider_payload") // dernière notification FineoPay (jamais de données de carte)
+  checkoutUrl         String?           @map("checkout_url") // page de paiement FineoPay
+  // Ancienne commission : conservée pour l'historique, NULL pour les paiements créés avec les frais de service
+  commissionRate      Decimal?          @map("commission_rate") @db.Decimal(5, 2)
+  commissionAmount    Decimal?          @map("commission_amount") @db.Decimal(18, 2)
+  netAmount           Decimal?          @map("net_amount") @db.Decimal(18, 2) // pour l'église : prix (fidèle paie) ou prix − FA (ministère paie)
+  // Frais de service (FA), figés à la création ; NULL = ancien paiement (logique commission)
+  serviceFeeRate      Decimal?          @map("service_fee_rate") @db.Decimal(5, 2)
+  serviceFeeAmount    Decimal?          @map("service_fee_amount") @db.Decimal(18, 2) // FA = prix × taux, arrondi au franc supérieur
+  feeBearer           ServiceFeeBearer? @map("fee_bearer")
+  totalAmount         Decimal?          @map("total_amount") @db.Decimal(18, 2) // montant envoyé à FineoPay (prix + FA si le fidèle paie)
+  // Suivi : part FineoPay du FA (FAF). Estimée à la création (taux du pays) ; `fees` renvoyés par FineoPay si présents
+  providerFeeRate     Decimal?          @map("provider_fee_rate") @db.Decimal(5, 2)
+  providerFeeEstimate Decimal?          @map("provider_fee_estimate") @db.Decimal(18, 2)
+  providerFeeReported Decimal?          @map("provider_fee_reported") @db.Decimal(18, 2)
+  receiptNumber       String?           @unique @map("receipt_number") // reçu, émis au succès
+  failureReason       String?           @map("failure_reason")
+  expiresAt           DateTime?         @map("expires_at")
+  paidAt              DateTime?         @map("paid_at")
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
 
   country       Country               @relation(fields: [countryId], references: [id])
   branch        Branch                @relation(fields: [branchId], references: [id])
@@ -1057,7 +1086,11 @@ enum PayoutMethod {
 model Withdrawal {
   id                String           @id @default(uuid()) @db.Uuid
   walletId          String           @map("wallet_id") @db.Uuid
-  amount            Decimal          @db.Decimal(18, 2)
+  amount            Decimal          @db.Decimal(18, 2) // montant retiré (réservé en entier)
+  // Frais de retrait figés à la demande ; net versé = amount − feeAmount. Null = ancien retrait (sans frais)
+  feeRate           Decimal?         @map("fee_rate") @db.Decimal(5, 2)
+  feeAmount         Decimal?         @map("fee_amount") @db.Decimal(18, 2)
+  netAmount         Decimal?         @map("net_amount") @db.Decimal(18, 2)
   status            WithdrawalStatus @default(REQUESTED)
   method            PayoutMethod
   destination       String // numéro Mobile Money (E.164) ou RIB / IBAN

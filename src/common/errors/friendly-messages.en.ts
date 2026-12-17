@@ -42,6 +42,8 @@ export const EN_MESSAGES: Record<string, string> = {
     'The amount has too many decimals for this currency.',
   'Le montant est inférieur au minimum de retrait de votre pays.':
     'The amount is below the minimum withdrawal for your country.',
+  'Le montant est trop faible : après les frais de retrait, il ne resterait rien à verser.':
+    'The amount is too low: after the withdrawal fee, nothing would be left to pay out.',
   'Le solde disponible est insuffisant pour ce retrait.':
     'The available balance is not enough for this withdrawal.',
   'Une demande de retrait est déjà en cours pour cette branche.':
@@ -55,6 +57,8 @@ export const EN_MESSAGES: Record<string, string> = {
     'Choose what you are sowing into: a message, a live or a church.',
   'Cette église ne peut pas recevoir de semences pour le moment.':
     'This church can’t receive seeds right now.',
+  'Cette église ne peut pas recevoir de paiements pour le moment.':
+    'This church can’t receive payments right now.',
   'Ce message est introuvable.': 'This message can’t be found.',
   'Cette église est introuvable.': 'This church can’t be found.',
   'Cette semence est introuvable.': 'This seed can’t be found.',

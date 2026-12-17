@@ -7,6 +7,7 @@ import { AdminWithdrawalsService } from '../admin/admin-withdrawals.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { Prisma } from '../generated/prisma/client';
 import { CreateWithdrawalDto } from './dto/withdrawals.dto';
+import { computeWithdrawalFee } from './service-fee';
 import { WithdrawalsService } from './withdrawals.service';
 
 const D = (n: number) => new Prisma.Decimal(n);
@@ -26,6 +27,7 @@ const dto: CreateWithdrawalDto = {
 interface Setup {
   verified?: boolean;
   minimum?: number | null;
+  feeRate?: number;
   available?: number;
   active?: number;
   allowed?: string[];
@@ -41,6 +43,7 @@ function setup(o: Setup = {}) {
           verificationStatus: o.verified === false ? 'PENDING' : 'VERIFIED',
           country: {
             currencyDecimals: 0,
+            withdrawalFeeRate: D(o.feeRate ?? 0),
             minWithdrawalAmount:
               o.minimum === null ? null : D(o.minimum ?? 1000),
           },
@@ -164,6 +167,74 @@ describe('WithdrawalsService.create', () => {
   });
 });
 
+describe('computeWithdrawalFee', () => {
+  it('arrondit les frais au franc supérieur', () => {
+    expect(
+      computeWithdrawalFee({ amount: 100000, ratePercent: 2.5, decimals: 0 }),
+    ).toMatchObject({ fee: 2500, net: 97500 });
+    expect(
+      computeWithdrawalFee({ amount: 10001, ratePercent: 2.5, decimals: 0 }),
+    ).toMatchObject({ fee: 251, net: 9750 });
+    expect(
+      computeWithdrawalFee({ amount: 20000, ratePercent: 2.5, decimals: 0 }),
+    ).toMatchObject({ fee: 500, net: 19500 });
+  });
+  it('taux 0 ou absent : pas de frais', () => {
+    expect(
+      computeWithdrawalFee({ amount: 5000, ratePercent: 0, decimals: 0 }),
+    ).toMatchObject({ fee: 0, net: 5000 });
+    expect(
+      computeWithdrawalFee({ amount: 5000, ratePercent: null, decimals: 0 }),
+    ).toMatchObject({ fee: 0, net: 5000 });
+  });
+});
+
+describe('WithdrawalsService.create : frais de retrait', () => {
+  it('fige taux, frais et net, et réserve le montant entier', async () => {
+    const { service, tx } = setup({ feeRate: 3 });
+    const res = await service.create(user, ORG, { ...dto, amount: 5001 });
+    // 5001 × 3 % = 150,03 → 151
+    expect(res).toMatchObject({
+      amount: 5001,
+      feeRate: 3,
+      feeAmount: 151,
+      netAmount: 4850,
+    });
+    const data = (
+      tx.withdrawal.create.mock.calls[0] as [
+        { data: Record<string, Prisma.Decimal> },
+      ]
+    )[0].data;
+    expect(data.feeAmount.toNumber()).toBe(151);
+    expect(data.netAmount.toNumber()).toBe(4850);
+    const entry = (
+      tx.ledgerEntry.create.mock.calls[0] as [
+        { data: { amount: Prisma.Decimal } },
+      ]
+    )[0].data;
+    expect(entry.amount.toNumber()).toBe(-5001);
+  });
+
+  it('refuse si le net est nul ou négatif', async () => {
+    const { service, tx } = setup({ feeRate: 50, minimum: null });
+    // frais 100 % simulé impossible (max 50) : on force un taux > 100 via le pays
+    const { service: s2, tx: tx2 } = setup({ feeRate: 150, minimum: null });
+    await expect(s2.create(user, ORG, dto)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(tx2.ledgerEntry.create).not.toHaveBeenCalled();
+    await expect(service.create(user, ORG, dto)).resolves.toBeDefined();
+    expect(tx.ledgerEntry.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('le minimum du pays s’applique au montant retiré, pas au net', async () => {
+    const { service } = setup({ feeRate: 10, minimum: 5000 });
+    await expect(
+      service.create(user, ORG, { ...dto, amount: 5000 }),
+    ).resolves.toBeDefined();
+  });
+});
+
 describe('WithdrawalsService.cancel', () => {
   function cancelSetup(moved: number) {
     const tx = {
@@ -212,13 +283,21 @@ describe('WithdrawalsService.cancel', () => {
 });
 
 describe('AdminWithdrawalsService', () => {
-  function adminSetup(moved: number) {
+  function adminSetup(moved: number, feeAmount: number | null = null) {
     const tx = {
       withdrawal: {
         updateMany: jest.fn().mockResolvedValue({ count: moved }),
-        findUniqueOrThrow: jest
-          .fn()
-          .mockResolvedValue({ walletId: 'w1', amount: D(5000) }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          walletId: 'w1',
+          amount: D(5000),
+          feeAmount: feeAmount === null ? null : D(feeAmount),
+          providerReference: 'OM-12345',
+          wallet: { currencyCode: 'XOF' },
+        }),
+      },
+      wallet: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'pf1' }),
+        create: jest.fn().mockResolvedValue({ id: 'pf-new' }),
       },
       ledgerEntry: { create: jest.fn().mockResolvedValue({}) },
     };
@@ -305,5 +384,81 @@ describe('AdminWithdrawalsService', () => {
     )[0].where;
     expect(where.status.in).toEqual(['APPROVED', 'PROCESSING']);
     expect(tx.ledgerEntry.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('paie avec frais : une écriture +frais sur le portefeuille plateforme', async () => {
+    const { service, tx } = adminSetup(1, 150);
+    await service.pay('sa1', 'wd1', 'OM-12345');
+    expect(tx.ledgerEntry.create).toHaveBeenCalledTimes(1);
+    const entry = (
+      tx.ledgerEntry.create.mock.calls[0] as [
+        {
+          data: {
+            walletId: string;
+            type: string;
+            amount: Prisma.Decimal;
+            withdrawalId: string;
+            description: string;
+          };
+        },
+      ]
+    )[0].data;
+    expect(entry).toMatchObject({
+      walletId: 'pf1',
+      type: 'PLATFORM_COMMISSION',
+      withdrawalId: 'wd1',
+      description: 'Frais de retrait OM-12345',
+    });
+    expect(entry.amount.toNumber()).toBe(150);
+  });
+
+  it('paie avec frais : crée le portefeuille plateforme s’il manque', async () => {
+    const { service, tx } = adminSetup(1, 150);
+    tx.wallet.findFirst.mockResolvedValue(null);
+    await service.pay('sa1', 'wd1', 'OM-12345');
+    expect(tx.wallet.create).toHaveBeenCalledWith({
+      data: { ownerType: 'PLATFORM', currencyCode: 'XOF' },
+    });
+    expect(
+      (
+        tx.ledgerEntry.create.mock.calls[0] as [{ data: { walletId: string } }]
+      )[0].data.walletId,
+    ).toBe('pf-new');
+  });
+
+  it('un second paiement (statut déjà changé) n’écrit aucun frais', async () => {
+    const { service, tx } = adminSetup(0, 150);
+    await expect(service.pay('sa1', 'wd1', 'OM-1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(tx.ledgerEntry.create).not.toHaveBeenCalled();
+  });
+
+  it('ancien retrait sans frais (feeAmount null) ou frais 0 : aucune écriture plateforme', async () => {
+    for (const fee of [null, 0]) {
+      const { service, tx } = adminSetup(1, fee);
+      await service.pay('sa1', 'wd1', 'OM-12345');
+      expect(tx.ledgerEntry.create).not.toHaveBeenCalled();
+      expect(tx.wallet.create).not.toHaveBeenCalled();
+    }
+  });
+
+  it('refus et échec avec frais : seulement la libération du montant entier', async () => {
+    for (const run of [
+      (svc: AdminWithdrawalsService) => svc.reject('sa1', 'wd1', 'Motif'),
+      (svc: AdminWithdrawalsService) => svc.fail('sa1', 'wd1', 'Motif'),
+    ]) {
+      const { service, tx } = adminSetup(1, 150);
+      await run(service);
+      expect(tx.ledgerEntry.create).toHaveBeenCalledTimes(1);
+      const entry = (
+        tx.ledgerEntry.create.mock.calls[0] as [
+          { data: { type: string; amount: Prisma.Decimal } },
+        ]
+      )[0].data;
+      expect(entry.type).toBe('WITHDRAWAL_REVERSAL');
+      expect(entry.amount.toNumber()).toBe(5000);
+      expect(tx.wallet.findFirst).not.toHaveBeenCalled();
+    }
   });
 });

@@ -4,6 +4,7 @@ import { searchWords } from '../common/dto/sort-query';
 import { notStaffOf } from '../engagement/staff-sql';
 import {
   BranchRoleType,
+  PaymentStatus,
   PaymentType,
   Prisma,
   WithdrawalStatus,
@@ -662,45 +663,50 @@ export class AdminOrganizationInsightsService {
       type,
       ...(query.status ? { status: query.status } : {}),
     };
-    const [rows, total, byStatus, wallets, withdrawals] = await Promise.all([
-      this.prisma.payment.findMany({
-        where,
-        select: {
-          id: true,
-          reference: true,
-          type: true,
-          status: true,
-          amount: true,
-          currencyCode: true,
-          message: true,
-          paidAt: true,
-          createdAt: true,
-          payerPhone: true,
-          payer: { select: { id: true, firstName: true, lastName: true } },
-          teaching: { select: { id: true, title: true } },
-          branch: { select: { id: true, name: true } },
-          paymentMethod: { select: { name: true, type: true } },
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-        ...paginate(query),
-      }),
-      this.prisma.payment.count({ where }),
-      this.prisma.$queryRaw<
-        { status: string; count: number; amount: number }[]
-      >`
+    const [rows, total, byStatus, wallets, withdrawals, fees] =
+      await Promise.all([
+        this.prisma.payment.findMany({
+          where,
+          select: {
+            id: true,
+            reference: true,
+            type: true,
+            status: true,
+            amount: true,
+            totalAmount: true,
+            serviceFeeAmount: true,
+            feeBearer: true,
+            providerFeeEstimate: true,
+            currencyCode: true,
+            message: true,
+            paidAt: true,
+            createdAt: true,
+            payerPhone: true,
+            payer: { select: { id: true, firstName: true, lastName: true } },
+            teaching: { select: { id: true, title: true } },
+            branch: { select: { id: true, name: true } },
+            paymentMethod: { select: { name: true, type: true } },
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+          ...paginate(query),
+        }),
+        this.prisma.payment.count({ where }),
+        this.prisma.$queryRaw<
+          { status: string; count: number; amount: number }[]
+        >`
         SELECT p.status::text AS status, COUNT(*)::int AS count, COALESCE(SUM(p.amount), 0)::float8 AS amount
         FROM payments p JOIN branches b ON b.id = p.branch_id AND b.organization_id = ${orgId}
         WHERE p.type::text = ${type}
         GROUP BY p.status`,
-      this.prisma.$queryRaw<
-        {
-          branchId: string;
-          branchName: string;
-          currencyCode: string;
-          balance: number;
-          available: number;
-        }[]
-      >`
+        this.prisma.$queryRaw<
+          {
+            branchId: string;
+            branchName: string;
+            currencyCode: string;
+            balance: number;
+            available: number;
+          }[]
+        >`
         SELECT b.id::text AS "branchId", b.name AS "branchName", w.currency_code AS "currencyCode",
           COALESCE(SUM(le.amount), 0)::float8 AS balance,
           COALESCE(SUM(le.amount) FILTER (WHERE le.available_at <= now()), 0)::float8 AS available
@@ -710,15 +716,30 @@ export class AdminOrganizationInsightsService {
         WHERE b.organization_id = ${orgId}
         GROUP BY b.id, b.name, w.currency_code
         ORDER BY b.name`,
-      this.prisma.$queryRaw<
-        { status: string; count: number; amount: number }[]
-      >`
+        this.prisma.$queryRaw<
+          { status: string; count: number; amount: number }[]
+        >`
         SELECT wd.status::text AS status, COUNT(*)::int AS count, COALESCE(SUM(wd.amount), 0)::float8 AS amount
         FROM withdrawals wd
         JOIN wallets w ON w.id = wd.wallet_id
         JOIN branches b ON b.id = w.branch_id AND b.organization_id = ${orgId}
         GROUP BY wd.status`,
-    ]);
+        // Frais de service encaissés (paiements réussis de ce type) : FA, FAF estimé, CE estimée
+        this.prisma.payment.aggregate({
+          where: {
+            ...where,
+            status: PaymentStatus.SUCCEEDED,
+            serviceFeeAmount: { not: null },
+          },
+          _sum: {
+            serviceFeeAmount: true,
+            providerFeeEstimate: true,
+            providerFeeReported: true,
+          },
+        }),
+      ]);
+    const feeCollected = Number(fees._sum.serviceFeeAmount ?? 0);
+    const feeProvider = Number(fees._sum.providerFeeEstimate ?? 0);
     const pendingStatuses: string[] = [
       WithdrawalStatus.REQUESTED,
       WithdrawalStatus.APPROVED,
@@ -730,6 +751,13 @@ export class AdminOrganizationInsightsService {
       summary: {
         byStatus,
         wallets,
+        // FA encaissé, FAF (FineoPay) estimé avec le taux du pays, CE (Eclesify) estimée = FA − FAF
+        serviceFees: {
+          collected: feeCollected,
+          providerEstimate: feeProvider,
+          ecclesifyEstimate: feeCollected - feeProvider,
+          providerReported: Number(fees._sum.providerFeeReported ?? 0),
+        },
         withdrawals: {
           byStatus: withdrawals,
           pendingCount: withdrawals
@@ -743,11 +771,24 @@ export class AdminOrganizationInsightsService {
             .reduce((n, w) => n + w.amount, 0),
         },
       },
-      items: rows.map(({ amount, payer, ...p }) => ({
-        ...p,
-        amount: Number(amount),
-        payer: payer ? { id: payer.id, name: personName(payer) } : null,
-      })),
+      items: rows.map(
+        ({
+          amount,
+          totalAmount,
+          serviceFeeAmount,
+          providerFeeEstimate,
+          payer,
+          ...p
+        }) => ({
+          ...p,
+          amount: Number(amount),
+          total: Number(totalAmount ?? amount),
+          serviceFee: Number(serviceFeeAmount ?? 0),
+          providerFeeEstimate:
+            providerFeeEstimate === null ? null : Number(providerFeeEstimate),
+          payer: payer ? { id: payer.id, name: personName(payer) } : null,
+        }),
+      ),
       total,
       page: query.page,
       limit: query.limit,

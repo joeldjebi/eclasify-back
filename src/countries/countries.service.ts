@@ -30,7 +30,11 @@ const publicCountrySelect = {
   suggestedAmounts: true,
   minAmount: true,
   maxAmount: true,
-  commissionRate: true,
+  commissionRate: true, // obsolète (historique)
+  seedServiceFeeRate: true,
+  shopServiceFeeRate: true,
+  ticketServiceFeeRate: true,
+  withdrawalFeeRate: true,
   paymentMethods: {
     where: { isActive: true },
     select: { code: true, name: true, type: true },

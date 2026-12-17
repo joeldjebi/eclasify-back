@@ -169,7 +169,7 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
         suggestedAmounts: [500, 1000],
         minAmount: 200,
         maxAmount: 100000,
-        commissionRate: 2.5,
+        seedServiceFeeRate: 5, // le fidèle paie 5 % en plus du prix (par défaut)
         isActive: true,
       },
     });
@@ -297,6 +297,11 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
     expect(res.body).toMatchObject({
       status: 'PENDING',
       amount: 1000,
+      price: 1000,
+      serviceFee: 50,
+      total: 1050,
+      netAmount: 1000,
+      feeBearer: 'PAYER',
       currencyCode: 'XOF',
       receipt: null,
       target: { type: 'TEACHING', title: `Message ${tag}` },
@@ -306,7 +311,7 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
     const sentToFake = fake.checkouts[0];
     expect(sentToFake.body).toMatchObject({
       title: `Semence - Message ${tag}`,
-      amount: 1000,
+      amount: 1050, // prix 1000 + frais de service 5 % (50)
       syncRef: first.reference,
       autoRedirect: true,
     });
@@ -318,8 +323,10 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
     );
     const p = await row(first.id);
     expect(p.status).toBe('PENDING');
-    expect(Number(p.commissionAmount)).toBe(25);
-    expect(Number(p.netAmount)).toBe(975);
+    expect(p.commissionAmount).toBeNull();
+    expect(Number(p.serviceFeeAmount)).toBe(50);
+    expect(Number(p.totalAmount)).toBe(1050);
+    expect(Number(p.netAmount)).toBe(1000);
     expect(p.branchId).toBe(branchId);
   });
 
@@ -358,12 +365,12 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
   });
 
   it('refuse un jeton invalide ; sans jeton, rien n’est validé sans FineoPay', async () => {
-    const body = notif(first.reference, 'success', 1000);
+    const body = notif(first.reference, 'success', 1050);
     await callback(body, 'mauvais-jeton').expect(401);
     await callback(body, CALLBACK_TOKEN + 'x').expect(401);
     // Transaction inconnue de FineoPay : notification forgée, rien ne change
     await callback(
-      notif(first.reference, 'success', 1000, { reference: 'TRX-FAUX' }),
+      notif(first.reference, 'success', 1050, { reference: 'TRX-FAUX' }),
       null,
     ).expect(503);
     expect((await row(first.id)).status).toBe('PENDING');
@@ -381,7 +388,7 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
   it('ne valide pas si FineoPay ne confirme pas la transaction', async () => {
     fake.state.statusOverride.set(first.reference, 'pending');
     const res = await callback(
-      notif(first.reference, 'success', 1000),
+      notif(first.reference, 'success', 1050),
       null,
     ).expect(200);
     expect(res.body.ignored).toBe(true);
@@ -405,7 +412,7 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
       'https://eclesify.com/semer/retour/autre-paiement',
     );
     const res = await callback(
-      notif(first.reference, 'success', 1000),
+      notif(first.reference, 'success', 1050),
       null,
     ).expect(200);
     expect(res.body.ignored).toBe(true);
@@ -419,7 +426,7 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
   });
 
   it('valide un callback correct : SUCCEEDED, reçu, registre, e-mail', async () => {
-    const body = notif(first.reference, 'success', 1000, {
+    const body = notif(first.reference, 'success', 1050, {
       card: { number: '4242424242424242', cvv: '123' },
     });
     const res = await callback(body, null).expect(200);
@@ -436,12 +443,12 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
     });
     expect(JSON.stringify(logs)).not.toContain('4242');
     expect(logs.map((l) => l.action)).toContain('payment.succeeded');
-    // Registre : +1000 reçu, −25 commission sur la branche, +25 plateforme
+    // Registre : +1000 reçu par la branche (le fidèle a payé les frais), +50 frais de service plateforme
     const entries = await prisma.ledgerEntry.findMany({
       where: { paymentId: first.id },
     });
     expect(entries.map((e) => Number(e.amount)).sort((a, b) => a - b)).toEqual([
-      -25, 25, 1000,
+      50, 1000,
     ]);
     // Statut côté fidèle, avec le reçu
     const status = await api()
@@ -452,7 +459,9 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
     expect(status.body.paymentUrl).toBeNull();
     expect(status.body.receipt).toMatchObject({
       number: p.receiptNumber,
-      amount: 1000,
+      amount: 1050,
+      price: 1000,
+      serviceFee: 50,
       organization: `Eglise ${tag}`,
     });
     // E-mail de reçu
@@ -463,7 +472,7 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
   });
 
   it('est idempotent : un callback rejoué ne compte qu’une fois', async () => {
-    const body = notif(first.reference, 'success', 1000);
+    const body = notif(first.reference, 'success', 1050);
     const again = await callback(body, null).expect(200);
     expect(again.body.duplicate).toBe(true);
     // Rejeu avec une autre transaction du même lien : le paiement ne compte qu'une fois
@@ -473,13 +482,13 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
     ).expect(200);
     expect(
       await prisma.ledgerEntry.count({ where: { paymentId: first.id } }),
-    ).toBe(3);
+    ).toBe(2);
     await new Promise((r) => setTimeout(r, 200));
     expect(sent.filter((m) => m.to === `${tag}@example.test`)).toHaveLength(1);
   });
 
   it('ne fait jamais revenir en arrière un paiement réussi', async () => {
-    await callback(notif(first.reference, 'failed', 1000), null).expect(200);
+    await callback(notif(first.reference, 'failed', 1050), null).expect(200);
     const p = await row(first.id);
     expect(p.status).toBe('SUCCEEDED');
   });
@@ -487,7 +496,7 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
   it('enregistre un échec', async () => {
     const res = await seed(2000).expect(201);
     await callback(
-      notif(res.body.reference, 'failed', 2000, {
+      notif(res.body.reference, 'failed', 2100, {
         reason: 'Solde insuffisant',
       }),
       null,
@@ -543,8 +552,11 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
     expect(sum.body).toMatchObject({
       count: 1,
       gross: 1000,
-      commission: 25,
-      net: 975,
+      total: 1050,
+      commission: 0,
+      serviceFee: 0,
+      serviceFeePaidByPayers: 50,
+      net: 1000,
       currencyCode: 'XOF',
     });
     const list = await api()
@@ -554,7 +566,10 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
     expect(list.body.items).toHaveLength(1);
     expect(list.body.items[0]).toMatchObject({
       amount: 1000,
-      net: 975,
+      total: 1050,
+      serviceFee: 50,
+      feeBearer: 'PAYER',
+      net: 1000,
       payer: 'Awa K',
     });
     await api()

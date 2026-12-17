@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { AccessService } from '../access/access.service';
@@ -18,6 +19,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { currentLanguage } from '../common/i18n/request-language';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
+import { UpdateServiceFeeSettingsDto } from './dto/service-fee-settings.dto';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
 import {
   organizationDisplaySelect,
@@ -212,6 +214,77 @@ export class OrganizationsService {
       data: { ...dto },
     });
     return this.findOne(userId, organizationId);
+  }
+
+  /**
+   * Frais de service : qui les paie (semences, boutique, billets) et taux du pays.
+   * Réservé à l'administrateur du ministère.
+   */
+  async getServiceFeeSettings(userId: string, organizationId: string) {
+    await this.access.assertOrgRole(userId, organizationId, [
+      BranchRoleType.ORG_ADMIN,
+    ]);
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: {
+        seedFeeBearer: true,
+        shopFeeBearer: true,
+        ticketFeeBearer: true,
+        country: {
+          select: {
+            seedServiceFeeRate: true,
+            shopServiceFeeRate: true,
+            ticketServiceFeeRate: true,
+            currencyCode: true,
+            currencySymbol: true,
+            currencyDecimals: true,
+          },
+        },
+      },
+    });
+    if (!org) throw new NotFoundException('Cette église est introuvable.');
+    return {
+      seedFeeBearer: org.seedFeeBearer,
+      shopFeeBearer: org.shopFeeBearer,
+      ticketFeeBearer: org.ticketFeeBearer,
+      rates: {
+        seed: Number(org.country.seedServiceFeeRate),
+        shop: Number(org.country.shopServiceFeeRate),
+        ticket: Number(org.country.ticketServiceFeeRate),
+      },
+      currencyCode: org.country.currencyCode,
+      currencySymbol: org.country.currencySymbol,
+      currencyDecimals: org.country.currencyDecimals,
+    };
+  }
+
+  async updateServiceFeeSettings(
+    userId: string,
+    organizationId: string,
+    dto: UpdateServiceFeeSettingsDto,
+  ) {
+    await this.access.assertOrgRole(userId, organizationId, [
+      BranchRoleType.ORG_ADMIN,
+    ]);
+    const data = {
+      ...(dto.seedFeeBearer ? { seedFeeBearer: dto.seedFeeBearer } : {}),
+      ...(dto.shopFeeBearer ? { shopFeeBearer: dto.shopFeeBearer } : {}),
+      ...(dto.ticketFeeBearer ? { ticketFeeBearer: dto.ticketFeeBearer } : {}),
+    };
+    if (Object.keys(data).length > 0) {
+      await this.prisma.organization.update({
+        where: { id: organizationId },
+        data,
+      });
+      await this.audit.log({
+        actorId: userId,
+        action: 'organization.service_fees.update',
+        entityType: 'organization',
+        entityId: organizationId,
+        data,
+      });
+    }
+    return this.getServiceFeeSettings(userId, organizationId);
   }
 
   /** Le logo doit être une image prête (JPEG, PNG ou WebP) envoyée par ce ministère. */

@@ -7,12 +7,7 @@ import {
   sanitizeNotification,
 } from './fineopay.adapter';
 import { isValidCallbackToken, presentedToken } from './callback-token';
-import {
-  newReceiptNumber,
-  newReference,
-  seedPeriodWhere,
-  splitCommission,
-} from './seed-rules';
+import { newReceiptNumber, newReference, seedPeriodWhere } from './seed-rules';
 
 describe('adaptateur FineoPay', () => {
   it('lit l’URL de paiement sous plusieurs formes et refuse http', () => {
@@ -165,15 +160,6 @@ describe('jeton de callback', () => {
 });
 
 describe('règles des semences', () => {
-  it('calcule la commission', () => {
-    expect(splitCommission(1000, 2.5, 0)).toEqual({ commission: 25, net: 975 });
-    expect(splitCommission(1000, null, 0)).toEqual({
-      commission: 0,
-      net: 1000,
-    });
-    expect(splitCommission(333, 3, 0)).toEqual({ commission: 10, net: 323 });
-  });
-
   it('génère des références uniques', () => {
     expect(newReference()).toMatch(/^ECL-[A-Z2-9]{8}-[A-Z2-9]{8}$/);
     expect(newReference()).not.toBe(newReference());

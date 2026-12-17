@@ -90,3 +90,25 @@ export class OrgSeedListQueryDto extends SeedListQueryDto {
   @IsIn(['SUCCEEDED', 'PENDING', 'FAILED', 'EXPIRED'])
   status?: 'SUCCEEDED' | 'PENDING' | 'FAILED' | 'EXPIRED';
 }
+
+/** Devis des frais de service (public) : avant de payer, détail prix / frais / total. */
+export class FeeQuoteQueryDto {
+  @ApiProperty({ description: 'Branche qui reçoit le paiement' })
+  @IsUUID()
+  branchId!: string;
+
+  @ApiProperty({ description: 'Prix (semence, article, billet)' })
+  @Type(() => Number)
+  @IsInt({ message: 'Le montant doit être un nombre entier.' })
+  @Min(1)
+  @Max(100_000_000)
+  amount!: number;
+
+  @ApiPropertyOptional({
+    enum: ['SEED', 'PURCHASE', 'TICKET'],
+    default: 'SEED',
+  })
+  @IsOptional()
+  @IsIn(['SEED', 'PURCHASE', 'TICKET'])
+  type?: 'SEED' | 'PURCHASE' | 'TICKET';
+}

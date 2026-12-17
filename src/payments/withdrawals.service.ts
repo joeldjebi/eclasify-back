@@ -21,6 +21,7 @@ import {
   OrgWithdrawalListQueryDto,
 } from './dto/withdrawals.dto';
 import { OrgSeedsService } from './org-seeds.service';
+import { computeWithdrawalFee } from './service-fee';
 import {
   ACTIVE_WITHDRAWAL_STATUSES,
   maskDestination,
@@ -55,6 +56,7 @@ export class WithdrawalsService {
             currencySymbol: true,
             currencyDecimals: true,
             minWithdrawalAmount: true,
+            withdrawalFeeRate: true,
           },
         },
       },
@@ -110,6 +112,7 @@ export class WithdrawalsService {
         org.country.minWithdrawalAmount === null
           ? null
           : Number(org.country.minWithdrawalAmount),
+      withdrawalFeeRate: Number(org.country.withdrawalFeeRate),
       verified: org.verificationStatus === VerificationStatus.VERIFIED,
       totals: {
         balance: sum('balance'),
@@ -171,6 +174,10 @@ export class WithdrawalsService {
         branchId: w.wallet.branch?.id ?? null,
         branch: w.wallet.branch?.name ?? null,
         amount: Number(w.amount),
+        // Anciens retraits (sans frais figés) : frais 0, net = montant
+        feeRate: Number(w.feeRate ?? 0),
+        feeAmount: Number(w.feeAmount ?? 0),
+        netAmount: Number(w.netAmount ?? w.amount),
         currencyCode: w.wallet.currencyCode,
         status: w.status,
         method: w.method,
@@ -240,6 +247,7 @@ export class WithdrawalsService {
                     select: {
                       currencyDecimals: true,
                       minWithdrawalAmount: true,
+                      withdrawalFeeRate: true,
                     },
                   },
                 },
@@ -270,6 +278,17 @@ export class WithdrawalsService {
           if (minimum && amount.lt(minimum)) {
             throw new BadRequestException(
               'Le montant est inférieur au minimum de retrait de votre pays.',
+            );
+          }
+          // Frais figés à la demande : le net versé = montant − frais
+          const fee = computeWithdrawalFee({
+            amount: amount.toNumber(),
+            ratePercent: Number(branch.organization.country.withdrawalFeeRate),
+            decimals: branch.organization.country.currencyDecimals,
+          });
+          if (fee.net <= 0) {
+            throw new BadRequestException(
+              'Le montant est trop faible : après les frais de retrait, il ne resterait rien à verser.',
             );
           }
           const wallet = await tx.wallet.findUnique({
@@ -305,6 +324,9 @@ export class WithdrawalsService {
             data: {
               walletId: wallet.id,
               amount,
+              feeRate: new Prisma.Decimal(fee.rate),
+              feeAmount: new Prisma.Decimal(fee.fee),
+              netAmount: new Prisma.Decimal(fee.net),
               method: dto.method,
               provider: dto.provider,
               destination,
@@ -353,6 +375,9 @@ export class WithdrawalsService {
       id: withdrawal.id,
       status: withdrawal.status,
       amount: Number(withdrawal.amount),
+      feeRate: Number(withdrawal.feeRate ?? 0),
+      feeAmount: Number(withdrawal.feeAmount ?? 0),
+      netAmount: Number(withdrawal.netAmount ?? withdrawal.amount),
     };
   }
 

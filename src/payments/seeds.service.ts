@@ -22,7 +22,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateSeedDto, MySeedListQueryDto } from './dto/seeds.dto';
 import { seedPeriodWhere } from './seed-rules';
 import { FineoPayClient } from './fineopay.client';
-import { formatMoney, newReference, splitCommission } from './seed-rules';
+import { formatMoney, newReference } from './seed-rules';
+import { ServiceFeeService } from './service-fee.service';
 import { presentSeed, SEED_INCLUDE } from './seeds.presenter';
 
 const UNAVAILABLE =
@@ -38,6 +39,7 @@ export class SeedsService {
     private readonly audit: AuditService,
     private readonly access: AccessService,
     private readonly config: ConfigService<Env, true>,
+    private readonly fees: ServiceFeeService,
   ) {}
 
   /** Église bénéficiaire et libellé de la cible d'une semence. */
@@ -56,6 +58,9 @@ export class SeedsService {
       id: true,
       name: true,
       verificationStatus: true,
+      seedFeeBearer: true,
+      shopFeeBearer: true,
+      ticketFeeBearer: true,
       country: true,
     } as const;
     if (dto.teachingId) {
@@ -131,7 +136,7 @@ export class SeedsService {
       throw new BadRequestException(target.notOpen);
     }
 
-    // Limites du pays
+    // Limites du pays (elles s'appliquent au PRIX, pas au total)
     const min = Number(country.minAmount);
     const max = Number(country.maxAmount);
     if (dto.amount < min) {
@@ -155,10 +160,12 @@ export class SeedsService {
         email: true,
       },
     });
-    const { commission, net } = splitCommission(
+    // Frais de service figés ici : FA sur le prix, payeur choisi par le ministère
+    const fee = this.fees.compute(
+      PaymentType.SEED,
       dto.amount,
-      country.commissionRate ? Number(country.commissionRate) : null,
-      country.currencyDecimals,
+      target.org,
+      country,
     );
     const ttlMs =
       this.config.get('FINEOPAY_PENDING_TTL_MINUTES', { infer: true }) * 60_000;
@@ -176,9 +183,14 @@ export class SeedsService {
         teachingId: target.teachingId,
         liveId: target.liveId,
         message: dto.message?.trim() || null,
-        commissionRate: country.commissionRate,
-        commissionAmount: commission,
-        netAmount: net,
+        // commissionRate / commissionAmount restent NULL : ancienne commission, historique seulement
+        serviceFeeRate: fee.rate,
+        serviceFeeAmount: fee.serviceFee,
+        feeBearer: fee.bearer,
+        totalAmount: fee.total,
+        netAmount: fee.net,
+        providerFeeRate: fee.providerFeeRate,
+        providerFeeEstimate: fee.providerFeeEstimate,
         expiresAt: new Date(Date.now() + ttlMs),
       },
     });
@@ -194,7 +206,7 @@ export class SeedsService {
 
     try {
       const checkout = await this.fineopay.createCheckout({
-        amount: dto.amount,
+        amount: fee.total, // montant total payé par le fidèle (prix + frais si le fidèle les paie)
         currency: country.currencyCode,
         reference: payment.reference,
         description: `Semence - ${target.title}`.slice(0, 120),
@@ -245,6 +257,9 @@ export class SeedsService {
       data: {
         reference: payment.reference,
         amount: dto.amount,
+        serviceFee: fee.serviceFee,
+        total: fee.total,
+        feeBearer: fee.bearer,
         currency: country.currencyCode,
         branchId: target.branchId,
       },

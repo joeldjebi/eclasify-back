@@ -147,6 +147,8 @@ export interface ParsedNotification {
   status: ProviderStatus;
   rawStatus?: string;
   amount?: number;
+  /** `fees` de FineoPay (callback et détail d'une transaction). Sens non confirmé (voir docs/fineopay-a-confirmer.md) : suivi seulement */
+  providerFee?: number;
   currency?: string;
   /** Référence de la transaction FineoPay (TRX…) ; à défaut, identifiant du lien */
   providerReference?: string;
@@ -181,6 +183,8 @@ export function parseNotification(body: unknown): ParsedNotification {
     'paid_amount',
   ]);
   const amount = amountText === undefined ? undefined : Number(amountText);
+  const feesText = pick(body, ['fees']);
+  const fees = feesText === undefined ? undefined : Number(feesText);
   const syncRef = pick(body, ['syncRef', 'sync_ref']);
   // Avec un syncRef, « reference » est celle de la transaction FineoPay (TRX…)
   const fineopayRef = pick(body, ['reference']);
@@ -205,6 +209,10 @@ export function parseNotification(body: unknown): ParsedNotification {
     rawStatus,
     amount:
       amount !== undefined && Number.isFinite(amount) ? amount : undefined,
+    providerFee:
+      fees !== undefined && Number.isFinite(fees) && fees >= 0
+        ? fees
+        : undefined,
     currency: pick(body, ['currency', 'currencyCode'])?.toUpperCase(),
     providerReference:
       syncRef || Object.keys(tx).length
@@ -230,6 +238,7 @@ export function sanitizeNotification(n: ParsedNotification): Json {
   return {
     status: n.rawStatus ?? null,
     amount: n.amount ?? null,
+    fees: n.providerFee ?? null,
     currency: n.currency ?? null,
     transactionId: n.providerReference ?? null,
     reason: n.reason?.slice(0, 200) ?? null,

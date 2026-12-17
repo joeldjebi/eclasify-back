@@ -58,3 +58,13 @@ documentation lue, seuls ces deux fichiers changent. Ce qui suit est la forme **
 Ce qui est indépendant de FineoPay et déjà testé (faux serveur local, `test/fineopay-seeds.e2e-spec.ts`) :
 référence unique, limites du pays, jeton obligatoire, idempotence, montant, jamais de retour en arrière,
 expiration à 2 h, reçu, e-mail, registre (net pour l'église, commission pour la plateforme).
+
+## Frais de service (lot 0)
+
+Le montant envoyé à FineoPay est `totalAmount` (prix + frais de service si le fidèle les paie ; le prix sinon). La
+notification et le détail de transaction contiennent `fees` : son SENS n'est pas confirmé (frais retenus sur le
+marchand, ou ajoutés au payeur par FineoPay ?). Il est donc seulement mémorisé (`payments.provider_fee_reported`)
+et jamais utilisé dans le registre. La part FineoPay du FA (FAF) est ESTIMÉE avec `countries.provider_fee_rate`
+(`payments.provider_fee_estimate`). À confirmer : sens de `fees`, et si le montant crédité à Eclesify est
+`amount − fees`. Une fois confirmé, on pourra écrire une écriture `PROVIDER_FEE` réelle et ne garder en
+`PLATFORM_COMMISSION` que le reste (CE).

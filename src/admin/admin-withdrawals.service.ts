@@ -52,6 +52,10 @@ const present = (w: ListRow) => ({
   createdAt: w.createdAt,
   status: w.status,
   amount: Number(w.amount),
+  // Anciens retraits (sans frais figés) : frais 0, net = montant
+  feeRate: Number(w.feeRate ?? 0),
+  feeAmount: Number(w.feeAmount ?? 0),
+  netAmount: Number(w.netAmount ?? w.amount),
   currencyCode: w.wallet.currencyCode,
   method: w.method,
   provider: w.provider,
@@ -197,6 +201,8 @@ export class AdminWithdrawalsService {
         select: {
           id: true,
           amount: true,
+          feeAmount: true,
+          netAmount: true,
           status: true,
           createdAt: true,
           paidAt: true,
@@ -218,7 +224,12 @@ export class AdminWithdrawalsService {
         reserved: reservedAmount,
       },
       ledger: entries.map((e) => ({ ...e, amount: Number(e.amount) })),
-      previous: previous.map((p) => ({ ...p, amount: Number(p.amount) })),
+      previous: previous.map((p) => ({
+        ...p,
+        amount: Number(p.amount),
+        feeAmount: Number(p.feeAmount ?? 0),
+        netAmount: Number(p.netAmount ?? p.amount),
+      })),
     };
   }
 
@@ -297,6 +308,7 @@ export class AdminWithdrawalsService {
       'withdrawal.pay',
       {
         from: [WithdrawalStatus.APPROVED],
+        collectFee: true,
         data: {
           status: WithdrawalStatus.PAID,
           providerReference,

@@ -10,6 +10,7 @@ import {
   OrgWithdrawalsController,
   SeedsController,
 } from './payments.controller';
+import { ServiceFeeService } from './service-fee.service';
 import { SeedsService } from './seeds.service';
 import { WithdrawalsService } from './withdrawals.service';
 
@@ -25,6 +26,7 @@ import { WithdrawalsService } from './withdrawals.service';
   providers: [
     FineoPayClient,
     SeedsService,
+    ServiceFeeService,
     OrgSeedsService,
     WithdrawalsService,
     PaymentCallbackService,

@@ -22,7 +22,19 @@ export interface SeedView {
   id: string;
   reference: string;
   status: string;
+  /** Prix de la semence (hors frais de service) */
   amount: number;
+  /** Prix de la semence (même valeur que `amount`) */
+  price: number;
+  /** Frais de service (0 pour un ancien paiement) */
+  serviceFee: number;
+  serviceFeeRate: number | null;
+  /** Montant à payer / payé par le fidèle (= montant envoyé à FineoPay) */
+  total: number;
+  /** Montant reçu par l'église */
+  netAmount: number;
+  /** Qui paie les frais : PAYER (le fidèle), ORGANIZATION (le ministère) ; null pour un ancien paiement */
+  feeBearer: 'PAYER' | 'ORGANIZATION' | null;
   currencyCode: string;
   currencySymbol: string;
   message: string | null;
@@ -41,7 +53,10 @@ export interface SeedView {
   receipt: {
     number: string;
     issuedAt: Date;
+    /** Montant payé par le fidèle (total) */
     amount: number;
+    price: number;
+    serviceFee: number;
     currencyCode: string;
     currencySymbol: string;
     organization: string;
@@ -59,12 +74,20 @@ export function presentSeed(p: SeedRow): SeedView {
       ? { type: 'LIVE' as const, id: p.live.id, title: p.live.title }
       : { type: 'ORGANIZATION' as const, id: org.id, title: org.name };
   const amount = Number(p.amount);
+  const serviceFee = Number(p.serviceFeeAmount ?? 0);
+  const total = p.totalAmount === null ? amount : Number(p.totalAmount);
   const succeeded = p.status === 'SUCCEEDED' && p.receiptNumber;
   return {
     id: p.id,
     reference: p.reference,
     status: p.status,
     amount,
+    price: amount,
+    serviceFee,
+    serviceFeeRate: p.serviceFeeRate === null ? null : Number(p.serviceFeeRate),
+    total,
+    netAmount: Number(p.netAmount ?? amount),
+    feeBearer: p.feeBearer,
     currencyCode: p.currencyCode,
     currencySymbol: p.country.currencySymbol,
     message: p.message,
@@ -80,7 +103,9 @@ export function presentSeed(p: SeedRow): SeedView {
       ? {
           number: p.receiptNumber!,
           issuedAt: p.paidAt ?? p.updatedAt,
-          amount,
+          amount: total,
+          price: amount,
+          serviceFee,
           currencyCode: p.currencyCode,
           currencySymbol: p.country.currencySymbol,
           organization: org.name,
