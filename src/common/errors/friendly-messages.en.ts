@@ -70,6 +70,66 @@ export const EN_MESSAGES: Record<string, string> = {
   'Paiement introuvable.': 'Payment not found.',
   'Montant incohérent.': 'Amount mismatch.',
   'Notification non autorisée.': 'Notification not authorized.',
+  // ── Boutique ──
+  'Vous n’avez pas les droits sur la boutique de cette église.':
+    'You don’t have access to this church’s shop.',
+  'Vous n’avez pas les droits sur le stock de cette église.':
+    'You don’t have access to this church’s stock.',
+  'Vous n’avez pas les droits sur les commandes de cette église.':
+    'You don’t have access to this church’s orders.',
+  'Vous n’avez pas les droits sur les commandes de cette branche.':
+    'You don’t have access to this branch’s orders.',
+  'Vous n’avez pas les droits sur le stock de cette branche.':
+    'You don’t have access to this branch’s stock.',
+  'Ce produit est introuvable.': 'This product could not be found.',
+  'Le prix doit être un nombre entier dans la devise de votre pays.':
+    'The price must be a whole number in your country’s currency.',
+  'Le prix ne peut pas avoir plus de 3 décimales.':
+    'The price can’t have more than 3 decimal places.',
+  'Ajoutez de 1 à 3 photos envoyées depuis votre boutique.':
+    'Add 1 to 3 photos uploaded from your shop.',
+  'Les messages et séries liés doivent appartenir à votre ministère.':
+    'Linked messages and series must belong to your ministry.',
+  'Pour publier, ajoutez au moins une photo et une variante active.':
+    'To publish, add at least one photo and one active variant.',
+  'Ce produit a déjà été commandé : archivez-le plutôt que de le supprimer.':
+    'This product has already been ordered: archive it instead of deleting it.',
+  'Un produit ne peut pas avoir plus de 30 variantes.':
+    'A product can’t have more than 30 variants.',
+  'Cette variante est introuvable.': 'This variant could not be found.',
+  'Un produit publié doit garder au moins une variante active.':
+    'A published product must keep at least one active variant.',
+  'Un produit doit avoir au moins une variante.':
+    'A product must have at least one variant.',
+  'Cette variante a déjà été commandée : désactivez-la plutôt que de la supprimer.':
+    'This variant has already been ordered: deactivate it instead of deleting it.',
+  'Cette branche est introuvable.': 'This branch could not be found.',
+  'L’ajustement ne peut pas être nul.': 'The adjustment can’t be zero.',
+  'Stock disponible insuffisant pour ce retrait.':
+    'Not enough available stock for this removal.',
+  'Ce produit n’est plus disponible.': 'This product is no longer available.',
+  'Cette église ne peut pas recevoir de commandes pour le moment.':
+    'This church can’t receive orders right now.',
+  'Vous pouvez commander 3 exemplaire(s) au maximum.':
+    'You can order 3 item(s) at most.',
+  'Choisissez une branche de retrait de cette église.':
+    'Choose a pickup branch of this church.',
+  'Stock insuffisant dans cette branche. Choisissez une quantité plus petite ou une autre branche.':
+    'Not enough stock in this branch. Choose a smaller quantity or another branch.',
+  'Beaucoup de commandes en même temps. Réessayez dans un instant.':
+    'Many orders at the same time. Please try again in a moment.',
+  'Cette commande est introuvable.': 'This order could not be found.',
+  'Cette commande n’est pas à préparer (elle est déjà prête, retirée ou non payée).':
+    'This order isn’t waiting to be prepared (it is already ready, picked up or unpaid).',
+  'Saisissez le code de retrait ou scannez le QR.':
+    'Enter the pickup code or scan the QR code.',
+  'Aucune commande ne correspond à ce retrait. Vérifiez le code ou scannez à nouveau.':
+    'No order matches this pickup. Check the code or scan again.',
+  'Cette commande se retire dans une autre branche.':
+    'This order is picked up at another branch.',
+  'Cette commande a déjà été retirée.':
+    'This order has already been picked up.',
+
   // ── Notifications push ──
   'Notification introuvable.': 'Notification not found.',
   // ── Mot de passe oublié et vérification de l'e-mail ──

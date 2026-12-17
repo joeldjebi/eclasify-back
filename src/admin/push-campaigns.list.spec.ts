@@ -26,7 +26,7 @@ describe('PushCampaignsService.list', () => {
     const { service, findMany } = setup();
     await service.list(query({}));
     const args = findMany.mock.calls[0][0] as Record<string, unknown>;
-    expect(args.where).toEqual({});
+    expect(args.where).toEqual({ kind: { not: 'TRANSACTIONAL' } });
     expect(args.orderBy).toEqual([{ createdAt: 'desc' }]);
   });
 
@@ -45,7 +45,7 @@ describe('PushCampaignsService.list', () => {
     );
     const args = findMany.mock.calls[0][0] as Record<string, unknown>;
     expect(args.where).toEqual({
-      kind: { not: 'MANUAL' },
+      kind: { in: ['AUTO', 'AUTO_DISCOVERY'] },
       status: 'DONE',
       OR: [
         { title: { contains: 'culte', mode: 'insensitive' } },

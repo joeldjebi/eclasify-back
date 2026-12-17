@@ -23,7 +23,7 @@ Spécification OpenAPI : https://devsandbox.fineopay.com/api-spec.yaml
 
 ### Ce que fait l'API Eclesify
 Le callback n'est qu'un signal. Un succès n'est retenu qu'après `GET /transactions/{reference}` avec notre clé :
-statut `success`, sens `cashin`, même montant, `payLink.redirectUrl` contenant `/semer/retour/<id du paiement>`
+statut `success`, sens `cashin`, même montant, `payLink.redirectUrl` contenant le chemin de retour du TYPE de paiement et son identifiant (`/semer/retour/<id>` pour une semence, `/boutique/retour/<id>` pour une commande boutique ; voir `src/payments/return-path.ts`, un type n'accepte jamais le chemin de l'autre)
 (preuve que la transaction a été payée sur NOTRE lien), et transaction pas déjà rattachée à un autre paiement.
 
 ---

@@ -320,8 +320,11 @@ export class PushCampaignsService {
 
   async list(query: PushCampaignListQueryDto) {
     const where: Prisma.PushCampaignWhereInput = {};
+    // Les messages ciblés (commandes boutique) ne sont jamais listés : ce ne sont pas des campagnes
     if (query.kind === 'manual') where.kind = 'MANUAL';
-    if (query.kind === 'auto') where.kind = { not: 'MANUAL' };
+    else if (query.kind === 'auto') {
+      where.kind = { in: ['AUTO', 'AUTO_DISCOVERY'] };
+    } else where.kind = { not: 'TRANSACTIONAL' };
     if (query.status) where.status = query.status;
     const q = query.q?.trim();
     if (q) {

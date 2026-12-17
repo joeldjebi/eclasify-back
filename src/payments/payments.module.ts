@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AccessModule } from '../access/access.module';
+import { PushModule } from '../push/push.module';
+import { ShopNotifier } from '../shop/shop-notifier';
 import { FineoPayClient } from './fineopay.client';
 import { OrgSeedsService } from './org-seeds.service';
 import { PaymentCallbackService } from './payment-callback.service';
@@ -16,7 +18,7 @@ import { WithdrawalsService } from './withdrawals.service';
 
 /** Semences : paiement par FineoPay, callback, reçus, expiration et vue de l'église. */
 @Module({
-  imports: [AccessModule],
+  imports: [AccessModule, PushModule],
   controllers: [
     SeedsController,
     OrgSeedsController,
@@ -31,7 +33,14 @@ import { WithdrawalsService } from './withdrawals.service';
     WithdrawalsService,
     PaymentCallbackService,
     PaymentExpiryService,
+    ShopNotifier,
   ],
-  exports: [PaymentExpiryService],
+  exports: [
+    PaymentExpiryService,
+    FineoPayClient,
+    ServiceFeeService,
+    OrgSeedsService,
+    ShopNotifier,
+  ],
 })
 export class PaymentsModule {}

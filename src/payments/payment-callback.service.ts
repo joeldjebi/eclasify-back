@@ -28,6 +28,12 @@ import { FineoPayClient } from './fineopay.client';
 import { renderSeedReceipt } from '../mail/templates';
 import { isAppLanguage } from '../common/i18n/language';
 import { formatMoney, newReceiptNumber } from './seed-rules';
+import { returnPathFor } from './return-path';
+import {
+  releaseOrderOfPayment,
+  settleOrderPaid,
+} from '../shop/order-settlement';
+import { ShopNotifier } from '../shop/shop-notifier';
 
 export interface CallbackResult {
   received: true;
@@ -64,6 +70,7 @@ export class PaymentCallbackService {
     private readonly fineopay: FineoPayClient,
     private readonly audit: AuditService,
     private readonly mail: MailService,
+    private readonly shop?: ShopNotifier,
   ) {}
 
   /** Traite une notification déjà authentifiée (jeton vérifié par le contrôleur). */
@@ -176,7 +183,8 @@ export class PaymentCallbackService {
           HttpStatus.SERVICE_UNAVAILABLE,
         );
       }
-      const returnPath = `/semer/retour/${payment.id}`;
+      // Adresse de retour propre au type de paiement (semence : /semer/retour/, boutique : /boutique/retour/)
+      const returnPath = returnPathFor(payment.type, payment.id);
       if (check.status !== 'SUCCEEDED') {
         return notConfirmed('statut', { providerStatus: check.status });
       }
@@ -227,6 +235,9 @@ export class PaymentCallbackService {
         },
       });
       if (n.status === 'SUCCEEDED') void this.sendReceipt(payment.id);
+      if (payment.type === PaymentType.PURCHASE && this.shop) {
+        void this.shop.afterPayment(payment.id, n.status === 'SUCCEEDED');
+      }
     }
     return {
       received: true,
@@ -303,6 +314,20 @@ export class PaymentCallbackService {
         where: { id: paymentId },
       });
       if (moved.count === 0) return { changed: false, status: p.status };
+      // Boutique : la commande passe PAID (code de retrait, stock confirmé) dans la MÊME transaction
+      if (p.type === PaymentType.PURCHASE) {
+        const settled = await settleOrderPaid(tx, p.id);
+        if (settled?.oversold) {
+          await tx.auditLog.create({
+            data: {
+              action: 'shop.order.oversold',
+              entityType: 'Order',
+              entityId: settled.orderId,
+              data: { paymentId: p.id },
+            },
+          });
+        }
+      }
 
       const amount = Number(p.amount);
       const isNew =
@@ -394,19 +419,30 @@ export class PaymentCallbackService {
   }
 
   private async fail(paymentId: string, n: ParsedNotification) {
-    const moved = await this.prisma.payment.updateMany({
-      where: { id: paymentId, status: { in: CAN_FAIL } },
-      data: {
-        status: PaymentStatus.FAILED,
-        failureReason: (n.rawStatus ?? 'failed').toLowerCase().slice(0, 60),
-        providerPayload: sanitizeNotification(n) as Prisma.InputJsonValue,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const moved = await tx.payment.updateMany({
+        where: { id: paymentId, status: { in: CAN_FAIL } },
+        data: {
+          status: PaymentStatus.FAILED,
+          failureReason: (n.rawStatus ?? 'failed').toLowerCase().slice(0, 60),
+          providerPayload: sanitizeNotification(n) as Prisma.InputJsonValue,
+        },
+      });
+      const p = await tx.payment.findUniqueOrThrow({
+        where: { id: paymentId },
+        select: { status: true, type: true },
+      });
+      // Boutique : paiement échoué, la commande est annulée et le stock rendu (une seule fois)
+      if (moved.count > 0 && p.type === PaymentType.PURCHASE) {
+        await releaseOrderOfPayment(
+          tx,
+          paymentId,
+          'CANCELLED',
+          'payment_failed',
+        );
+      }
+      return { changed: moved.count > 0, status: p.status };
     });
-    const p = await this.prisma.payment.findUniqueOrThrow({
-      where: { id: paymentId },
-      select: { status: true },
-    });
-    return { changed: moved.count > 0, status: p.status };
   }
 
   /** E-mail de reçu (si le fidèle a une adresse e-mail) ; n'échoue jamais le callback. */

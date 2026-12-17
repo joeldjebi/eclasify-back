@@ -9,6 +9,7 @@ import { AuditService } from '../common/audit/audit.service';
 import { Env, NodeEnv } from '../config/env.validation';
 import { PaymentStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { releaseExpiredReservations } from '../shop/order-settlement';
 
 const INTERVAL_MS = 10 * 60_000;
 
@@ -45,8 +46,18 @@ export class PaymentExpiryService
     }
   }
 
-  /** Passe en EXPIRED les paiements INITIATED/PENDING plus anciens que le délai ; renvoie leur nombre. */
+  /** Passe en EXPIRED les paiements INITIATED/PENDING plus anciens que le délai ; renvoie leur nombre.
+   * Libère aussi le stock des commandes boutique dont la réservation (30 min) est dépassée. */
   async expireStale(now = new Date()): Promise<number> {
+    const released = await releaseExpiredReservations(this.prisma, now);
+    if (released > 0) {
+      this.logger.log(`${released} réservation(s) boutique libérée(s).`);
+      await this.audit.log({
+        action: 'shop.reservations.released',
+        entityType: 'Order',
+        data: { count: released },
+      });
+    }
     const ttl = this.config.get('FINEOPAY_PENDING_TTL_MINUTES', {
       infer: true,
     });

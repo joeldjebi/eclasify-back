@@ -16,42 +16,42 @@ datasource db {
 // ─────────────────────────────────────────────
 
 model Country {
-  id                   String    @id @default(uuid()) @db.Uuid
-  iso2                 String    @unique @db.Char(2)
-  iso3                 String    @unique @db.Char(3)
+  id                   String             @id @default(uuid()) @db.Uuid
+  iso2                 String             @unique @db.Char(2)
+  iso3                 String             @unique @db.Char(3)
   name                 String
-  nameEn               String?   @map("name_en") // nom anglais (repli sur name s'il est vide)
-  phoneCode            String    @map("phone_code") // ex : "+225"
-  phoneLength          Int       @map("phone_length") // nombre de chiffres du numéro national
-  currencyCode         String    @map("currency_code") @db.Char(3) // ex : "XOF"
-  currencySymbol       String    @map("currency_symbol") // ex : "FCFA"
-  currencyDecimals     Int       @default(0) @map("currency_decimals")
+  nameEn               String?            @map("name_en") // nom anglais (repli sur name s'il est vide)
+  phoneCode            String             @map("phone_code") // ex : "+225"
+  phoneLength          Int                @map("phone_length") // nombre de chiffres du numéro national
+  currencyCode         String             @map("currency_code") @db.Char(3) // ex : "XOF"
+  currencySymbol       String             @map("currency_symbol") // ex : "FCFA"
+  currencyDecimals     Int                @default(0) @map("currency_decimals")
   timezone             String // ex : "Africa/Abidjan"
-  defaultLocale        String    @default("fr") @map("default_locale")
+  defaultLocale        String             @default("fr") @map("default_locale")
   flag                 String?
   // Numéros d'aide affichés en cas de détresse (facultatif, saisi par le Super Admin) :
   // [{ "label": "…", "labelEn": "…", "phone": "…" }]
-  helpLines            Json?     @map("help_lines")
-  suggestedAmounts     Decimal[] @map("suggested_amounts") @db.Decimal(18, 2)
-  minAmount            Decimal   @map("min_amount") @db.Decimal(18, 2)
-  maxAmount            Decimal   @map("max_amount") @db.Decimal(18, 2)
+  helpLines            Json?              @map("help_lines")
+  suggestedAmounts     Decimal[]          @map("suggested_amounts") @db.Decimal(18, 2)
+  minAmount            Decimal            @map("min_amount") @db.Decimal(18, 2)
+  maxAmount            Decimal            @map("max_amount") @db.Decimal(18, 2)
   // OBSOLÈTE : ancienne commission déduite ; plus lue pour calculer un paiement (historique seulement)
-  commissionRate       Decimal?  @map("commission_rate") @db.Decimal(5, 2)
+  commissionRate       Decimal?           @map("commission_rate") @db.Decimal(5, 2)
   // Frais de service (FA) par type de paiement, en % du prix, réglés par le Super Admin pour ce pays
-  seedServiceFeeRate   Decimal   @default(5) @map("seed_service_fee_rate") @db.Decimal(5, 2) // semences
-  shopServiceFeeRate   Decimal   @default(7) @map("shop_service_fee_rate") @db.Decimal(5, 2) // boutique (PURCHASE)
-  ticketServiceFeeRate Decimal   @default(10) @map("ticket_service_fee_rate") @db.Decimal(5, 2) // billets (TICKET)
+  seedServiceFeeRate   Decimal            @default(5) @map("seed_service_fee_rate") @db.Decimal(5, 2) // semences
+  shopServiceFeeRate   Decimal            @default(7) @map("shop_service_fee_rate") @db.Decimal(5, 2) // boutique (PURCHASE)
+  ticketServiceFeeRate Decimal            @default(10) @map("ticket_service_fee_rate") @db.Decimal(5, 2) // billets (TICKET)
   // Frais de retrait, en % du montant retiré (déduits du net versé au ministère)
-  withdrawalFeeRate    Decimal   @default(0) @map("withdrawal_fee_rate") @db.Decimal(5, 2)
+  withdrawalFeeRate    Decimal            @default(0) @map("withdrawal_fee_rate") @db.Decimal(5, 2)
   // Qui paie les frais FineoPay : PAYER (le fidèle, compte actuel) = aucun frais de service Eclesify
   providerFeesPaidBy   ProviderFeesPaidBy @default(PAYER) @map("provider_fees_paid_by")
   // Taux FineoPay ESTIMÉ en % (suivi seulement : FA = frais FineoPay + commission Eclesify)
-  providerFeeRate      Decimal?  @map("provider_fee_rate") @db.Decimal(5, 2)
+  providerFeeRate      Decimal?           @map("provider_fee_rate") @db.Decimal(5, 2)
   // Montant minimum d'un retrait dans ce pays (devise du pays) ; vide = pas de minimum
-  minWithdrawalAmount  Decimal?  @map("min_withdrawal_amount") @db.Decimal(18, 2)
-  isActive             Boolean   @default(false) @map("is_active")
-  createdAt            DateTime  @default(now()) @map("created_at")
-  updatedAt            DateTime  @updatedAt @map("updated_at")
+  minWithdrawalAmount  Decimal?           @map("min_withdrawal_amount") @db.Decimal(18, 2)
+  isActive             Boolean            @default(false) @map("is_active")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
 
   paymentMethods CountryPaymentMethod[]
   organizations  Organization[]
@@ -155,6 +155,10 @@ model User {
   teachingDownloads    TeachingDownload[]
   playbackProgress     PlaybackProgress[]
   payments             Payment[]
+  productsCreated      Product[]          @relation("ProductCreator")
+  productsHidden       Product[]          @relation("ProductHiddenBy")
+  orders               Order[]            @relation("OrderBuyer")
+  ordersPickedUp       Order[]            @relation("OrderPickedUpBy")
   withdrawalsRequested Withdrawal[]       @relation("WithdrawalRequester")
   withdrawalsApproved  Withdrawal[]       @relation("WithdrawalApprover")
   withdrawalsPaid      Withdrawal[]       @relation("WithdrawalPayer")
@@ -391,6 +395,8 @@ model Organization {
   lives           LiveStream[]
   prayerRequests  PrayerRequest[]
   prayerWallPosts PrayerWallPost[]
+  products        Product[]
+  orders          Order[]
 
   @@index([verificationStatus])
   @@map("organizations")
@@ -431,16 +437,18 @@ model Branch {
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  parent       Branch?      @relation("BranchTree", fields: [parentId], references: [id])
-  children     Branch[]     @relation("BranchTree")
-  roles        BranchRole[]
-  series       Series[]
-  teachings    Teaching[]
-  follows      Follow[]
-  payments     Payment[]
-  wallet       Wallet?
-  lives        LiveStream[]
+  organization  Organization   @relation(fields: [organizationId], references: [id])
+  parent        Branch?        @relation("BranchTree", fields: [parentId], references: [id])
+  children      Branch[]       @relation("BranchTree")
+  roles         BranchRole[]
+  series        Series[]
+  teachings     Teaching[]
+  follows       Follow[]
+  payments      Payment[]
+  wallet        Wallet?
+  productStocks ProductStock[]
+  orders        Order[]
+  lives         LiveStream[]
 
   @@index([organizationId])
   @@index([parentId])
@@ -569,6 +577,7 @@ model Series {
   batchDrafts SeriesBatchDraft[]
   shares      Share[]
   testimonies Testimony[]
+  products    ProductSeries[]
 
   @@map("series")
 }
@@ -650,6 +659,7 @@ model Teaching {
   themes           TeachingTheme[]
   progress         PlaybackProgress[]
   payments         Payment[]
+  products         ProductTeaching[]
   comments         Comment[]
   featured         FeaturedTeaching?
   collectionItems  FeaturedCollectionItem[]
@@ -959,44 +969,44 @@ enum PaymentStatus {
 }
 
 model Payment {
-  id                  String            @id @default(uuid()) @db.Uuid
-  reference           String            @unique // référence unique envoyée à FineoPay
+  id                  String              @id @default(uuid()) @db.Uuid
+  reference           String              @unique // référence unique envoyée à FineoPay
   type                PaymentType
-  status              PaymentStatus     @default(INITIATED)
-  amount              Decimal           @db.Decimal(18, 2) // PRIX (semence, article, billet), hors frais de service
-  currencyCode        String            @map("currency_code") @db.Char(3)
-  countryId           String            @map("country_id") @db.Uuid
-  branchId            String            @map("branch_id") @db.Uuid // branche bénéficiaire
-  payerId             String?           @map("payer_id") @db.Uuid
-  payerPhone          String?           @map("payer_phone")
-  paymentMethodId     String?           @map("payment_method_id") @db.Uuid
-  teachingId          String?           @map("teaching_id") @db.Uuid // type SEED : message visé
-  liveId              String?           @map("live_id") @db.Uuid // type SEED : live visé
+  status              PaymentStatus       @default(INITIATED)
+  amount              Decimal             @db.Decimal(18, 2) // PRIX (semence, article, billet), hors frais de service
+  currencyCode        String              @map("currency_code") @db.Char(3)
+  countryId           String              @map("country_id") @db.Uuid
+  branchId            String              @map("branch_id") @db.Uuid // branche bénéficiaire
+  payerId             String?             @map("payer_id") @db.Uuid
+  payerPhone          String?             @map("payer_phone")
+  paymentMethodId     String?             @map("payment_method_id") @db.Uuid
+  teachingId          String?             @map("teaching_id") @db.Uuid // type SEED : message visé
+  liveId              String?             @map("live_id") @db.Uuid // type SEED : live visé
   message             String? // message optionnel au prédicateur
-  providerReference   String?           @unique @map("provider_reference")
-  providerPayload     Json?             @map("provider_payload") // dernière notification FineoPay (jamais de données de carte)
-  checkoutUrl         String?           @map("checkout_url") // page de paiement FineoPay
+  providerReference   String?             @unique @map("provider_reference")
+  providerPayload     Json?               @map("provider_payload") // dernière notification FineoPay (jamais de données de carte)
+  checkoutUrl         String?             @map("checkout_url") // page de paiement FineoPay
   // Ancienne commission : conservée pour l'historique, NULL pour les paiements créés avec les frais de service
-  commissionRate      Decimal?          @map("commission_rate") @db.Decimal(5, 2)
-  commissionAmount    Decimal?          @map("commission_amount") @db.Decimal(18, 2)
-  netAmount           Decimal?          @map("net_amount") @db.Decimal(18, 2) // pour l'église : prix (fidèle paie) ou prix − FA (ministère paie)
+  commissionRate      Decimal?            @map("commission_rate") @db.Decimal(5, 2)
+  commissionAmount    Decimal?            @map("commission_amount") @db.Decimal(18, 2)
+  netAmount           Decimal?            @map("net_amount") @db.Decimal(18, 2) // pour l'église : prix (fidèle paie) ou prix − FA (ministère paie)
   // Frais de service (FA), figés à la création ; NULL = ancien paiement (logique commission)
-  serviceFeeRate      Decimal?          @map("service_fee_rate") @db.Decimal(5, 2)
-  serviceFeeAmount    Decimal?          @map("service_fee_amount") @db.Decimal(18, 2) // FA = prix × taux, arrondi au franc supérieur
-  feeBearer           ServiceFeeBearer? @map("fee_bearer")
-  totalAmount         Decimal?          @map("total_amount") @db.Decimal(18, 2) // montant envoyé à FineoPay (prix + FA si le fidèle paie)
+  serviceFeeRate      Decimal?            @map("service_fee_rate") @db.Decimal(5, 2)
+  serviceFeeAmount    Decimal?            @map("service_fee_amount") @db.Decimal(18, 2) // FA = prix × taux, arrondi au franc supérieur
+  feeBearer           ServiceFeeBearer?   @map("fee_bearer")
+  totalAmount         Decimal?            @map("total_amount") @db.Decimal(18, 2) // montant envoyé à FineoPay (prix + FA si le fidèle paie)
   // Suivi : part FineoPay du FA (FAF). Estimée à la création (taux du pays) ; `fees` renvoyés par FineoPay si présents
-  providerFeeRate     Decimal?          @map("provider_fee_rate") @db.Decimal(5, 2)
+  providerFeeRate     Decimal?            @map("provider_fee_rate") @db.Decimal(5, 2)
   // Mode des frais FineoPay figé à la création (NULL = paiement antérieur au réglage)
   providerFeesPaidBy  ProviderFeesPaidBy? @map("provider_fees_paid_by")
-  providerFeeEstimate Decimal?          @map("provider_fee_estimate") @db.Decimal(18, 2)
-  providerFeeReported Decimal?          @map("provider_fee_reported") @db.Decimal(18, 2)
-  receiptNumber       String?           @unique @map("receipt_number") // reçu, émis au succès
-  failureReason       String?           @map("failure_reason")
-  expiresAt           DateTime?         @map("expires_at")
-  paidAt              DateTime?         @map("paid_at")
-  createdAt           DateTime          @default(now()) @map("created_at")
-  updatedAt           DateTime          @updatedAt @map("updated_at")
+  providerFeeEstimate Decimal?            @map("provider_fee_estimate") @db.Decimal(18, 2)
+  providerFeeReported Decimal?            @map("provider_fee_reported") @db.Decimal(18, 2)
+  receiptNumber       String?             @unique @map("receipt_number") // reçu, émis au succès
+  failureReason       String?             @map("failure_reason")
+  expiresAt           DateTime?           @map("expires_at")
+  paidAt              DateTime?           @map("paid_at")
+  createdAt           DateTime            @default(now()) @map("created_at")
+  updatedAt           DateTime            @updatedAt @map("updated_at")
 
   country       Country               @relation(fields: [countryId], references: [id])
   branch        Branch                @relation(fields: [branchId], references: [id])
@@ -1005,6 +1015,7 @@ model Payment {
   teaching      Teaching?             @relation(fields: [teachingId], references: [id])
   live          LiveStream?           @relation(fields: [liveId], references: [id], onDelete: SetNull)
   ledgerEntries LedgerEntry[]
+  order         Order?
 
   @@index([branchId, status])
   @@index([payerId])
@@ -1574,6 +1585,7 @@ enum PushCampaignKind {
   MANUAL // envoyée depuis la console Super Admin
   AUTO // automatique : publication / live d'une église ou d'un prédicateur suivi
   AUTO_DISCOVERY // automatique : fidèle sans abonnement, églises/prédicateurs les plus suivis
+  TRANSACTIONAL // message à un seul fidèle (ex : commande boutique) ; absent de la liste du Super Admin
 }
 
 // Notification push : envoyée par le Super Admin, ou automatique (publication, direct)
@@ -1646,4 +1658,182 @@ model PushCampaignOpen {
 
   @@unique([campaignId, userId])
   @@map("push_campaign_opens")
+}
+
+// ─────────────────────────────────────────────
+// Boutique (biens physiques, retrait à l'église)
+// ─────────────────────────────────────────────
+
+enum ProductCategory {
+  BOOK
+  MAGAZINE
+  MUSIC // CD, clé USB…
+  BIBLE
+  CLOTHING
+  OTHER
+}
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT // stock réservé, paiement en attente
+  PAID // payée : à préparer
+  READY // prête au retrait
+  PICKED_UP // retirée par l'acheteur
+  CANCELLED // paiement échoué
+  EXPIRED // réservation ou paiement expiré
+}
+
+// Produit d'un ministère ; le prix est porté par les variantes, le stock par (variante, branche)
+model Product {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  title          String          @db.VarChar(160)
+  description    String?
+  category       ProductCategory @default(OTHER)
+  images         String[] // clés de stockage ordonnées (1 à 6) ; la 1re est la photo principale
+  status         ProductStatus   @default(DRAFT)
+  maxPerOrder    Int?            @map("max_per_order") // quantité maximale par commande (vide = pas de limite)
+  publishedAt    DateTime?       @map("published_at")
+  // Masqué par le Super Admin (modération), avec motif
+  hiddenAt       DateTime?       @map("hidden_at")
+  hiddenReason   String?         @map("hidden_reason") @db.VarChar(500)
+  hiddenById     String?         @map("hidden_by_id") @db.Uuid
+  createdById    String?         @map("created_by_id") @db.Uuid
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id])
+  hiddenBy     User?             @relation("ProductHiddenBy", fields: [hiddenById], references: [id], onDelete: SetNull)
+  createdBy    User?             @relation("ProductCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  variants     ProductVariant[]
+  teachings    ProductTeaching[]
+  series       ProductSeries[]
+
+  @@index([organizationId, status])
+  @@index([status, hiddenAt])
+  @@map("products")
+}
+
+model ProductTeaching {
+  productId  String @map("product_id") @db.Uuid
+  teachingId String @map("teaching_id") @db.Uuid
+
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  teaching Teaching @relation(fields: [teachingId], references: [id], onDelete: Cascade)
+
+  @@id([productId, teachingId])
+  @@index([teachingId])
+  @@map("product_teachings")
+}
+
+model ProductSeries {
+  productId String @map("product_id") @db.Uuid
+  seriesId  String @map("series_id") @db.Uuid
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  series  Series  @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+
+  @@id([productId, seriesId])
+  @@index([seriesId])
+  @@map("product_series")
+}
+
+model ProductVariant {
+  id        String   @id @default(uuid()) @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  name      String   @db.VarChar(80) // « Standard », « Taille M », « Relié »…
+  price     Decimal  @db.Decimal(18, 2) // devise du pays du ministère
+  isActive  Boolean  @default(true) @map("is_active")
+  position  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  product    Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  stocks     ProductStock[]
+  orderItems OrderItem[]
+
+  @@index([productId, position])
+  @@map("product_variants")
+}
+
+// Stock d'une variante dans une branche : `quantity` = disponible, `reserved` = en commandes non payées
+model ProductStock {
+  id        String   @id @default(uuid()) @db.Uuid
+  variantId String   @map("variant_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  quantity  Int      @default(0)
+  reserved  Int      @default(0)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  branch  Branch         @relation(fields: [branchId], references: [id])
+
+  @@unique([variantId, branchId])
+  @@index([branchId])
+  @@map("product_stocks")
+}
+
+// Commande boutique (retrait à l'église, dans la branche choisie)
+model Order {
+  id             String      @id @default(uuid()) @db.Uuid
+  number         String      @unique // lisible : CMD-XXXXXX
+  buyerId        String      @map("buyer_id") @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  branchId       String      @map("branch_id") @db.Uuid // branche de retrait
+  status         OrderStatus @default(PENDING_PAYMENT)
+  subtotal       Decimal     @db.Decimal(18, 2)
+  serviceFee     Decimal     @default(0) @map("service_fee") @db.Decimal(18, 2)
+  total          Decimal     @db.Decimal(18, 2) // payé par le fidèle
+  currencyCode   String      @map("currency_code") @db.Char(3)
+  paymentId      String      @unique @map("payment_id") @db.Uuid
+  pickupCode     String?     @map("pickup_code") @db.VarChar(8) // posé au paiement
+  reservedUntil  DateTime?   @map("reserved_until")
+  paidAt         DateTime?   @map("paid_at")
+  readyAt        DateTime?   @map("ready_at")
+  pickedUpAt     DateTime?   @map("picked_up_at")
+  pickedUpById   String?     @map("picked_up_by_id") @db.Uuid
+  cancelledAt    DateTime?   @map("cancelled_at")
+  cancelReason   String?     @map("cancel_reason")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  buyer        User         @relation("OrderBuyer", fields: [buyerId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id])
+  branch       Branch       @relation(fields: [branchId], references: [id])
+  payment      Payment      @relation(fields: [paymentId], references: [id])
+  pickedUpBy   User?        @relation("OrderPickedUpBy", fields: [pickedUpById], references: [id], onDelete: SetNull)
+  items        OrderItem[]
+
+  @@unique([organizationId, pickupCode])
+  @@index([buyerId, createdAt])
+  @@index([organizationId, status, createdAt])
+  @@index([branchId, status])
+  @@index([status, reservedUntil])
+  @@map("orders")
+}
+
+// Ligne de commande : titres et prix FIGÉS à la commande
+model OrderItem {
+  id           String  @id @default(uuid()) @db.Uuid
+  orderId      String  @map("order_id") @db.Uuid
+  variantId    String  @map("variant_id") @db.Uuid
+  productId    String  @map("product_id") @db.Uuid
+  productTitle String  @map("product_title") @db.VarChar(160)
+  variantName  String  @map("variant_name") @db.VarChar(80)
+  image        String? // clé de la photo principale au moment de la commande
+  unitPrice    Decimal @map("unit_price") @db.Decimal(18, 2)
+  quantity     Int
+  lineTotal    Decimal @map("line_total") @db.Decimal(18, 2)
+
+  order   Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variant ProductVariant @relation(fields: [variantId], references: [id])
+
+  @@index([orderId])
+  @@index([variantId])
+  @@map("order_items")
 }

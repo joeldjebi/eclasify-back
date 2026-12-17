@@ -170,6 +170,7 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
         minAmount: 200,
         maxAmount: 100000,
         seedServiceFeeRate: 5, // le fidèle paie 5 % en plus du prix (par défaut)
+        providerFeesPaidBy: 'PLATFORM', // frais de service Eclesify actifs (futur compte FineoPay)
         isActive: true,
       },
     });

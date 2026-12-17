@@ -22,6 +22,7 @@ import { PrayerModule } from './prayer/prayer.module';
 import { PlaybackModule } from './playback/playback.module';
 import { PushModule } from './push/push.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ShopModule } from './shop/shop.module';
 import { SmsModule } from './sms/sms.module';
 import { SocialModule } from './social/social.module';
 import { StorageModule } from './storage/storage.module';
@@ -60,6 +61,7 @@ import { UsersModule } from './users/users.module';
     TestimoniesModule,
     PrayerModule,
     PaymentsModule,
+    ShopModule,
     PushModule,
     AdminModule,
   ],
