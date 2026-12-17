@@ -187,6 +187,7 @@ export class SeedsService {
         serviceFeeRate: fee.rate,
         serviceFeeAmount: fee.serviceFee,
         feeBearer: fee.bearer,
+        providerFeesPaidBy: fee.providerFeesPaidBy, // mode figé à la création
         totalAmount: fee.total,
         netAmount: fee.net,
         providerFeeRate: fee.providerFeeRate,
@@ -260,6 +261,7 @@ export class SeedsService {
         serviceFee: fee.serviceFee,
         total: fee.total,
         feeBearer: fee.bearer,
+        providerFeesPaidBy: fee.providerFeesPaidBy,
         currency: country.currencyCode,
         branchId: target.branchId,
       },

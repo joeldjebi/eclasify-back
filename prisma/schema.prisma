@@ -43,6 +43,8 @@ model Country {
   ticketServiceFeeRate Decimal   @default(10) @map("ticket_service_fee_rate") @db.Decimal(5, 2) // billets (TICKET)
   // Frais de retrait, en % du montant retiré (déduits du net versé au ministère)
   withdrawalFeeRate    Decimal   @default(0) @map("withdrawal_fee_rate") @db.Decimal(5, 2)
+  // Qui paie les frais FineoPay : PAYER (le fidèle, compte actuel) = aucun frais de service Eclesify
+  providerFeesPaidBy   ProviderFeesPaidBy @default(PAYER) @map("provider_fees_paid_by")
   // Taux FineoPay ESTIMÉ en % (suivi seulement : FA = frais FineoPay + commission Eclesify)
   providerFeeRate      Decimal?  @map("provider_fee_rate") @db.Decimal(5, 2)
   // Montant minimum d'un retrait dans ce pays (devise du pays) ; vide = pas de minimum
@@ -63,6 +65,13 @@ model Country {
 enum ServiceFeeBearer {
   PAYER
   ORGANIZATION
+}
+
+// Qui paie les frais FineoPay : le fidèle, sur la page FineoPay (compte actuel : aucun frais de service
+// Eclesify) ou la plateforme (futur compte : les frais de service s'ajoutent au prix)
+enum ProviderFeesPaidBy {
+  PAYER
+  PLATFORM
 }
 
 enum PaymentMethodType {
@@ -978,6 +987,8 @@ model Payment {
   totalAmount         Decimal?          @map("total_amount") @db.Decimal(18, 2) // montant envoyé à FineoPay (prix + FA si le fidèle paie)
   // Suivi : part FineoPay du FA (FAF). Estimée à la création (taux du pays) ; `fees` renvoyés par FineoPay si présents
   providerFeeRate     Decimal?          @map("provider_fee_rate") @db.Decimal(5, 2)
+  // Mode des frais FineoPay figé à la création (NULL = paiement antérieur au réglage)
+  providerFeesPaidBy  ProviderFeesPaidBy? @map("provider_fees_paid_by")
   providerFeeEstimate Decimal?          @map("provider_fee_estimate") @db.Decimal(18, 2)
   providerFeeReported Decimal?          @map("provider_fee_reported") @db.Decimal(18, 2)
   receiptNumber       String?           @unique @map("receipt_number") // reçu, émis au succès

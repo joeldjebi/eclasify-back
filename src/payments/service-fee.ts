@@ -1,4 +1,8 @@
-import { PaymentType, ServiceFeeBearer } from '../generated/prisma/client';
+import {
+  PaymentType,
+  ProviderFeesPaidBy,
+  ServiceFeeBearer,
+} from '../generated/prisma/client';
 
 /**
  * Frais de service (FA), commun aux semences, à la boutique et aux billets.
@@ -80,6 +84,28 @@ export interface ServiceFee {
   total: number;
   /** Montant reçu par l'église */
   net: number;
+}
+
+/**
+ * Mode PAYER (le fidèle paie les frais FineoPay sur la page FineoPay) : aucun frais de service
+ * Eclesify, quels que soient les taux du pays et le choix du ministère. Prix = total = net église.
+ */
+export function noServiceFee(price: number): ServiceFee {
+  return {
+    rate: 0,
+    bearer: ServiceFeeBearer.PAYER,
+    price,
+    serviceFee: 0,
+    total: price,
+    net: price,
+  };
+}
+
+/** Mode des frais FineoPay d'un pays ; PAYER par défaut (état réel du compte actuel). */
+export function providerFeesModeOf(country: {
+  providerFeesPaidBy?: ProviderFeesPaidBy | null;
+}): ProviderFeesPaidBy {
+  return country.providerFeesPaidBy ?? ProviderFeesPaidBy.PAYER;
 }
 
 /**

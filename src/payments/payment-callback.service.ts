@@ -14,6 +14,7 @@ import {
   Prisma,
   PaymentStatus,
   PaymentType,
+  ProviderFeesPaidBy,
   ServiceFeeBearer,
   WalletOwnerType,
 } from '../generated/prisma/client';
@@ -271,6 +272,7 @@ export class PaymentCallbackService {
    *  - plateforme (même devise) : +FA PLATFORM_COMMISSION. Le FA = FAF (FineoPay) + CE (Eclesify) :
    *    la part FineoPay n'est PAS séparée dans le registre tant que le sens de `fees` n'est pas
    *    confirmé ; le FAF estimé est conservé sur le paiement (providerFeeEstimate).
+   * Paiement figé en mode PAYER (providerFeesPaidBy) : une seule écriture, +prix sur la branche.
    * Ancien paiement (commission) : +montant PAYMENT_RECEIVED, −commission sur la branche et
    * +commission sur la plateforme, comme avant.
    */
@@ -305,10 +307,15 @@ export class PaymentCallbackService {
       const amount = Number(p.amount);
       const isNew =
         p.serviceFeeAmount !== null && p.serviceFeeAmount !== undefined;
+      // Paiement figé en mode PAYER (le fidèle a payé les frais FineoPay) : aucune écriture de
+      // frais, quel que soit le pays du moment. Un ancien paiement (mode NULL) reste traité comme avant.
+      const noFee = p.providerFeesPaidBy === ProviderFeesPaidBy.PAYER;
       // Frais prélevés sur la branche (ancienne commission, ou frais de service pris en charge)
-      const fee = isNew
-        ? Number(p.serviceFeeAmount)
-        : Number(p.commissionAmount ?? 0);
+      const fee = noFee
+        ? 0
+        : isNew
+          ? Number(p.serviceFeeAmount)
+          : Number(p.commissionAmount ?? 0);
       const platformFee = fee; // la plateforme encaisse toujours le FA (ou l'ancienne commission)
       const branchFee = isNew
         ? p.feeBearer === ServiceFeeBearer.ORGANIZATION

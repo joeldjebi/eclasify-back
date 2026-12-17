@@ -51,7 +51,7 @@ export class SeedsController {
 
   /**
    * Devis public (sans connexion) : `GET /seeds/quote?branchId=…&amount=…[&type=SEED|PURCHASE|TICKET]`
-   * → { type, price, serviceFee, serviceFeeRate, total, net, feeBearer, currency, currencySymbol,
+   * → { type, price, serviceFee, serviceFeeRate, total, net, feeBearer, providerFeesPaidByPayer, currency, currencySymbol,
    * currencyDecimals }. À afficher AVANT de payer.
    */
   @Public()

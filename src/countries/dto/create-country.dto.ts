@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
+  IsEnum,
   IsInt,
   IsNumber,
   IsOptional,
@@ -16,6 +17,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { ProviderFeesPaidBy } from '../../generated/prisma/client';
 import { MAX_SERVICE_FEE_RATE } from '../../payments/service-fee';
 
 export class HelpLineDto {
@@ -145,6 +147,14 @@ export class CreateCountryDto {
   @Min(0)
   @Max(MAX_SERVICE_FEE_RATE)
   withdrawalFeeRate?: number;
+
+  /**
+   * Qui paie les frais FineoPay : PAYER (le fidèle, sur la page FineoPay : compte actuel, aucun frais
+   * de service Eclesify) ou PLATFORM (Eclesify : les frais de service s'ajoutent au prix) ; PAYER par défaut
+   */
+  @IsOptional()
+  @IsEnum(ProviderFeesPaidBy)
+  providerFeesPaidBy?: ProviderFeesPaidBy;
 
   /** Taux FineoPay estimé, en % (0 à 50), pour le suivi seulement ; null = inconnu */
   @IsOptional()

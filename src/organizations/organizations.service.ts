@@ -235,6 +235,7 @@ export class OrganizationsService {
             seedServiceFeeRate: true,
             shopServiceFeeRate: true,
             ticketServiceFeeRate: true,
+            providerFeesPaidBy: true,
             currencyCode: true,
             currencySymbol: true,
             currencyDecimals: true,
@@ -247,6 +248,7 @@ export class OrganizationsService {
       seedFeeBearer: org.seedFeeBearer,
       shopFeeBearer: org.shopFeeBearer,
       ticketFeeBearer: org.ticketFeeBearer,
+      providerFeesPaidBy: org.country.providerFeesPaidBy,
       rates: {
         seed: Number(org.country.seedServiceFeeRate),
         shop: Number(org.country.shopServiceFeeRate),

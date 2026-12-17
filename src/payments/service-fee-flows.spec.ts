@@ -7,6 +7,7 @@ import {
   PaymentStatus,
   PaymentType,
   Prisma,
+  ProviderFeesPaidBy,
   ServiceFeeBearer,
 } from '../generated/prisma/client';
 import { UpdateServiceFeeSettingsDto } from '../organizations/dto/service-fee-settings.dto';
@@ -19,7 +20,10 @@ const D = (n: number) => new Prisma.Decimal(n);
 
 // ── Création d'une semence : le total part chez FineoPay, les bornes portent sur le prix ──
 
-function seedSetup(bearer: ServiceFeeBearer) {
+function seedSetup(
+  bearer: ServiceFeeBearer,
+  mode: ProviderFeesPaidBy = ProviderFeesPaidBy.PLATFORM,
+) {
   const org = {
     id: 'o1',
     name: 'Église',
@@ -40,6 +44,7 @@ function seedSetup(bearer: ServiceFeeBearer) {
       shopServiceFeeRate: D(7),
       ticketServiceFeeRate: D(10),
       providerFeeRate: D(3),
+      providerFeesPaidBy: mode,
     },
   };
   const created: object[] = [];
@@ -163,6 +168,41 @@ describe('création d’une semence avec frais de service', () => {
     expect(res).toMatchObject({ total: 10000, netAmount: 9500 });
   });
 
+  it('mode PAYER : aucun frais, FineoPay reçoit le prix, même si le ministère a choisi de payer', async () => {
+    const { svc, fineopay, created } = seedSetup(
+      ServiceFeeBearer.ORGANIZATION,
+      ProviderFeesPaidBy.PAYER,
+    );
+    await svc.create({ id: 'u1' } as never, {
+      teachingId: 't1',
+      amount: 10000,
+    });
+    expect(fineopay.createCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 10000 }),
+    );
+    expect(created[0]).toMatchObject({
+      amount: 10000,
+      serviceFeeAmount: 0,
+      serviceFeeRate: 0,
+      totalAmount: 10000,
+      netAmount: 10000,
+      providerFeeEstimate: 0,
+      providerFeesPaidBy: 'PAYER',
+    });
+  });
+
+  it('mode PLATFORM : le mode est figé sur le paiement', async () => {
+    const { svc, created } = seedSetup(ServiceFeeBearer.PAYER);
+    await svc.create({ id: 'u1' } as never, {
+      teachingId: 't1',
+      amount: 10000,
+    });
+    expect(created[0]).toMatchObject({
+      providerFeesPaidBy: 'PLATFORM',
+      serviceFeeAmount: 500,
+    });
+  });
+
   it('les bornes du pays portent sur le prix, pas sur le total', async () => {
     const { svc } = seedSetup(ServiceFeeBearer.PAYER);
     // 99 000 + 5 % = 103 950 > maximum 100 000, mais le prix est dans les limites
@@ -197,6 +237,7 @@ async function runSucceed(payment: object, providerFee?: number) {
     commissionAmount: null,
     serviceFeeAmount: null,
     feeBearer: null,
+    providerFeesPaidBy: null,
     ...payment,
   };
   const tx = {
@@ -308,6 +349,41 @@ describe('succeed() : registre', () => {
     expect(entries[1].description).toBe('Commission ECL-X');
   });
 
+  it('paiement figé PAYER : une seule écriture, +prix, aucune écriture plateforme', async () => {
+    const { entries } = await runSucceed({
+      amount: D(10000),
+      totalAmount: D(10000),
+      serviceFeeAmount: D(0),
+      feeBearer: ServiceFeeBearer.PAYER,
+      providerFeesPaidBy: ProviderFeesPaidBy.PAYER,
+    });
+    expect(lines(entries)).toEqual([['W-BRANCH', 'PAYMENT_RECEIVED', 10000]]);
+  });
+
+  it('paiement figé PAYER : aucun frais même si une valeur de frais subsiste (ministère paie)', async () => {
+    const { entries } = await runSucceed({
+      amount: D(10000),
+      serviceFeeAmount: D(500),
+      feeBearer: ServiceFeeBearer.ORGANIZATION,
+      providerFeesPaidBy: ProviderFeesPaidBy.PAYER,
+    });
+    expect(lines(entries)).toEqual([['W-BRANCH', 'PAYMENT_RECEIVED', 10000]]);
+  });
+
+  it('paiement antérieur (mode NULL) avec frais de service : traité comme avant', async () => {
+    const { entries } = await runSucceed({
+      amount: D(10000),
+      serviceFeeAmount: D(500),
+      feeBearer: ServiceFeeBearer.ORGANIZATION,
+      providerFeesPaidBy: null,
+    });
+    expect(lines(entries)).toEqual([
+      ['W-BRANCH', 'PAYMENT_RECEIVED', 10000],
+      ['W-BRANCH', 'PLATFORM_COMMISSION', -500],
+      ['W-PLATFORM', 'PLATFORM_COMMISSION', 500],
+    ]);
+  });
+
   it('ancien paiement sans commission : +montant seulement', async () => {
     const { entries } = await runSucceed({ amount: D(1000) });
     expect(lines(entries)).toEqual([['W-BRANCH', 'PAYMENT_RECEIVED', 1000]]);
@@ -369,6 +445,7 @@ describe('choix de qui paie les frais', () => {
             seedServiceFeeRate: D(5),
             shopServiceFeeRate: D(7),
             ticketServiceFeeRate: D(10),
+            providerFeesPaidBy: 'PAYER',
             currencyCode: 'XOF',
             currencySymbol: 'FCFA',
             currencyDecimals: 0,
@@ -410,6 +487,7 @@ describe('choix de qui paie les frais', () => {
     expect(audit.log).toHaveBeenCalled();
     expect(res).toMatchObject({
       seedFeeBearer: 'ORGANIZATION',
+      providerFeesPaidBy: 'PAYER',
       rates: { seed: 5, shop: 7, ticket: 10 },
       currencyCode: 'XOF',
     });

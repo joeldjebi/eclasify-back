@@ -35,6 +35,8 @@ export interface SeedView {
   netAmount: number;
   /** Qui paie les frais : PAYER (le fidèle), ORGANIZATION (le ministère) ; null pour un ancien paiement */
   feeBearer: 'PAYER' | 'ORGANIZATION' | null;
+  /** true si le fidèle paie les frais FineoPay sur la page de paiement (aucun frais de service Eclesify) */
+  providerFeesPaidByPayer: boolean;
   currencyCode: string;
   currencySymbol: string;
   message: string | null;
@@ -88,6 +90,7 @@ export function presentSeed(p: SeedRow): SeedView {
     total,
     netAmount: Number(p.netAmount ?? amount),
     feeBearer: p.feeBearer,
+    providerFeesPaidByPayer: p.providerFeesPaidBy === 'PAYER',
     currencyCode: p.currencyCode,
     currencySymbol: p.country.currencySymbol,
     message: p.message,

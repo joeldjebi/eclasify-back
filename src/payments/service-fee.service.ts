@@ -6,6 +6,7 @@ import {
 import {
   PaymentType,
   Prisma,
+  ProviderFeesPaidBy,
   VerificationStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -16,12 +17,15 @@ import {
   estimateProviderFee,
   FeePaymentType,
   feeBearerFor,
+  noServiceFee,
+  providerFeesModeOf,
   serviceFeeRateFor,
 } from './service-fee';
 
 type CountryFees = Parameters<typeof serviceFeeRateFor>[1] & {
   currencyDecimals: number;
   providerFeeRate?: Prisma.Decimal | number | null;
+  providerFeesPaidBy?: ProviderFeesPaidBy | null;
 };
 type OrgFees = Parameters<typeof feeBearerFor>[1];
 
@@ -37,21 +41,29 @@ export class ServiceFeeService {
     org: OrgFees,
     country: CountryFees,
   ) {
-    const fee = computeServiceFee({
-      price,
-      ratePercent: serviceFeeRateFor(type, country),
-      bearer: feeBearerFor(type, org),
-      decimals: country.currencyDecimals,
-    });
+    // Mode PAYER : le fidèle paie déjà les frais FineoPay, donc aucun frais de service Eclesify
+    const mode = providerFeesModeOf(country);
+    const providerFeesPaidByPayer = mode === ProviderFeesPaidBy.PAYER;
+    const fee = providerFeesPaidByPayer
+      ? noServiceFee(price)
+      : computeServiceFee({
+          price,
+          ratePercent: serviceFeeRateFor(type, country),
+          bearer: feeBearerFor(type, org),
+          decimals: country.currencyDecimals,
+        });
     const providerRate =
       country.providerFeeRate === null || country.providerFeeRate === undefined
         ? null
         : Number(country.providerFeeRate);
     return {
       ...fee,
+      providerFeesPaidBy: mode,
+      providerFeesPaidByPayer,
       providerFeeRate: providerRate,
-      providerFeeEstimate:
-        providerRate === null
+      providerFeeEstimate: providerFeesPaidByPayer
+        ? 0
+        : providerRate === null
           ? null
           : estimateProviderFee({
               total: fee.total,
@@ -116,6 +128,7 @@ export class ServiceFeeService {
       total: fee.total,
       net: fee.net,
       feeBearer: fee.bearer,
+      providerFeesPaidByPayer: fee.providerFeesPaidByPayer,
       currency: country.currencyCode,
       currencySymbol: country.currencySymbol,
       currencyDecimals: country.currencyDecimals,

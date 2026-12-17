@@ -35,6 +35,7 @@ const publicCountrySelect = {
   shopServiceFeeRate: true,
   ticketServiceFeeRate: true,
   withdrawalFeeRate: true,
+  providerFeesPaidBy: true,
   paymentMethods: {
     where: { isActive: true },
     select: { code: true, name: true, type: true },

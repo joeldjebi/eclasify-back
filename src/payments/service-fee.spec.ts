@@ -204,6 +204,7 @@ function quoteSetup(o: {
   seedBearer?: ServiceFeeBearer;
   verified?: boolean;
   active?: boolean;
+  mode?: 'PAYER' | 'PLATFORM' | null;
 }) {
   const branch =
     o.branch === null
@@ -225,6 +226,10 @@ function quoteSetup(o: {
               shopServiceFeeRate: D(7),
               ticketServiceFeeRate: D(10),
               providerFeeRate: null,
+              // PLATFORM par défaut ici : ces tests vérifient le calcul des frais de service
+              ...(o.mode === null
+                ? {}
+                : { providerFeesPaidBy: o.mode ?? 'PLATFORM' }),
             },
           },
         };
@@ -247,9 +252,54 @@ describe('devis des frais de service', () => {
       total: 10500,
       net: 10000,
       feeBearer: 'PAYER',
+      providerFeesPaidByPayer: false,
       currency: 'XOF',
       currencySymbol: 'FCFA',
       currencyDecimals: 0,
+    });
+  });
+
+  it('mode PAYER (le fidèle paie les frais FineoPay) : aucun frais de service', async () => {
+    expect(await quoteSetup({ mode: 'PAYER' }).quote(q(10000))).toEqual({
+      type: 'SEED',
+      price: 10000,
+      serviceFee: 0,
+      serviceFeeRate: 0,
+      total: 10000,
+      net: 10000,
+      feeBearer: 'PAYER',
+      providerFeesPaidByPayer: true,
+      currency: 'XOF',
+      currencySymbol: 'FCFA',
+      currencyDecimals: 0,
+    });
+  });
+
+  it('mode PAYER : même si le ministère a choisi de payer, et pour boutique et billets', async () => {
+    const s = quoteSetup({ mode: 'PAYER', seedBearer: ORG });
+    expect(await s.quote(q(10000))).toMatchObject({
+      serviceFee: 0,
+      total: 10000,
+      net: 10000,
+      providerFeesPaidByPayer: true,
+    });
+    // le billet est réglé « ministère paie » dans ce faux : sans effet en mode PAYER
+    expect(await s.quote(q(10000, 'TICKET'))).toMatchObject({
+      serviceFee: 0,
+      total: 10000,
+      net: 10000,
+    });
+    expect(await s.quote(q(10000, 'PURCHASE'))).toMatchObject({
+      serviceFee: 0,
+      total: 10000,
+    });
+  });
+
+  it('pays sans mode renseigné : traité comme PAYER', async () => {
+    expect(await quoteSetup({ mode: null }).quote(q(10000))).toMatchObject({
+      serviceFee: 0,
+      total: 10000,
+      providerFeesPaidByPayer: true,
     });
   });
 
@@ -353,6 +403,19 @@ describe('validation des taux du pays', () => {
     expect(await errors({ seedServiceFeeRate: 5.123 })).toEqual([
       'seedServiceFeeRate',
     ]);
+  });
+
+  it('le mode des frais FineoPay : PAYER ou PLATFORM, facultatif', async () => {
+    expect(await errors({})).toEqual([]);
+    expect(await errors({ providerFeesPaidBy: 'PAYER' })).toEqual([]);
+    expect(await errors({ providerFeesPaidBy: 'PLATFORM' })).toEqual([]);
+    expect(await errors({ providerFeesPaidBy: 'NOBODY' })).toEqual([
+      'providerFeesPaidBy',
+    ]);
+    const upd = plainToInstance(UpdateCountryDto, {
+      providerFeesPaidBy: 'PLATFORM',
+    });
+    expect(await validate(upd)).toEqual([]);
   });
 
   it('la mise à jour d’un seul taux est valide', async () => {
