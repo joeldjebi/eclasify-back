@@ -9,6 +9,8 @@ import {
 import { randomUUID } from 'node:crypto';
 import { open, rm } from 'node:fs/promises';
 import { extname } from 'node:path';
+import { ExternalImageService } from '../common/external-image/external-image.service';
+import { isExternalImageRef } from '../common/external-image/external-image';
 import { AuditService } from '../common/audit/audit.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { paginate } from '../common/dto/pagination-query.dto';
@@ -54,6 +56,7 @@ export class ShopCatalogService {
     private readonly access: ShopAccessService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    private readonly externalImages: ExternalImageService,
   ) {}
 
   // ── Utilitaires ──
@@ -85,18 +88,37 @@ export class ShopCatalogService {
     }
   }
 
-  private assertImages(organizationId: string, keys: string[]) {
+  /**
+   * Photos : clés de stockage de cette boutique ou liens https:// (mélange possible).
+   * Renvoie la liste nettoyée dans le même ordre. Les liens déjà présents sur le produit
+   * ne sont pas revérifiés.
+   */
+  private async assertImages(
+    organizationId: string,
+    images: string[],
+    existing: string[] = [],
+  ): Promise<string[]> {
     const prefix = productImagePrefix(organizationId);
+    const cleaned = images.map((i) => (isExternalImageRef(i) ? i.trim() : i));
     if (
-      keys.length < 1 ||
-      keys.length > MAX_IMAGES ||
-      new Set(keys).size !== keys.length ||
-      keys.some((k) => !k.startsWith(prefix) || k.includes('..'))
+      cleaned.length < 1 ||
+      cleaned.length > MAX_IMAGES ||
+      new Set(cleaned).size !== cleaned.length ||
+      cleaned.some(
+        (k) =>
+          !isExternalImageRef(k) && (!k.startsWith(prefix) || k.includes('..')),
+      )
     ) {
       throw new BadRequestException(
-        `Ajoutez de 1 à ${MAX_IMAGES} photos envoyées depuis votre boutique.`,
+        'Ajoutez de 1 à 6 photos (envoyées depuis votre boutique ou par lien https://).',
       );
     }
+    await Promise.all(
+      cleaned
+        .filter((i) => isExternalImageRef(i) && !existing.includes(i))
+        .map((i) => this.externalImages.assertUsable(i)),
+    );
+    return cleaned;
   }
 
   /** Enseignements et séries liés : du même ministère. */
@@ -284,7 +306,7 @@ export class ShopCatalogService {
     dto.variants.forEach((v) =>
       this.assertPrice(v.price, currency.currencyDecimals),
     );
-    this.assertImages(organizationId, dto.images);
+    const images = await this.assertImages(organizationId, dto.images);
     await this.assertLinks(organizationId, dto.teachingIds, dto.seriesIds);
     const product = await this.prisma.product.create({
       data: {
@@ -293,7 +315,7 @@ export class ShopCatalogService {
         title: dto.title,
         description: dto.description || null,
         category: dto.category,
-        images: dto.images,
+        images,
         maxPerOrder: dto.maxPerOrder ?? null,
         status: ProductStatus.DRAFT,
         variants: {
@@ -333,8 +355,10 @@ export class ShopCatalogService {
     dto: UpdateProductDto,
   ) {
     await this.access.assertCatalogAdmin(user, organizationId);
-    await this.owned(organizationId, productId);
-    if (dto.images) this.assertImages(organizationId, dto.images);
+    const current = await this.owned(organizationId, productId);
+    const images = dto.images
+      ? await this.assertImages(organizationId, dto.images, current.images)
+      : undefined;
     if (dto.teachingIds || dto.seriesIds) {
       await this.assertLinks(organizationId, dto.teachingIds, dto.seriesIds);
     }
@@ -347,7 +371,7 @@ export class ShopCatalogService {
             ? { description: dto.description || null }
             : {}),
           ...(dto.category ? { category: dto.category } : {}),
-          ...(dto.images ? { images: dto.images } : {}),
+          ...(images ? { images } : {}),
           ...(dto.maxPerOrder !== undefined
             ? { maxPerOrder: dto.maxPerOrder }
             : {}),

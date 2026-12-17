@@ -1,23 +1,34 @@
 import { Prisma } from '../generated/prisma/client';
 import { StorageService } from '../storage/storage.service';
+import { isExternalImageRef } from '../common/external-image/external-image';
 import { signPickupToken } from './shop-rules';
 
 export const num = (v: Prisma.Decimal | number | null | undefined): number =>
   v === null || v === undefined ? 0 : Number(v);
 
-/** Photos : clés de stockage → liens de lecture temporaires (la première est la principale). */
+/** Une photo : lien externe tel quel, clé de stockage → lien de lecture temporaire. */
+export function imageLink(
+  storage: StorageService,
+  ref: string,
+): Promise<string> {
+  return isExternalImageRef(ref)
+    ? Promise.resolve(ref)
+    : storage.signedUrl(ref);
+}
+
+/** Photos : clés de stockage ou liens externes (la première est la principale). */
 export async function imageUrls(
   storage: StorageService,
   keys: string[],
 ): Promise<string[]> {
-  return Promise.all(keys.map((k) => storage.signedUrl(k)));
+  return Promise.all(keys.map((k) => imageLink(storage, k)));
 }
 
 export async function mainImageUrl(
   storage: StorageService,
   keys: string[],
 ): Promise<string | null> {
-  return keys.length ? storage.signedUrl(keys[0]) : null;
+  return keys.length ? imageLink(storage, keys[0]) : null;
 }
 
 /** Vue d'une commande pour l'acheteur ; pickupCode/pickupToken seulement si PAID ou READY. */
@@ -85,7 +96,7 @@ export async function presentOrder(
         variantId: i.variantId,
         productTitle: i.productTitle,
         variantName: i.variantName,
-        image: i.image ? await deps.storage.signedUrl(i.image) : null,
+        image: i.image ? await imageLink(deps.storage, i.image) : null,
         unitPrice: num(i.unitPrice),
         quantity: i.quantity,
         lineTotal: num(i.lineTotal),

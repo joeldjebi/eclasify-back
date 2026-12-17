@@ -39,6 +39,15 @@ export class UpdateOrganizationDto {
   @IsUUID()
   logoMediaId?: string | null;
 
+  /**
+   * Logo par lien : adresse https:// d'une image (1000 caractères au plus). Remplace le logo
+   * envoyé. `null` ou "" retire le lien.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  logoUrl?: string | null;
+
   /** Les contenus des branches doivent être validés par l'église mère */
   @IsOptional()
   @IsBoolean()

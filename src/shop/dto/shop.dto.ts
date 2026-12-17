@@ -27,6 +27,7 @@ import {
   ProductCategory,
   ProductStatus,
 } from '../../generated/prisma/client';
+import { EXTERNAL_IMAGE_MAX_LENGTH } from '../../common/external-image/external-image';
 import { HARD_MAX_PER_ORDER, MAX_IMAGES } from '../shop-rules';
 
 const trim = ({ value }: { value: unknown }) =>
@@ -70,13 +71,14 @@ export class CreateProductDto {
   category!: ProductCategory;
 
   @ApiProperty({
-    description: `Clés des photos (renvoyées par l'envoi d'image), 1 à ${MAX_IMAGES}, la première est la principale`,
+    description: `Photos : clés (renvoyées par l'envoi d'image) ou liens https://, 1 à ${MAX_IMAGES}, la première est la principale`,
     type: [String],
   })
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(MAX_IMAGES)
   @IsString({ each: true })
+  @MaxLength(EXTERNAL_IMAGE_MAX_LENGTH, { each: true })
   images!: string[];
 
   @ApiPropertyOptional({ description: 'Quantité maximale par commande' })
@@ -140,6 +142,7 @@ export class UpdateProductDto {
   @ArrayMinSize(1)
   @ArrayMaxSize(MAX_IMAGES)
   @IsString({ each: true })
+  @MaxLength(EXTERNAL_IMAGE_MAX_LENGTH, { each: true })
   images?: string[];
 
   @ApiPropertyOptional({ nullable: true, description: 'null = pas de limite' })

@@ -16,6 +16,7 @@ import {
 } from '../generated/prisma/client';
 import { MEDIA_RULES } from '../media/media-rules';
 import { PrismaService } from '../prisma/prisma.service';
+import { ExternalImageService } from '../common/external-image/external-image.service';
 import { StorageService } from '../storage/storage.service';
 import { currentLanguage } from '../common/i18n/request-language';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
@@ -33,6 +34,7 @@ export class OrganizationsService {
     private readonly access: AccessService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    private readonly externalImages: ExternalImageService,
   ) {}
 
   private async uniqueSlug(name: string): Promise<string> {
@@ -193,14 +195,26 @@ export class OrganizationsService {
     await this.access.assertOrgRole(userId, organizationId, [
       BranchRoleType.ORG_ADMIN,
     ]);
-    const { logoMediaId, ...fields } = dto;
+    const { logoMediaId, logoUrl, ...fields } = dto;
     const data: Prisma.OrganizationUncheckedUpdateInput = { ...fields };
+    const link = typeof logoUrl === 'string' ? logoUrl.trim() || null : logoUrl;
+    if (logoMediaId && link) {
+      throw new BadRequestException(
+        'Choisissez soit une image envoyée, soit un lien pour le logo, pas les deux.',
+      );
+    }
     if (logoMediaId !== undefined) {
       if (logoMediaId !== null) {
         await this.assertUsableLogo(organizationId, logoMediaId);
       }
       data.logoMediaId = logoMediaId;
-      data.logoUrl = null; // l'ancien lien externe n'est plus utilisé
+      data.logoUrl = null; // un média choisi remplace le lien (et « retirer » efface les deux)
+    }
+    if (link) {
+      data.logoUrl = await this.externalImages.assertUsable(link);
+      data.logoMediaId = null; // un lien choisi remplace le média
+    } else if (link === null) {
+      data.logoUrl = null;
     }
     await this.prisma.organization.update({
       where: { id: organizationId },

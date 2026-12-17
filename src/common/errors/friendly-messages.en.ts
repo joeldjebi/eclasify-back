@@ -87,8 +87,14 @@ export const EN_MESSAGES: Record<string, string> = {
     'The price must be a whole number in your country’s currency.',
   'Le prix ne peut pas avoir plus de 3 décimales.':
     'The price can’t have more than 3 decimal places.',
-  'Ajoutez de 1 à 3 photos envoyées depuis votre boutique.':
-    'Add 1 to 3 photos uploaded from your shop.',
+  'Ajoutez de 1 à 6 photos (envoyées depuis votre boutique ou par lien https://).':
+    'Add 1 to 6 photos (uploaded from your shop or by https:// link).',
+  'Ce lien d’image n’est pas valide : utilisez une adresse https:// publique (1000 caractères au maximum, sans identifiant dans le lien).':
+    'This image link isn’t valid: use a public https:// address (1,000 characters at most, no credentials in the link).',
+  'Ce lien ne mène pas à une image : vérifiez-le et réessayez.':
+    'This link doesn’t lead to an image: check it and try again.',
+  'Choisissez soit une image envoyée, soit un lien pour le logo, pas les deux.':
+    'Choose either an uploaded image or a link for the logo, not both.',
   'Les messages et séries liés doivent appartenir à votre ministère.':
     'Linked messages and series must belong to your ministry.',
   'Pour publier, ajoutez au moins une photo et une variante active.':
