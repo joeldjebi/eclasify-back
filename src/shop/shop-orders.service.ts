@@ -401,8 +401,9 @@ export class ShopOrdersService {
 
   /** Détail d'une commande de l'acheteur (état après le retour du paiement). */
   async get(user: AuthUser, id: string) {
+    // `id` : identifiant de la commande OU du paiement (la page de retour FineoPay n'a que ce dernier)
     const row = await this.prisma.order.findFirst({
-      where: { id, buyerId: user.id },
+      where: { OR: [{ id }, { paymentId: id }], buyerId: user.id },
       include: ORDER_INCLUDE,
     });
     if (!row) throw new NotFoundException('Cette commande est introuvable.');
