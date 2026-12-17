@@ -265,12 +265,28 @@ describe('Validation des lives (e2e)', () => {
       .set(bearer(pastor))
       .send({ liveTrusted: true })
       .expect(403);
+    // Live créé juste avant l'autorisation : en attente, invisible
+    const waiting = await createLive({ url: yt('Waiting'), startNow: true });
+    expect(waiting.body.reviewStatus).toBe('PENDING');
+    expect((await publicIds()).all).not.toContain(waiting.body.id);
     const res = await api()
       .patch(`/api/v1/admin/organizations/${orgId}/live-trust`)
       .set(bearer(superAdmin))
       .send({ liveTrusted: true })
       .expect(200);
-    expect(res.body).toEqual({ organizationId: orgId, liveTrusted: true });
+    expect(res.body).toMatchObject({
+      organizationId: orgId,
+      liveTrusted: true,
+    });
+    // L'autorisation valide aussi les lives en attente : visibles et annoncés
+    expect(res.body.approvedPending).toBeGreaterThanOrEqual(1);
+    await waitFor('live.started', waiting.body.id as string);
+    expect((await publicIds()).all).toContain(waiting.body.id);
+    expect(
+      await prisma.auditLog.count({
+        where: { entityId: waiting.body.id as string, action: 'live.approve' },
+      }),
+    ).toBe(1);
     const log = await prisma.auditLog.findFirst({
       where: { entityId: orgId, action: 'organization.live_trust_grant' },
     });

@@ -678,7 +678,24 @@ export class LivesService {
       entityId: organizationId,
       data: { previous: org.liveTrusted, liveTrusted: trusted },
     });
-    return { organizationId, liveTrusted: trusted };
+    // Autoriser le ministère valide aussi ses lives encore en attente : sinon un live créé juste
+    // avant l'autorisation resterait invisible (et sans notification) jusqu'à une validation à part.
+    let approvedPending = 0;
+    if (trusted) {
+      const pending = await this.prisma.liveStream.findMany({
+        where: {
+          organizationId,
+          reviewStatus: LiveReviewStatus.PENDING,
+          status: { not: LiveStatus.ENDED },
+        },
+        select: { id: true },
+      });
+      for (const live of pending) {
+        await this.review(adminId, live.id, { action: 'approve' });
+        approvedPending++;
+      }
+    }
+    return { organizationId, liveTrusted: trusted, approvedPending };
   }
 
   // ── Transitions et temps réel ───────────────
