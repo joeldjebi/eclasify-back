@@ -136,3 +136,10 @@ Push : décision KYC, retrait approuvé / versé / refusé / en échec (route `e
 ## Modèle de données
 
 `PaymentType.INTERCESSOR_OFFERING` ; `Payment.branchId` facultatif + `intercessorId`, `prayerRequestId` (SetNull), `anonymous` ; contrainte SQL `payments_beneficiary_check` (offrande ⇒ intercesseur et pas de branche ; autres types ⇒ branche et pas d'intercesseur) ; `WalletOwnerType.INTERCESSOR`, `Wallet.intercessorId` unique + contrainte `wallets_owner_check` ; table `intercessor_kyc` ; colonnes pays `offering_service_fee_rate`, `card_offering_service_fee_rate`. Migration `20270102100000_intercessor_offerings`.
+
+## Programme, historique et notification par prière (fidèle)
+
+- Chaque élément de `intercessors[]` (détail et liste) a `nextSlotAt` : prochain créneau à venir en ISO UTC (selon `mode`/`days`/`times`, la période `startsAt`/`endsAt` et le fuseau `timezone` de l'intercesseur), `null` si l'engagement est terminé, le sujet exaucé ou clos, ou s'il ne reste aucun créneau. La demande a `notifyOnPrayer` (défaut `true`).
+- `GET /me/prayer-requests/:id/prayer-log?before=<ISO>&limit=20` (1-50) : `{ items:[{ id, type:"COMMITTED"|"PRAYED"|"ENDED", at, intercessor:{ id, displayName, photoUrl }, slot:{ localDate, time }|null, endReason|null }], nextBefore }`, du plus récent au plus ancien ; `nextBefore` à repasser en `before`. Auteur seulement (404 sinon). Jamais le texte de la demande.
+- `PATCH /me/prayer-requests/:id/notifications` `{ notifyOnPrayer:boolean }` → la demande présentée (même forme que `GET /:id`).
+- Push à l'auteur à chaque pointage (« On vient de prier pour vous » / « Someone just prayed for you », route `prayer/requests/:id`) si `notifyOnPrayer` et que la demande est RECEIVED ou PRAYED.

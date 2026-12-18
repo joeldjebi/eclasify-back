@@ -426,3 +426,40 @@ export function isWithinPeriod(
   const last = localParts(new Date(c.endsAt.getTime() - 1), tz).date;
   return today >= first && today <= last;
 }
+
+/**
+ * Prochain créneau à venir (instant UTC) d'un engagement : dans la période [startsAt, endsAt[,
+ * heure locale du fuseau de l'intercesseur. Null si l'engagement n'est pas actif ou s'il ne reste
+ * aucun créneau.
+ */
+export function nextSlotAt(
+  c: {
+    status: string;
+    startsAt: Date;
+    endsAt: Date;
+    endedAt?: Date | null;
+    times: string[];
+  },
+  tz: string,
+  now = new Date(),
+): Date | null {
+  if (c.status !== 'ACTIVE' || c.endedAt) return null;
+  const first = firstLocalDate(c.startsAt, c.times, tz);
+  const last = localParts(new Date(c.endsAt.getTime() - 1), tz).date;
+  const today = localParts(now, tz).date;
+  // Les créneaux d'hier ne sont plus à venir, sauf décalage de fuseau : on part de la veille
+  let d = first > addDays(today, -1) ? first : addDays(today, -1);
+  for (; d <= last; d = addDays(d, 1)) {
+    for (const time of normalizeTimes(c.times)) {
+      const at = zonedToUtc(d, time, tz);
+      if (
+        at.getTime() > now.getTime() &&
+        at.getTime() > c.startsAt.getTime() &&
+        at.getTime() < c.endsAt.getTime()
+      ) {
+        return at;
+      }
+    }
+  }
+  return null;
+}

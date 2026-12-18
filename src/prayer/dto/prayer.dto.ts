@@ -4,6 +4,7 @@ import {
   IsEnum,
   IsIn,
   IsInt,
+  IsISO8601,
   IsOptional,
   IsString,
   IsUUID,
@@ -54,6 +55,25 @@ export class PrayerCursorDto {
   @Min(1)
   @Max(50)
   limit: number = 20;
+}
+
+/** Historique des prières : `before` (ISO) pagine vers le passé. */
+export class PrayerLogQueryDto {
+  @IsOptional()
+  @IsISO8601()
+  before?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit: number = 20;
+}
+
+export class PrayerNotificationsDto {
+  @IsBoolean()
+  notifyOnPrayer!: boolean;
 }
 
 export class CreatePrayerRequestDto {

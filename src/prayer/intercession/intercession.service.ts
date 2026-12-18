@@ -558,10 +558,19 @@ export class IntercessionService {
       .create({ data: { commitmentId: id, localDate, time } })
       .catch(() => undefined);
     if (current.requestId) {
-      await this.prisma.prayerRequest.update({
+      const request = await this.prisma.prayerRequest.update({
         where: { id: current.requestId },
         data: { lastPrayedAt: now, lastActivityAt: now },
+        select: { userId: true, status: true, notifyOnPrayer: true },
       });
+      // Le fidèle est prévenu de chaque prière tant que le sujet est ouvert et qu'il le souhaite
+      if (request.notifyOnPrayer && OPEN_STATUSES.includes(request.status)) {
+        void this.notifier.prayed(
+          request.userId,
+          me.displayName,
+          current.requestId,
+        );
+      }
     }
     return this.presentCommitment(
       await this.ownCommitment(me.id, id),

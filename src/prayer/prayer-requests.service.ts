@@ -21,10 +21,16 @@ import {
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { IntercessionService } from './intercession/intercession.service';
-import { CreatePrayerRequestDto, PrayerCursorDto } from './dto/prayer.dto';
+import {
+  CreatePrayerRequestDto,
+  PrayerCursorDto,
+  PrayerLogQueryDto,
+  PrayerNotificationsDto,
+} from './dto/prayer.dto';
 import {
   attendanceSummary,
   computeAttendance,
+  nextSlotAt,
   DEFAULT_INTERCESSORS_PER_REQUEST,
 } from './intercession/intercession-rules';
 import { IntercessionNotifier } from './intercession/intercession-notifier';
@@ -65,6 +71,7 @@ const mineSelect = {
   closedAt: true,
   createdAt: true,
   toIntercessors: true,
+  notifyOnPrayer: true,
   organization: { select: { id: true, name: true, slug: true } },
   need: {
     select: { slug: true, label: true, labelEn: true },
@@ -157,6 +164,7 @@ export class PrayerRequestsService {
       text: this.crypto.decryptText(r.id, r.textEnc),
       visibility: r.visibility,
       toIntercessors: r.toIntercessors,
+      notifyOnPrayer: r.notifyOnPrayer,
       committedCount: committed,
       maxIntercessors:
         r.country?.intercessorsPerRequestMax ??
@@ -187,6 +195,13 @@ export class PrayerRequestsService {
           lastCheckInAt: c.checkIns[c.checkIns.length - 1]?.createdAt ?? null,
           // Assiduité : le fidèle voit qui a réellement prié (le détail par jour seulement sur la fiche)
           attendance: withDays ? attendance : attendanceSummary(attendance),
+          // Prochain créneau à venir (UTC) ; null si terminé, sujet exaucé/clos ou plus rien à venir
+          nextSlotAt:
+            r.status === PrayerStatus.ANSWERED ||
+            r.status === PrayerStatus.CLOSED
+              ? null
+              : (nextSlotAt(c, c.intercessor.country.timezone)?.toISOString() ??
+                null),
           createdAt: c.createdAt,
         };
       }),
@@ -460,6 +475,112 @@ export class PrayerRequestsService {
   private async presentWithOffers(r: MineRow, lang: AppLanguage) {
     const [view] = await this.offers.decorate([this.present(r, lang)]);
     return view;
+  }
+
+  /** Historique des prières : engagements, prières pointées et fins, du plus récent au plus ancien. */
+  async prayerLog(user: AuthUser, id: string, query: PrayerLogQueryDto) {
+    await this.mine(user, id);
+    const before = query.before ? new Date(query.before) : null;
+    const lt = before ? { lt: before } : {};
+    const person = { select: { id: true, displayName: true, photoUrl: true } };
+    const take = query.limit + 1;
+    const [committed, ended, prayed] = await Promise.all([
+      this.prisma.intercessorCommitment.findMany({
+        where: { requestId: id, createdAt: lt },
+        orderBy: { createdAt: 'desc' },
+        take,
+        select: { id: true, createdAt: true, intercessor: person },
+      }),
+      this.prisma.intercessorCommitment.findMany({
+        where: {
+          requestId: id,
+          endedAt: before ? { lt: before } : { not: null },
+        },
+        orderBy: { endedAt: 'desc' },
+        take,
+        select: {
+          id: true,
+          endedAt: true,
+          endReason: true,
+          intercessor: person,
+        },
+      }),
+      this.prisma.intercessorCheckIn.findMany({
+        where: { commitment: { requestId: id }, createdAt: lt },
+        orderBy: { createdAt: 'desc' },
+        take,
+        select: {
+          id: true,
+          createdAt: true,
+          localDate: true,
+          time: true,
+          commitment: { select: { intercessor: person } },
+        },
+      }),
+    ]);
+    type Item = {
+      id: string;
+      type: 'COMMITTED' | 'PRAYED' | 'ENDED';
+      at: Date;
+      intercessor: { id: string; displayName: string; photoUrl: string | null };
+      slot: { localDate: string; time: string } | null;
+      endReason: string | null;
+    };
+    const all: Item[] = [
+      ...committed.map((c) => ({
+        id: `c-${c.id}`,
+        type: 'COMMITTED' as const,
+        at: c.createdAt,
+        intercessor: c.intercessor,
+        slot: null,
+        endReason: null,
+      })),
+      ...ended.flatMap((c) =>
+        c.endedAt
+          ? [
+              {
+                id: `e-${c.id}`,
+                type: 'ENDED' as const,
+                at: c.endedAt,
+                intercessor: c.intercessor,
+                slot: null,
+                endReason: c.endReason,
+              },
+            ]
+          : [],
+      ),
+      ...prayed.map((k) => ({
+        id: `p-${k.id}`,
+        type: 'PRAYED' as const,
+        at: k.createdAt,
+        intercessor: k.commitment.intercessor,
+        slot: { localDate: k.localDate, time: k.time },
+        endReason: null,
+      })),
+    ].sort((a, b) => b.at.getTime() - a.at.getTime() || (a.id < b.id ? 1 : -1));
+    const page = all.slice(0, query.limit);
+    return {
+      items: page.map((i) => ({ ...i, at: i.at.toISOString() })),
+      nextBefore:
+        all.length > query.limit
+          ? page[page.length - 1].at.toISOString()
+          : null,
+    };
+  }
+
+  /** Recevoir (ou non) un push à chaque prière pointée pour cette demande. */
+  async setNotifications(
+    user: AuthUser,
+    id: string,
+    dto: PrayerNotificationsDto,
+    lang: AppLanguage,
+  ) {
+    await this.mine(user, id);
+    await this.prisma.prayerRequest.update({
+      where: { id },
+      data: { notifyOnPrayer: dto.notifyOnPrayer },
+    });
+    return this.presentWithOffers(await this.mine(user, id), lang);
   }
 
   private async mine(user: AuthUser, id: string) {

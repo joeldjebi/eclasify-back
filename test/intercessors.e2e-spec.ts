@@ -6,6 +6,7 @@ import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { TokenService } from '../src/auth/token.service';
 import { PrayerRetentionService } from '../src/prayer/prayer-retention.service';
+import { PushNotifyService } from '../src/push/push-notify.service';
 import { IntercessionReminderService } from '../src/prayer/intercession/intercession-reminder.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { loginSuperAdmin, randomCiPhone } from './helpers';
@@ -142,6 +143,7 @@ describe('Intercesseurs (e2e)', () => {
       ['f5', 'Felix'],
       ['f6', 'Fabrice'],
       ['f7', 'Fatou'],
+      ['f8', 'Fidèle'],
       ['a', 'Aaron'],
       ['b', 'Barnabas'],
       ['c', 'Caleb'],
@@ -1108,6 +1110,189 @@ describe('Intercesseurs (e2e)', () => {
         orderBy: { createdAt: 'desc' },
       });
       expect(c).toMatchObject({ status: 'COMPLETED', endReason: 'EXPIRED' });
+    });
+  });
+
+  describe('Programme, historique et notification à chaque prière', () => {
+    let reqId: string;
+    let commitmentId: string;
+    let push: jest.SpyInstance;
+    const tzTimes = (times: string[]) =>
+      prisma.intercessorCommitment.update({
+        where: { id: commitmentId },
+        data: {
+          times,
+          startsAt: new Date(Date.now() - 86_400_000),
+          endsAt: new Date(Date.now() + 2 * 86_400_000),
+        },
+      });
+    // Créneaux dans la fenêtre de pointage (de 30 min avant à 3 h après) : le test suit l'horloge
+    const hhmm = (minutesAgo: number) =>
+      new Date(Date.now() - minutesAgo * 60_000).toISOString().slice(11, 16);
+    const [s1, s2, s3, s4] = [hhmm(40), hhmm(30), hhmm(20), hhmm(10)];
+    const checkIn = (time: string) =>
+      api()
+        .post(`/api/v1/intercession/commitments/${commitmentId}/check-in`)
+        .set(bearer(t('a')))
+        .send({ time });
+
+    beforeAll(async () => {
+      await setLimits(10, 15);
+      reqId = (await send('f8', {}).expect(201)).body.id as string;
+      const res = await commit('a', reqId).expect(201);
+      commitmentId = res.body.id as string;
+      await tzTimes([s1, s2, s3, s4, '23:59']);
+      push = jest
+        .spyOn(app.get(PushNotifyService), 'notifyUsers')
+        .mockResolvedValue(undefined);
+    });
+
+    afterAll(() => push.mockRestore());
+
+    it('expose le programme : nextSlotAt (UTC) et notifyOnPrayer', async () => {
+      const view = await mineView('f8', reqId);
+      expect(view.body.notifyOnPrayer).toBe(true);
+      const slot = view.body.intercessors[0];
+      expect(slot).toMatchObject({ mode: 'DAILY', timezone: 'Africa/Abidjan' });
+      expect(new Date(slot.nextSlotAt as string).getTime()).toBeGreaterThan(
+        Date.now(),
+      );
+      const list = await api()
+        .get('/api/v1/me/prayer-requests')
+        .set(bearer(t('f8')))
+        .expect(200);
+      expect(list.body.items[0].intercessors[0].nextSlotAt).toBe(
+        slot.nextSlotAt,
+      );
+    });
+
+    it('notifie le fidèle à chaque prière pointée, sans contenu de prière', async () => {
+      push.mockClear();
+      await checkIn(s1).expect(200);
+      expect(push).toHaveBeenCalledTimes(1);
+      const [ids, payload] = push.mock.calls[0] as [
+        string[],
+        Record<string, string>,
+      ];
+      expect(ids).toEqual([users.f8.id]);
+      expect(payload).toMatchObject({
+        title: 'On vient de prier pour vous',
+        body: 'Frère Aaron a prié pour votre sujet.',
+        titleEn: 'Someone just prayed for you',
+        bodyEn: 'Frère Aaron prayed for your request.',
+        route: `eclesify://app/prayer/requests/${reqId}`,
+        dataType: 'intercession',
+      });
+      expect(JSON.stringify(payload)).not.toContain('Secret');
+    });
+
+    it('la préférence de notification est réservée à l’auteur et respectée', async () => {
+      await api()
+        .patch(`/api/v1/me/prayer-requests/${reqId}/notifications`)
+        .set(bearer(t('f1')))
+        .send({ notifyOnPrayer: false })
+        .expect(404);
+      await api()
+        .patch(`/api/v1/me/prayer-requests/${reqId}/notifications`)
+        .set(bearer(t('f8')))
+        .send({ notifyOnPrayer: 'non' })
+        .expect(400);
+      const off = await api()
+        .patch(`/api/v1/me/prayer-requests/${reqId}/notifications`)
+        .set(bearer(t('f8')))
+        .send({ notifyOnPrayer: false })
+        .expect(200);
+      expect(off.body).toMatchObject({ id: reqId, notifyOnPrayer: false });
+      expect(off.body.intercessors).toHaveLength(1);
+      push.mockClear();
+      await checkIn(s2).expect(200);
+      expect(push).not.toHaveBeenCalled();
+      await api()
+        .patch(`/api/v1/me/prayer-requests/${reqId}/notifications`)
+        .set(bearer(t('f8')))
+        .send({ notifyOnPrayer: true })
+        .expect(200);
+      await checkIn(s3).expect(200);
+      expect(push).toHaveBeenCalledTimes(1);
+    });
+
+    it('l’historique est antichronologique, paginé et réservé à l’auteur', async () => {
+      const full = await api()
+        .get(`/api/v1/me/prayer-requests/${reqId}/prayer-log`)
+        .set(bearer(t('f8')))
+        .expect(200);
+      const types = full.body.items.map((i: { type: string }) => i.type);
+      expect(types.filter((x: string) => x === 'PRAYED')).toHaveLength(3);
+      expect(types[types.length - 1]).toBe('COMMITTED');
+      const times = full.body.items.map((i: { at: string }) =>
+        new Date(i.at).getTime(),
+      );
+      expect([...times].sort((x, y) => y - x)).toEqual(times);
+      expect(full.body.nextBefore).toBeNull();
+      expect(full.body.items[0]).toMatchObject({
+        type: 'PRAYED',
+        intercessor: {
+          id: profileIds.a,
+          displayName: 'Frère Aaron',
+          photoUrl: null,
+        },
+        slot: { time: s3 },
+        endReason: null,
+      });
+      expect(Object.keys(full.body.items[0].intercessor).sort()).toEqual([
+        'displayName',
+        'id',
+        'photoUrl',
+      ]);
+      expect(JSON.stringify(full.body)).not.toContain('Secret');
+
+      const p1 = await api()
+        .get(`/api/v1/me/prayer-requests/${reqId}/prayer-log`)
+        .query({ limit: 2 })
+        .set(bearer(t('f8')))
+        .expect(200);
+      expect(p1.body.items).toHaveLength(2);
+      expect(p1.body.nextBefore).not.toBeNull();
+      const p2 = await api()
+        .get(`/api/v1/me/prayer-requests/${reqId}/prayer-log`)
+        .query({ limit: 50, before: p1.body.nextBefore })
+        .set(bearer(t('f8')))
+        .expect(200);
+      expect(p2.body.items.length).toBe(full.body.items.length - 2);
+      await api()
+        .get(`/api/v1/me/prayer-requests/${reqId}/prayer-log`)
+        .query({ limit: 51 })
+        .set(bearer(t('f8')))
+        .expect(400);
+      await api()
+        .get(`/api/v1/me/prayer-requests/${reqId}/prayer-log`)
+        .set(bearer(t('f1')))
+        .expect(404);
+    });
+
+    it('pas de push ni de prochain créneau quand le sujet est clos ; la fin figure à l’historique', async () => {
+      await prisma.prayerRequest.update({
+        where: { id: reqId },
+        data: { status: 'CLOSED' },
+      });
+      push.mockClear();
+      await checkIn(s4).expect(200);
+      expect(push).not.toHaveBeenCalled();
+      const view = await mineView('f8', reqId);
+      expect(view.body.intercessors[0].nextSlotAt).toBeNull();
+      await prisma.intercessorCommitment.update({
+        where: { id: commitmentId },
+        data: { status: 'COMPLETED', endedAt: new Date(), endReason: 'CLOSED' },
+      });
+      const log = await api()
+        .get(`/api/v1/me/prayer-requests/${reqId}/prayer-log`)
+        .set(bearer(t('f8')))
+        .expect(200);
+      expect(log.body.items[0]).toMatchObject({
+        type: 'ENDED',
+        endReason: 'CLOSED',
+        slot: null,
+      });
     });
   });
 });

@@ -7,6 +7,7 @@ import {
   computeSchedule,
   defaultCheckInTime,
   isWithinPeriod,
+  nextSlotAt,
   dueSlots,
   effectiveDays,
   isValidTime,
@@ -279,6 +280,52 @@ describe('intercession-rules', () => {
       expect(
         resolveCheckInSlot(late, ABIDJAN, new Date('2027-01-12T01:00:00Z')),
       ).toEqual({ localDate: '2027-01-11', time: '23:30' });
+    });
+  });
+
+  describe('nextSlotAt', () => {
+    const c = {
+      status: 'ACTIVE',
+      startsAt: new Date('2027-01-10T06:00:00Z'),
+      endsAt: new Date('2027-01-12T23:00:00Z'), // 3 jours à Lagos
+      times: ['07:30', '18:00'],
+    };
+    it('renvoie le prochain créneau selon le fuseau', () => {
+      expect(
+        nextSlotAt(c, LAGOS, new Date('2027-01-10T07:00:00Z'))?.toISOString(),
+      ).toBe('2027-01-10T17:00:00.000Z'); // 18:00 à Lagos
+      expect(
+        nextSlotAt(c, LAGOS, new Date('2027-01-10T17:30:00Z'))?.toISOString(),
+      ).toBe('2027-01-11T06:30:00.000Z'); // lendemain 07:30
+    });
+    it('gère la veille à 23 h locales (le créneau du jour suivant)', () => {
+      // 23:30 à Lagos le 10 janv. = 22:30Z
+      expect(
+        nextSlotAt(c, LAGOS, new Date('2027-01-10T22:30:00Z'))?.toISOString(),
+      ).toBe('2027-01-11T06:30:00.000Z');
+    });
+    it('ne sort pas de la fenêtre startsAt / endsAt', () => {
+      expect(nextSlotAt(c, LAGOS, new Date('2027-01-12T17:30:00Z'))).toBeNull();
+      // avant le début : le premier créneau postérieur à startsAt
+      expect(
+        nextSlotAt(c, LAGOS, new Date('2027-01-09T00:00:00Z'))?.toISOString(),
+      ).toBe('2027-01-10T06:30:00.000Z');
+    });
+    it('null si l’engagement est terminé', () => {
+      expect(
+        nextSlotAt(
+          { ...c, status: 'COMPLETED' },
+          LAGOS,
+          new Date('2027-01-10T07:00:00Z'),
+        ),
+      ).toBeNull();
+      expect(
+        nextSlotAt(
+          { ...c, endedAt: new Date() },
+          LAGOS,
+          new Date('2027-01-10T07:00:00Z'),
+        ),
+      ).toBeNull();
     });
   });
 });

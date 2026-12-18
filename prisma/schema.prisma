@@ -1485,6 +1485,7 @@ model PrayerRequest {
   userId               String                @map("user_id") @db.Uuid
   organizationId       String?               @map("organization_id") @db.Uuid // null = demande envoyée aux intercesseurs seulement
   countryId            String?               @map("country_id") @db.Uuid // pays du fidèle (limites d'intercesseurs) ; null pour l'historique
+  notifyOnPrayer       Boolean               @default(true) @map("notify_on_prayer") // push au fidèle à chaque prière pointée
   toIntercessors       Boolean               @default(false) @map("to_intercessors")
   intercessorConsentAt DateTime?             @map("intercessor_consent_at") // consentement à la lecture du texte complet
   needId               String?               @map("need_id") @db.Uuid // null = « Autre »

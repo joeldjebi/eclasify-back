@@ -39,6 +39,18 @@ export class IntercessionNotifier {
     });
   }
 
+  /** Au fidèle : un intercesseur vient de pointer une prière (aucun contenu de prière). */
+  prayed(authorId: string, displayName: string, requestId: string) {
+    return this.push.notifyUsers([authorId], {
+      title: 'On vient de prier pour vous',
+      body: `${displayName} a prié pour votre sujet.`,
+      titleEn: 'Someone just prayed for you',
+      bodyEn: `${displayName} prayed for your request.`,
+      route: `eclesify://app/prayer/requests/${requestId}`,
+      dataType: 'intercession',
+    });
+  }
+
   /** Aux intercesseurs engagés : le fidèle a supprimé son sujet. */
   requestRemoved(intercessorUserIds: string[]) {
     return this.push.notifyUsers(intercessorUserIds, {

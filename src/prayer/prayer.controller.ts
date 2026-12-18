@@ -28,6 +28,8 @@ import {
   PrayerAssignDto,
   PrayerCursorDto,
   PrayerListQueryDto,
+  PrayerLogQueryDto,
+  PrayerNotificationsDto,
   PrayerNoteDto,
   PrayerReportDto,
   WallListQueryDto,
@@ -68,6 +70,27 @@ export class MyPrayerRequestsController {
     @Lang() lang: AppLanguage,
   ) {
     return this.requests.listMine(user, query, lang);
+  }
+
+  /** Historique des prières pour cette demande : `{ items, nextBefore }`. */
+  @Get(':id/prayer-log')
+  prayerLog(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: PrayerLogQueryDto,
+  ) {
+    return this.requests.prayerLog(user, id, query);
+  }
+
+  /** Recevoir (ou non) un push à chaque prière pointée. */
+  @Patch(':id/notifications')
+  notifications(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PrayerNotificationsDto,
+    @Lang() lang: AppLanguage,
+  ) {
+    return this.requests.setNotifications(user, id, dto, lang);
   }
 
   /** `{ blockedUntil, remainingToday }` : désactiver le formulaire à l'avance. */
