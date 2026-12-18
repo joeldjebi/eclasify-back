@@ -35,22 +35,40 @@ interface NumLike {
 const num = (v: NumLike | number | null | undefined): number =>
   v === null || v === undefined ? 0 : Number(v);
 
-/** Taux du pays (en %) pour un type de paiement. */
+/**
+ * Taux du pays (en %) pour un type de paiement. Avec FINEOPAY_PSP le canal est connu avant le
+ * paiement : un canal « carte » utilise les taux carte du pays ; sans canal (ou Mobile Money, ou
+ * FINEOPAY_LINK) ce sont les taux habituels.
+ */
 export function serviceFeeRateFor(
   type: FeePaymentType,
   country: {
     seedServiceFeeRate: NumLike | number;
     shopServiceFeeRate: NumLike | number;
     ticketServiceFeeRate: NumLike | number;
+    cardSeedServiceFeeRate?: NumLike | number | null;
+    cardShopServiceFeeRate?: NumLike | number | null;
+    cardTicketServiceFeeRate?: NumLike | number | null;
   },
+  channelType?: 'mobile_money' | 'card' | null,
 ): number {
+  const card = channelType === 'card';
   switch (type) {
     case PaymentType.SEED:
-      return num(country.seedServiceFeeRate);
+      return num(
+        (card ? country.cardSeedServiceFeeRate : undefined) ??
+          country.seedServiceFeeRate,
+      );
     case PaymentType.PURCHASE:
-      return num(country.shopServiceFeeRate);
+      return num(
+        (card ? country.cardShopServiceFeeRate : undefined) ??
+          country.shopServiceFeeRate,
+      );
     case PaymentType.TICKET:
-      return num(country.ticketServiceFeeRate);
+      return num(
+        (card ? country.cardTicketServiceFeeRate : undefined) ??
+          country.ticketServiceFeeRate,
+      );
   }
 }
 

@@ -212,6 +212,28 @@ Vérifier : `journalctl -u eclesify-api | grep -i fineopay` (les clés n'y figur
 4. En production, `FINEOPAY_BASE_URL` doit être en `https://` (l'API refuse sinon de démarrer).
    Retour arrière : remettre l'URL `/dev` et les clés de test.
 
+### FineoPay PSP (second agrégateur)
+
+Deux agrégateurs coexistent derrière une interface commune (`src/payments/providers/`) ; le Super Admin
+choisit l'**agrégateur actif de chaque pays** (page Pays) : `FINEOPAY_LINK` (lien de paiement, par défaut,
+inchangé) ou `FINEOPAY_PSP`. La bascule s'applique aux **nouveaux paiements** : un paiement en cours se
+termine toujours avec l'agrégateur qui l'a créé. Activer la PSP dans un pays est refusé tant que la clé n'est
+pas configurée. **Aucun transfert sortant n'est automatisé** (ni `/transfers` ni `/payout`) : les retraits des
+ministères restent manuels ; le solde PSP (`GET /balances`) est en lecture seule, pour le rapprochement.
+
+Variables (toutes facultatives) : `FINEOPAY_PSP_BASE_URL` (`https://psp-api.fineopay.com/api/v1`),
+`FINEOPAY_PSP_API_KEY` (secret), `FINEOPAY_PSP_ENVIRONMENT` (`sandbox` | `live`, envoyé en `x-environment`),
+`FINEOPAY_PSP_WEBHOOK_SECRET` (secret de signature des webhooks). Saisie des secrets sur le serveur, comme
+ci-dessus (`read -s`, `chmod 600 .env`), puis `systemctl restart eclesify-api`.
+
+Webhook : FineoPay ne prend pas d'adresse de callback par paiement ; l'adresse
+`https://api.eclesify.com/api/v1/payments/fineopay-psp/webhook` s'enregistre chez FineoPay (`POST /webhooks`)
+par le bouton « Enregistrer le webhook » de la page Pays (ou `POST /api/v1/admin/payments/fineopay-psp/register-webhook`),
+**à la main**, jamais au démarrage. Chaque webhook est authentifié (HMAC-SHA256 `sha256=<hex>` du payload, comparaison
+à temps constant), puis l'état est **relu chez FineoPay** (`GET /payments/{id}/status` : statut, montant, devise,
+référence) avant de terminer le paiement ; il est idempotent. Sans `FINEOPAY_PSP_WEBHOOK_SECRET`, le webhook répond 503.
+Voir `docs/fineopay-a-confirmer.md` (section PSP) pour les points non documentés par FineoPay.
+
 ## Suppression et récupération de compte
 
 - Suppression (App Store 5.1.1(v)) : `POST /auth/me/deletion/request` puis `DELETE /auth/me`.

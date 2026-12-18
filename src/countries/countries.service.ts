@@ -6,7 +6,8 @@ import {
 import { AuditService } from '../common/audit/audit.service';
 import { AppLanguage } from '../common/i18n/language';
 import { localizeName } from '../common/i18n/reference-data';
-import { Prisma } from '../generated/prisma/client';
+import { PaymentProvider, Prisma } from '../generated/prisma/client';
+import { PspAdminService } from '../payments/providers/psp-admin.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCountryDto } from './dto/create-country.dto';
 import { CreatePaymentMethodDto } from './dto/create-payment-method.dto';
@@ -36,6 +37,10 @@ const publicCountrySelect = {
   ticketServiceFeeRate: true,
   withdrawalFeeRate: true,
   providerFeesPaidBy: true,
+  paymentProvider: true,
+  cardSeedServiceFeeRate: true,
+  cardShopServiceFeeRate: true,
+  cardTicketServiceFeeRate: true,
   paymentMethods: {
     where: { isActive: true },
     select: { code: true, name: true, type: true },
@@ -48,6 +53,7 @@ export class CountriesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly psp?: PspAdminService,
   ) {}
 
   // ── Public ──────────────────────────────────
@@ -104,6 +110,9 @@ export class CountriesService {
 
   async create(dto: CreateCountryDto, actorId: string) {
     this.checkRules(dto);
+    if (dto.paymentProvider === PaymentProvider.FINEOPAY_PSP) {
+      this.psp?.assertCanActivate();
+    }
     const country = await this.prisma.country.create({
       data: {
         ...dto,
@@ -125,6 +134,13 @@ export class CountriesService {
     const current = await this.prisma.country.findUniqueOrThrow({
       where: { id },
     });
+    // Bascule vers FineoPay PSP : refusée sans clé (nouveaux paiements seulement ; les en-cours ne changent pas)
+    if (
+      dto.paymentProvider === PaymentProvider.FINEOPAY_PSP &&
+      current.paymentProvider !== PaymentProvider.FINEOPAY_PSP
+    ) {
+      this.psp?.assertCanActivate();
+    }
     this.checkRules({
       timezone: dto.timezone ?? current.timezone,
       minAmount: dto.minAmount ?? current.minAmount.toNumber(),

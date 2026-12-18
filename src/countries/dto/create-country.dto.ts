@@ -17,7 +17,10 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { ProviderFeesPaidBy } from '../../generated/prisma/client';
+import {
+  PaymentProvider,
+  ProviderFeesPaidBy,
+} from '../../generated/prisma/client';
 import { MAX_SERVICE_FEE_RATE } from '../../payments/service-fee';
 
 export class HelpLineDto {
@@ -140,6 +143,36 @@ export class CreateCountryDto {
   @Min(0)
   @Max(MAX_SERVICE_FEE_RATE)
   ticketServiceFeeRate?: number;
+
+  /** Frais de service « carte » des semences (FineoPay PSP), en % du prix (0 à 50) ; 5 par défaut */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_SERVICE_FEE_RATE)
+  cardSeedServiceFeeRate?: number;
+
+  /** Frais de service « carte » de la boutique (FineoPay PSP), en % du prix (0 à 50) ; 7 par défaut */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_SERVICE_FEE_RATE)
+  cardShopServiceFeeRate?: number;
+
+  /** Frais de service « carte » des billets (FineoPay PSP), en % du prix (0 à 50) ; 10 par défaut */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_SERVICE_FEE_RATE)
+  cardTicketServiceFeeRate?: number;
+
+  /**
+   * Agrégateur de paiement actif dans le pays : FINEOPAY_LINK (par défaut) ou FINEOPAY_PSP.
+   * S'applique aux NOUVEAUX paiements ; un paiement en cours se termine avec son agrégateur.
+   * FINEOPAY_PSP est refusé tant que la clé PSP n'est pas configurée sur le serveur.
+   */
+  @IsOptional()
+  @IsEnum(PaymentProvider)
+  paymentProvider?: PaymentProvider;
 
   /** Frais de retrait, en % du montant retiré (0 à 50) ; 0 par défaut */
   @IsOptional()

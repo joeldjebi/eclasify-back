@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  type RawBodyRequest,
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -37,6 +38,7 @@ import { OrgSeedsService } from './org-seeds.service';
 import { WithdrawalsService } from './withdrawals.service';
 import { PaymentCallbackService } from './payment-callback.service';
 import { SeedsService } from './seeds.service';
+import { PspWebhookService } from './providers/psp-webhook.service';
 import { ServiceFeeService } from './service-fee.service';
 
 /** Fidèle : semer (paiement FineoPay), suivre le statut, « Mes semences ». */
@@ -188,5 +190,25 @@ export class FineoPayCallbackController {
       throw new UnauthorizedException('Notification non autorisée.');
     }
     return this.callback.handle(body);
+  }
+}
+
+/** Webhook de FineoPay PSP (sans session : signature HMAC-SHA256, puis état revérifié chez FineoPay). */
+@ApiTags('Paiements')
+@Controller('payments/fineopay-psp')
+export class FineoPayPspWebhookController {
+  constructor(private readonly webhook: PspWebhookService) {}
+
+  @Public()
+  @Post('webhook')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 300, ttl: 60_000 } })
+  handle(@Req() req: RawBodyRequest<Request>, @Body() body: unknown) {
+    return this.webhook.handle({
+      headers: req.headers,
+      query: req.query,
+      body,
+      rawBody: req.rawBody?.toString('utf8'),
+    });
   }
 }

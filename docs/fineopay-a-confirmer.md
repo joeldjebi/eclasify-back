@@ -68,3 +68,23 @@ et jamais utilisé dans le registre. La part FineoPay du FA (FAF) est ESTIMÉE a
 (`payments.provider_fee_estimate`). À confirmer : sens de `fees`, et si le montant crédité à Eclesify est
 `amount − fees`. Une fois confirmé, on pourra écrire une écriture `PROVIDER_FEE` réelle et ne garder en
 `PLATFORM_COMMISSION` que le reste (CE).
+
+## FineoPay PSP (second agrégateur)
+
+Source : https://psp-doc.fineopay.com/documentation. Code : `src/payments/providers/` (adaptateur pur :
+`fineopay-psp.adapter.ts`). Tout est testé sur des réponses SIMULÉES conformes à la documentation (la sandbox
+de test peut refuser la clé sur les routes protégées).
+
+| Sujet | Supposé dans le code | À confirmer |
+|---|---|---|
+| Authentification | `X-API-Key`, `x-environment: sandbox\|live`, `Content-Type: application/json` | Clé de test refusée sur les routes protégées (`INVALID_API_KEY`) : à vérifier avec FineoPay |
+| Création | `POST /payments/initiate`, workflow `in_app`, `successRedirectUrl`/`failedRedirectUrl` = nos pages de retour ; lien = `validationData[]` de méthode `link` (https) | Comportement réel d'`in_app` selon le canal (lien, USSD, push) ; données `validationData` des autres méthodes |
+| Statut | `GET /payments/{transactionId}/status` : lu à la racine, dans `data`, `data.transaction` ou `payment` (`status`, `amount`, `currency`, `merchantReference`, `transactionId`) ; sans montant, un succès n'est pas confirmé | **La forme de cette réponse n'est pas documentée** |
+| Webhook : signature | HMAC-SHA256 hex de `JSON.stringify(payload)` ; on accepte le payload SANS le champ `signature` (variante probable), puis AVEC ; préfixe `sha256=` facultatif ; en-têtes `x-signature`/`x-fineopay-signature` acceptés aussi | Le payload signé inclut-il `signature` ? Octets bruts ou JSON re-sérialisé (l'ordre des clés doit alors être celui de FineoPay) ? |
+| Webhook : secret | `FINEOPAY_PSP_WEBHOOK_SECRET` | **Non documenté** : d'où vient-il (clé API ? secret retourné par `POST /webhooks` ?) |
+| Événements | `payment.completed` → succès ; `payment.failed`/`payment.cancelled` → échec ; `payment.initiated` ignoré. Toujours revérifié par le statut | Nouvelles tentatives, délai, expiration (`payment.expired` ?) |
+| Canaux | `GET /channels` (public) : actifs de type `mobile_money` ou carte (`card`, `visa`, `mastercard`), cache 5 min, repli sur orange_money/mtn_momo/moov_money/wave | Valeur exacte du type « carte » ; canaux par pays |
+| Frais | Aucun champ documenté : on garde l'estimation (`providerFeeRate`) et on enregistre `fees`/`fee` s'il apparaît | Frais par canal, sens |
+| Solde | `GET /balances` → `data[{ currency, available, ledger }]`, lecture seule | Notre total (portefeuilles BRANCH + PLATFORM + retraits en cours) inclut aussi les paiements FineoPay Lien : l'écart n'a de sens que si tous les pays sont en PSP |
+| Webhook (enregistrement) | `POST /webhooks` : `name, webhookUrl, eventTypes[4 payment.*], transactionTypes ["payment"], isActive, maxRetries 5, timeoutSeconds 30` | Valeur attendue de `transactionTypes` |
+| Transferts | **Jamais appelés** : le client refuse tout chemin hors liste blanche (`/transfers`, `/payout`…) | — |

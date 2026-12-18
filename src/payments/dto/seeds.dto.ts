@@ -51,6 +51,13 @@ export class CreateSeedDto {
   @IsOptional()
   @IsIn(['web', 'app'])
   client?: 'web' | 'app';
+
+  /** Canal de paiement (code renvoyé par le devis) : obligatoire avec FineoPay PSP, ignoré avec FineoPay Lien. */
+  @ApiPropertyOptional({ description: 'Canal de paiement (FineoPay PSP)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  channel?: string;
 }
 
 export class SeedListQueryDto {
@@ -111,4 +118,13 @@ export class FeeQuoteQueryDto {
   @IsOptional()
   @IsIn(['SEED', 'PURCHASE', 'TICKET'])
   type?: 'SEED' | 'PURCHASE' | 'TICKET';
+
+  @ApiPropertyOptional({
+    description:
+      'Canal de paiement choisi (FineoPay PSP : code d’un canal de `channels`) ; ignoré avec FineoPay Lien',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  channel?: string;
 }

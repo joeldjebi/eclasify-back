@@ -26,6 +26,22 @@ export const DEFAULT_MESSAGES_EN: Record<number, string> = {
 /** Message français montré → message anglais. */
 export const EN_MESSAGES: Record<string, string> = {
   // ── Semences et paiements ──
+  'Choisissez un moyen de paiement.': 'Choose a payment method.',
+  'Ce moyen de paiement n’est pas disponible pour le moment. Choisissez-en un autre.':
+    'This payment method is not available right now. Please choose another one.',
+  'FineoPay PSP n’est pas configuré sur le serveur (clé API ou adresse manquante). Configurez-le avant de l’activer dans un pays.':
+    'FineoPay PSP is not configured on the server (API key or address missing). Configure it before enabling it for a country.',
+  'Solde insuffisant sur ce compte de paiement.':
+    'Insufficient balance on this payment account.',
+  'Ce montant dépasse la limite autorisée pour ce moyen de paiement.':
+    'This amount exceeds the limit allowed for this payment method.',
+  'Ce paiement a déjà été envoyé. Vérifiez votre historique.':
+    'This payment was already submitted. Check your history.',
+  'Le numéro de téléphone est invalide pour ce moyen de paiement. Vérifiez votre numéro.':
+    'The phone number is not valid for this payment method. Please check your number.',
+  'Cette devise n’est pas acceptée par ce moyen de paiement.':
+    'This currency is not accepted by this payment method.',
+  'Webhook non configuré.': 'Webhook not configured.',
   'Vous n’avez pas les droits sur les semences de cette branche.':
     'You don’t have access to the seeds of this branch.',
   'Vous n’avez pas les droits sur les retraits de cette branche.':

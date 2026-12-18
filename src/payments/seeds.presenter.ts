@@ -45,6 +45,12 @@ export interface SeedView {
   expiresAt: Date | null;
   /** Page de paiement, tant que le paiement est en attente */
   paymentUrl: string | null;
+  /** Agrégateur qui traite ce paiement : FINEOPAY_LINK ou FINEOPAY_PSP */
+  provider: string;
+  /** Canal choisi (FINEOPAY_PSP), sinon null */
+  channel: string | null;
+  /** FINEOPAY_PSP sans page de paiement : [{ method, data }] à montrer au fidèle, tant que le paiement est en attente */
+  validationData: { method: string; data: string }[] | null;
   target: {
     type: 'TEACHING' | 'LIVE' | 'ORGANIZATION';
     id: string;
@@ -99,6 +105,13 @@ export function presentSeed(p: SeedRow): SeedView {
     expiresAt: p.expiresAt,
     paymentUrl:
       p.status === 'PENDING' || p.status === 'INITIATED' ? p.checkoutUrl : null,
+    provider: p.provider,
+    channel: p.channel,
+    validationData:
+      p.status === 'PENDING' || p.status === 'INITIATED'
+        ? ((p.validationData as { method: string; data: string }[] | null) ??
+          null)
+        : null,
     target,
     organization: { id: org.id, name: org.name },
     branch: { id: p.branch.id, name: p.branch.name },

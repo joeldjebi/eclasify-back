@@ -1,8 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  HttpException,
-  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
@@ -19,6 +17,14 @@ import {
   VerificationStatus,
 } from '../generated/prisma/client';
 import { FineoPayClient } from '../payments/fineopay.client';
+import {
+  CHANNEL_UNAVAILABLE,
+  CheckoutChoice,
+  checkoutFailure,
+  resolveCheckout,
+} from '../payments/providers/checkout';
+import { PaymentProviderRegistry } from '../payments/providers/payment-provider.registry';
+import { ChannelType } from '../payments/providers/payment-provider';
 import { returnPathFor } from '../payments/return-path';
 import { newReference, roundAmount } from '../payments/seed-rules';
 import { ServiceFeeService } from '../payments/service-fee.service';
@@ -37,9 +43,6 @@ import {
   RESERVATION_MINUTES,
 } from './shop-rules';
 
-const UNAVAILABLE =
-  'Le paiement n’est pas disponible pour le moment. Réessayez dans un instant.';
-
 type Db = Prisma.TransactionClient;
 
 /** Boutique côté fidèle : devis, commande avec réservation du stock, « mes achats ». */
@@ -54,7 +57,16 @@ export class ShopOrdersService {
     private readonly fees: ServiceFeeService,
     private readonly config: ConfigService<Env, true>,
     private readonly storage: StorageService,
+    private providers?: PaymentProviderRegistry,
   ) {}
+
+  /** Registre des agrégateurs ; sans registre (construction directe), FineoPay Lien seul. */
+  private get registry(): PaymentProviderRegistry {
+    return (this.providers ??= PaymentProviderRegistry.legacy(
+      this.fineopay,
+      this.config,
+    ));
+  }
 
   private get deps() {
     return {
@@ -68,7 +80,11 @@ export class ShopOrdersService {
    * variante active, quantité, branche, stock) et calcule les montants. Sans effet : sert au devis
    * et à la création (dans la transaction).
    */
-  async evaluate(db: Db, dto: ShopQuoteQueryDto) {
+  async evaluate(
+    db: Db,
+    dto: ShopQuoteQueryDto,
+    channelType: ChannelType | null = null,
+  ) {
     const variant = await db.productVariant.findUnique({
       where: { id: dto.variantId },
       include: {
@@ -142,7 +158,13 @@ export class ShopOrdersService {
       unitPrice * dto.quantity,
       country.currencyDecimals,
     );
-    const fee = this.fees.compute(PaymentType.PURCHASE, subtotal, org, country);
+    const fee = this.fees.compute(
+      PaymentType.PURCHASE,
+      subtotal,
+      org,
+      country,
+      channelType,
+    );
     return {
       variant,
       product,
@@ -158,8 +180,30 @@ export class ShopOrdersService {
 
   /** Devis public : prix, frais de service et total AVANT de payer. */
   async quote(dto: ShopQuoteQueryDto) {
-    const e = await this.evaluate(this.prisma, dto);
+    const probe = await this.evaluate(this.prisma, dto);
+    const provider = this.registry.forCountry(probe.country);
+    const isPsp = provider.requiresChannel;
+    const channels = isPsp
+      ? await provider.listChannels(probe.country.iso2)
+      : [];
+    let channelType: ChannelType | null = null;
+    if (isPsp && dto.channel) {
+      const found = channels.find((c) => c.code === dto.channel);
+      if (!found) throw new BadRequestException(CHANNEL_UNAVAILABLE);
+      channelType = found.type;
+    }
+    const e =
+      channelType === null
+        ? probe
+        : await this.evaluate(this.prisma, dto, channelType);
     return {
+      provider: provider.code,
+      channel: isPsp ? (dto.channel ?? null) : null,
+      channels: channels.map((c) => ({
+        code: c.code,
+        name: c.name,
+        type: c.type,
+      })),
       variantId: e.variant.id,
       productId: e.product.id,
       quantity: dto.quantity,
@@ -181,10 +225,17 @@ export class ShopOrdersService {
    * lignes, paiement PURCHASE), puis lien FineoPay. Réservation de 30 minutes.
    */
   async create(user: AuthUser, dto: CreateOrderDto) {
-    if (!this.fineopay.isConfigured()) {
-      this.logger.warn('Commande refusée : FineoPay n’est pas configuré.');
-      throw new HttpException(UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
-    }
+    // Agrégateur actif du pays (le paiement se terminera avec lui) et canal choisi
+    const countryRow = await this.prisma.productVariant.findUnique({
+      where: { id: dto.variantId },
+      select: {
+        product: { select: { organization: { select: { country: true } } } },
+      },
+    });
+    const country = countryRow?.product.organization.country;
+    if (!country)
+      throw new NotFoundException('Ce produit n’est plus disponible.');
+    const choice = await resolveCheckout(this.registry, country, dto.channel);
     const payer = await this.prisma.user.findUnique({
       where: { id: user.id },
       select: {
@@ -207,7 +258,7 @@ export class ShopOrdersService {
     for (let attempt = 0; ; attempt++) {
       try {
         created = await this.prisma.$transaction(
-          (tx) => this.reserve(tx, user, dto, payer),
+          (tx) => this.reserve(tx, user, dto, payer, choice),
           { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
         );
         break;
@@ -241,9 +292,11 @@ export class ShopOrdersService {
       .replace(/\/+$/, '')}/api/v1/payments/fineopay/callback`;
     const name = [payer?.firstName, payer?.lastName].filter(Boolean).join(' ');
     try {
-      const checkout = await this.fineopay.createCheckout({
+      const checkout = await choice.provider.createPayment({
         amount: created.total,
         currency: created.currency,
+        countryIso2: country.iso2,
+        channel: choice.channel ?? undefined,
         reference: created.reference,
         description: `Commande - ${created.title}`.slice(0, 120),
         returnUrl,
@@ -258,8 +311,12 @@ export class ShopOrdersService {
         where: { id: created.paymentId },
         data: {
           status: PaymentStatus.PENDING,
-          checkoutUrl: checkout.paymentUrl,
+          checkoutUrl: checkout.checkoutUrl ?? null,
           providerReference: checkout.providerReference ?? null,
+          partnerTransactionId: checkout.partnerTransactionId ?? null,
+          ...(checkout.validationData?.length
+            ? { validationData: checkout.validationData }
+            : {}),
         },
       });
     } catch (error) {
@@ -289,10 +346,7 @@ export class ShopOrdersService {
       this.logger.warn(
         `Lien de paiement boutique impossible (${created.reference}) : ${error instanceof Error ? error.message : 'erreur'}`,
       );
-      throw new HttpException(
-        'Le paiement n’a pas pu être préparé. Réessayez dans un instant.',
-        HttpStatus.BAD_GATEWAY,
-      );
+      throw checkoutFailure(error);
     }
     return this.get(user, created.orderId);
   }
@@ -303,8 +357,9 @@ export class ShopOrdersService {
     user: AuthUser,
     dto: CreateOrderDto,
     payer: { phone: string | null; contactPhone: string | null } | null,
+    choice: CheckoutChoice,
   ) {
-    const e = await this.evaluate(tx, dto);
+    const e = await this.evaluate(tx, dto, choice.channelType);
     // Décompte conditionnel : jamais de stock négatif, même sans la sérialisation
     const taken = await tx.productStock.updateMany({
       where: { id: e.stock.id, quantity: { gte: dto.quantity } },
@@ -324,6 +379,8 @@ export class ShopOrdersService {
         reference: newReference(),
         type: PaymentType.PURCHASE,
         status: PaymentStatus.INITIATED,
+        provider: choice.provider.code,
+        channel: choice.channel,
         amount: e.subtotal,
         currencyCode: e.country.currencyCode,
         countryId: e.country.id,

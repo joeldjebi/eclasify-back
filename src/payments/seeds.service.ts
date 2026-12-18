@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   HttpException,
-  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
@@ -22,12 +21,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateSeedDto, MySeedListQueryDto } from './dto/seeds.dto';
 import { seedPeriodWhere } from './seed-rules';
 import { FineoPayClient } from './fineopay.client';
+import { checkoutFailure, resolveCheckout } from './providers/checkout';
+import { PaymentProviderRegistry } from './providers/payment-provider.registry';
 import { formatMoney, newReference } from './seed-rules';
 import { ServiceFeeService } from './service-fee.service';
 import { presentSeed, SEED_INCLUDE } from './seeds.presenter';
-
-const UNAVAILABLE =
-  'Le paiement n’est pas disponible pour le moment. Réessayez dans un instant.';
 
 @Injectable()
 export class SeedsService {
@@ -40,7 +38,16 @@ export class SeedsService {
     private readonly access: AccessService,
     private readonly config: ConfigService<Env, true>,
     private readonly fees: ServiceFeeService,
+    private providers?: PaymentProviderRegistry,
   ) {}
+
+  /** Registre des agrégateurs ; sans registre (construction directe), FineoPay Lien seul. */
+  private get registry(): PaymentProviderRegistry {
+    return (this.providers ??= PaymentProviderRegistry.legacy(
+      this.fineopay,
+      this.config,
+    ));
+  }
 
   /** Église bénéficiaire et libellé de la cible d'une semence. */
   private async resolveTarget(dto: CreateSeedDto) {
@@ -123,12 +130,18 @@ export class SeedsService {
 
   /** Crée un paiement PENDING, appelle FineoPay et renvoie la semence avec son URL de paiement. */
   async create(user: AuthUser, dto: CreateSeedDto) {
-    if (!this.fineopay.isConfigured()) {
-      this.logger.warn('Semence refusée : FineoPay n’est pas configuré.');
-      throw new HttpException(UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
-    }
     const target = await this.resolveTarget(dto);
     const country = target.org.country;
+    // Agrégateur actif du pays (au moment de la création : le paiement se terminera avec lui)
+    let choice;
+    try {
+      choice = await resolveCheckout(this.registry, country, dto.channel);
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() === 503) {
+        this.logger.warn('Semence refusée : l’agrégateur n’est pas configuré.');
+      }
+      throw error;
+    }
     if (
       target.org.verificationStatus !== VerificationStatus.VERIFIED ||
       !country.isActive
@@ -166,6 +179,7 @@ export class SeedsService {
       dto.amount,
       target.org,
       country,
+      choice.channelType,
     );
     const ttlMs =
       this.config.get('FINEOPAY_PENDING_TTL_MINUTES', { infer: true }) * 60_000;
@@ -174,6 +188,8 @@ export class SeedsService {
         reference: newReference(),
         type: PaymentType.SEED,
         status: PaymentStatus.INITIATED,
+        provider: choice.provider.code,
+        channel: choice.channel,
         amount: dto.amount,
         currencyCode: country.currencyCode,
         countryId: country.id,
@@ -206,9 +222,11 @@ export class SeedsService {
     const name = [payer?.firstName, payer?.lastName].filter(Boolean).join(' ');
 
     try {
-      const checkout = await this.fineopay.createCheckout({
+      const checkout = await choice.provider.createPayment({
         amount: fee.total, // montant total payé par le fidèle (prix + frais si le fidèle les paie)
         currency: country.currencyCode,
+        countryIso2: country.iso2,
+        channel: choice.channel ?? undefined,
         reference: payment.reference,
         description: `Semence - ${target.title}`.slice(0, 120),
         returnUrl,
@@ -223,8 +241,12 @@ export class SeedsService {
         where: { id: payment.id },
         data: {
           status: PaymentStatus.PENDING,
-          checkoutUrl: checkout.paymentUrl,
+          checkoutUrl: checkout.checkoutUrl ?? null,
           providerReference: checkout.providerReference ?? null,
+          partnerTransactionId: checkout.partnerTransactionId ?? null,
+          ...(checkout.validationData?.length
+            ? { validationData: checkout.validationData }
+            : {}),
         },
       });
     } catch (error) {
@@ -245,10 +267,7 @@ export class SeedsService {
       this.logger.warn(
         `Création du lien de paiement impossible (${payment.reference}) : ${error instanceof Error ? error.message : 'erreur'}`,
       );
-      throw new HttpException(
-        'Le paiement n’a pas pu être préparé. Réessayez dans un instant.',
-        HttpStatus.BAD_GATEWAY,
-      );
+      throw checkoutFailure(error);
     }
     await this.audit.log({
       actorId: user.id,
@@ -262,6 +281,8 @@ export class SeedsService {
         total: fee.total,
         feeBearer: fee.bearer,
         providerFeesPaidBy: fee.providerFeesPaidBy,
+        provider: choice.provider.code,
+        channel: choice.channel,
         currency: country.currencyCode,
         branchId: target.branchId,
       },

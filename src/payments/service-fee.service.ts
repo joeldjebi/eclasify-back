@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  PaymentProvider as ProviderCode,
   PaymentType,
   Prisma,
   ProviderFeesPaidBy,
@@ -11,6 +12,9 @@ import {
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { FeeQuoteQueryDto } from './dto/seeds.dto';
+import { CHANNEL_UNAVAILABLE } from './providers/checkout';
+import { ChannelType } from './providers/payment-provider';
+import { PaymentProviderRegistry } from './providers/payment-provider.registry';
 import { formatMoney } from './seed-rules';
 import {
   computeServiceFee,
@@ -23,6 +27,7 @@ import {
 } from './service-fee';
 
 type CountryFees = Parameters<typeof serviceFeeRateFor>[1] & {
+  paymentProvider?: ProviderCode | null;
   currencyDecimals: number;
   providerFeeRate?: Prisma.Decimal | number | null;
   providerFeesPaidBy?: ProviderFeesPaidBy | null;
@@ -32,7 +37,10 @@ type OrgFees = Parameters<typeof feeBearerFor>[1];
 /** Frais de service d'un paiement : une seule règle pour les semences, la boutique et les billets. */
 @Injectable()
 export class ServiceFeeService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly providers?: PaymentProviderRegistry,
+  ) {}
 
   /** Calcul pour une église (son pays et son choix de payeur) ; fonction sans accès base. */
   compute(
@@ -40,6 +48,7 @@ export class ServiceFeeService {
     price: number,
     org: OrgFees,
     country: CountryFees,
+    channelType?: ChannelType | null,
   ) {
     // Mode PAYER : le fidèle paie déjà les frais FineoPay, donc aucun frais de service Eclesify
     const mode = providerFeesModeOf(country);
@@ -48,7 +57,7 @@ export class ServiceFeeService {
       ? noServiceFee(price)
       : computeServiceFee({
           price,
-          ratePercent: serviceFeeRateFor(type, country),
+          ratePercent: serviceFeeRateFor(type, country, channelType),
           bearer: feeBearerFor(type, org),
           decimals: country.currencyDecimals,
         });
@@ -119,8 +128,32 @@ export class ServiceFeeService {
         );
       }
     }
-    const fee = this.compute(type, q.amount, org, country);
+    const provider = this.providers
+      ? this.providers.forCountry(country)
+      : undefined;
+    const isPsp = provider?.requiresChannel === true;
+    const channels = isPsp ? await provider.listChannels(country.iso2) : [];
+    let channelType: ChannelType | null = null;
+    if (isPsp && q.channel) {
+      const found = channels.find((c) => c.code === q.channel);
+      if (!found) throw new BadRequestException(CHANNEL_UNAVAILABLE);
+      channelType = found.type;
+    }
+    const fee = this.compute(type, q.amount, org, country, channelType);
+    // Champs ajoutés par les agrégateurs multiples ; absents d'un service construit sans registre
+    const providerFields = this.providers
+      ? {
+          provider: country.paymentProvider ?? ProviderCode.FINEOPAY_LINK,
+          channel: isPsp ? (q.channel ?? null) : null,
+          channels: channels.map((c) => ({
+            code: c.code,
+            name: c.name,
+            type: c.type,
+          })),
+        }
+      : {};
     return {
+      ...providerFields,
       type,
       price: fee.price,
       serviceFee: fee.serviceFee,

@@ -14,3 +14,6 @@ Biens physiques vendus par les ministères, payés en Mobile Money (FineoPay), r
 - **Annulation par le ministère d'une commande payée (`PAID`/`READY`) : NON en V1.** Elle sera traitée avec les
   remboursements par le Super Admin.
 - Notifications : message ciblé via `PushNotifyService` (campagne `TRANSACTIONAL`, masquée de la liste du Super Admin).
+- Agrégateur de paiement : la commande passe par l'agrégateur actif du pays (`FINEOPAY_LINK` par défaut, ou `FINEOPAY_PSP`).
+  Avec la PSP, `channel` est obligatoire dans `POST /shop/orders` (le devis `GET /shop/quote?channel=…` renvoie `provider`,
+  `channels` et les frais du type de canal) ; l'échec ou l'annulation du paiement libère le stock comme avant.

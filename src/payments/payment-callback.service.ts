@@ -122,31 +122,15 @@ export class PaymentCallbackService {
       )
       .digest('hex')
       .slice(0, 48);
-    let eventDbId: string;
-    try {
-      const created = await this.prisma.paymentWebhookEvent.create({
-        data: {
-          eventId,
-          payload: sanitizeNotification(n) as Prisma.InputJsonValue,
-        },
-      });
-      eventDbId = created.id;
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      ) {
-        const existing = await this.prisma.paymentWebhookEvent.findUnique({
-          where: { provider_eventId: { provider: 'FINEOPAY', eventId } },
-        });
-        if (existing?.processedAt) {
-          return { received: true, duplicate: true, status: payment.status };
-        }
-        eventDbId = existing!.id;
-      } else {
-        throw error;
-      }
+    const recorded = await this.recordEvent(
+      'FINEOPAY',
+      eventId,
+      sanitizeNotification(n),
+    );
+    if (recorded.duplicate) {
+      return { received: true, duplicate: true, status: payment.status };
     }
+    const eventDbId = recorded.id;
 
     // FineoPay n'authentifie pas ses notifications : un succès n'est retenu qu'après lecture de la
     // transaction chez FineoPay (avec notre clé) : payée, encaissement, même montant, et payée sur
@@ -209,13 +193,73 @@ export class PaymentCallbackService {
       verifiedFee = check.providerFee ?? n.providerFee;
     }
 
+    return this.settle(payment, n, {
+      verifiedFee,
+      verifiedWithProvider,
+      eventDbId,
+      source: 'fineopay_callback',
+    });
+  }
+
+  /**
+   * Enregistre une notification une seule fois (idempotence, par agrégateur). `duplicate` vaut
+   * vrai si elle a déjà été traitée ; sinon `id` est celui de l'enregistrement à clore par settle().
+   */
+  async recordEvent(
+    provider: string,
+    eventId: string,
+    payload: object,
+  ): Promise<{ duplicate: true } | { duplicate: false; id: string }> {
+    try {
+      const created = await this.prisma.paymentWebhookEvent.create({
+        data: {
+          provider,
+          eventId,
+          payload: payload,
+        },
+      });
+      return { duplicate: false, id: created.id };
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        const existing = await this.prisma.paymentWebhookEvent.findUnique({
+          where: { provider_eventId: { provider, eventId } },
+        });
+        if (existing?.processedAt) return { duplicate: true };
+        return { duplicate: false, id: existing!.id };
+      }
+      throw error;
+    }
+  }
+
+  /** Clôt une notification déjà authentifiée et vérifiée : succeed()/fail(), reçu, audit, boutique. */
+  async settle(
+    payment: {
+      id: string;
+      reference: string;
+      type: PaymentType;
+      amount: Prisma.Decimal;
+      totalAmount?: Prisma.Decimal | null;
+      currencyCode: string;
+    },
+    n: ParsedNotification,
+    ctx: {
+      verifiedFee?: number;
+      verifiedWithProvider: boolean;
+      eventDbId: string;
+      source: string;
+      sanitize?: (n: ParsedNotification) => object;
+    },
+  ): Promise<CallbackResult> {
     const result =
       n.status === 'SUCCEEDED'
-        ? await this.succeed(payment.id, n, verifiedFee)
-        : await this.fail(payment.id, n);
+        ? await this.succeed(payment.id, n, ctx.verifiedFee, ctx.sanitize)
+        : await this.fail(payment.id, n, ctx.sanitize);
 
     await this.prisma.paymentWebhookEvent.update({
-      where: { id: eventDbId },
+      where: { id: ctx.eventDbId },
       data: { processedAt: new Date() },
     });
     if (result.changed) {
@@ -229,9 +273,9 @@ export class PaymentCallbackService {
           amount: Number(payment.amount),
           total: Number(payment.totalAmount ?? payment.amount),
           currency: payment.currencyCode,
-          source: 'fineopay_callback',
+          source: ctx.source,
           amountVerified: n.amount !== undefined,
-          verifiedWithProvider,
+          verifiedWithProvider: ctx.verifiedWithProvider,
         },
       });
       if (n.status === 'SUCCEEDED') void this.sendReceipt(payment.id);
@@ -250,7 +294,7 @@ export class PaymentCallbackService {
     return this.fineopay.fetchStatus(reference);
   }
 
-  private mismatch(
+  mismatch(
     payment: {
       amount: Prisma.Decimal;
       totalAmount?: Prisma.Decimal | null;
@@ -287,10 +331,11 @@ export class PaymentCallbackService {
    * Ancien paiement (commission) : +montant PAYMENT_RECEIVED, −commission sur la branche et
    * +commission sur la plateforme, comme avant.
    */
-  private async succeed(
+  async succeed(
     paymentId: string,
     n: ParsedNotification,
     providerFee?: number,
+    sanitize: (n: ParsedNotification) => object = sanitizeNotification,
   ) {
     return this.prisma.$transaction(async (tx) => {
       const providerReference = n.providerReference
@@ -303,7 +348,7 @@ export class PaymentCallbackService {
           paidAt: new Date(),
           receiptNumber: newReceiptNumber(),
           failureReason: null,
-          providerPayload: sanitizeNotification(n) as Prisma.InputJsonValue,
+          providerPayload: sanitize(n),
           ...(providerReference ? { providerReference } : {}),
           ...(providerFee !== undefined
             ? { providerFeeReported: providerFee }
@@ -418,14 +463,18 @@ export class PaymentCallbackService {
     return other && other.id !== paymentId ? undefined : ref;
   }
 
-  private async fail(paymentId: string, n: ParsedNotification) {
+  async fail(
+    paymentId: string,
+    n: ParsedNotification,
+    sanitize: (n: ParsedNotification) => object = sanitizeNotification,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const moved = await tx.payment.updateMany({
         where: { id: paymentId, status: { in: CAN_FAIL } },
         data: {
           status: PaymentStatus.FAILED,
           failureReason: (n.rawStatus ?? 'failed').toLowerCase().slice(0, 60),
-          providerPayload: sanitizeNotification(n) as Prisma.InputJsonValue,
+          providerPayload: sanitize(n),
         },
       });
       const p = await tx.payment.findUniqueOrThrow({

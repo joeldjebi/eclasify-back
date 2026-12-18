@@ -502,6 +502,27 @@ class EnvironmentVariables {
   @Max(60_000)
   FINEOPAY_TIMEOUT_MS: number = 15_000;
 
+  /** FineoPay PSP (second agrégateur) : adresse de l'API, ex. https://psp-api.fineopay.com/api/v1 */
+  @IsOptional()
+  @Matches(/^https?:\/\/\S+$/)
+  FINEOPAY_PSP_BASE_URL?: string;
+
+  /** FineoPay PSP : clé API (secret, saisie sur le serveur) */
+  @IsOptional()
+  @IsString()
+  FINEOPAY_PSP_API_KEY?: string;
+
+  /** FineoPay PSP : environnement envoyé dans l'en-tête x-environment */
+  @IsOptional()
+  @IsIn(['sandbox', 'live'])
+  FINEOPAY_PSP_ENVIRONMENT?: 'sandbox' | 'live';
+
+  /** FineoPay PSP : secret de signature des webhooks (HMAC-SHA256), non documenté par FineoPay */
+  @IsOptional()
+  @IsString()
+  @MinLength(8)
+  FINEOPAY_PSP_WEBHOOK_SECRET?: string;
+
   /** Un paiement resté en attente plus longtemps passe en EXPIRED, en minutes */
   @IsInt()
   @Min(10)
@@ -618,6 +639,15 @@ export function validateEnv(config: Record<string, unknown>): Env {
     !env.FINEOPAY_BASE_URL.startsWith('https://')
   ) {
     throw new Error('FINEOPAY_BASE_URL doit être en https:// en production.');
+  }
+  if (
+    env.NODE_ENV === NodeEnv.Production &&
+    env.FINEOPAY_PSP_BASE_URL &&
+    !env.FINEOPAY_PSP_BASE_URL.startsWith('https://')
+  ) {
+    throw new Error(
+      'FINEOPAY_PSP_BASE_URL doit être en https:// en production.',
+    );
   }
   return env;
 }

@@ -48,6 +48,9 @@ export const ORDER_INCLUDE = {
       status: true,
       reference: true,
       checkoutUrl: true,
+      provider: true,
+      channel: true,
+      validationData: true,
       expiresAt: true,
       receiptNumber: true,
       failureReason: true,
@@ -115,6 +118,12 @@ export async function presentOrder(
     checkoutUrl:
       audience === 'buyer' && row.status === 'PENDING_PAYMENT'
         ? row.payment.checkoutUrl
+        : null,
+    provider: row.payment.provider,
+    channel: row.payment.channel,
+    validationData:
+      audience === 'buyer' && row.status === 'PENDING_PAYMENT'
+        ? (row.payment.validationData ?? null)
         : null,
     reservedUntil: row.reservedUntil,
     createdAt: row.createdAt,

@@ -3,7 +3,8 @@ import { AppModule } from './app.module';
 import { configureApp, setupSwagger } from './app.setup';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  // rawBody : corps brut conservé pour vérifier les signatures des webhooks (FineoPay PSP)
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   configureApp(app);
   if (process.env.NODE_ENV !== 'production') {
     setupSwagger(app);
