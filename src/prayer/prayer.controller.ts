@@ -32,6 +32,7 @@ import {
   PrayerReportDto,
   WallListQueryDto,
 } from './dto/prayer.dto';
+import { MarkAnsweredDto } from './testimony/prayer-testimony.dto';
 import { PrayerAdminService } from './prayer-admin.service';
 import { PrayerInboxService } from './prayer-inbox.service';
 import { PrayerRequestsService } from './prayer-requests.service';
@@ -84,15 +85,16 @@ export class MyPrayerRequestsController {
     return this.requests.getMine(user, id, lang);
   }
 
-  /** Marquer la prière comme exaucée (ANSWERED). */
+  /** Marquer la prière comme exaucée (ANSWERED) ; `{ testimony }` facultatif : témoignage d'exaucement. */
   @Post(':id/answered')
   @HttpCode(200)
   answered(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Lang() lang: AppLanguage,
+    @Body() dto: MarkAnsweredDto,
   ) {
-    return this.requests.markAnswered(user, id, lang);
+    return this.requests.markAnswered(user, id, lang, dto?.testimony);
   }
 
   /** Clore la demande (CLOSED). */

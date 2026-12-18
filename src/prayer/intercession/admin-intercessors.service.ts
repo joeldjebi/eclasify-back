@@ -17,6 +17,7 @@ import {
   AdminIntercessorsQueryDto,
   SetIntercessorStatusDto,
 } from './dto/intercession.dto';
+import { IntercessorWalletService } from '../offerings/intercessor-wallet.service';
 import { IntercessorProfileService } from './intercessor-profile.service';
 import { IntercessionNotifier } from './intercession-notifier';
 
@@ -39,6 +40,7 @@ export class AdminIntercessorsService {
     private readonly audit: AuditService,
     private readonly notifier: IntercessionNotifier,
     private readonly profiles: IntercessorProfileService,
+    private readonly wallet: IntercessorWalletService,
   ) {}
 
   async list(query: AdminIntercessorsQueryDto) {
@@ -116,8 +118,17 @@ export class AdminIntercessorsService {
         profileUpdatedAt: true,
         createdAt: true,
         user: { select: userSelect },
-        country: { select: { iso2: true, name: true, timezone: true } },
+        country: {
+          select: {
+            iso2: true,
+            name: true,
+            timezone: true,
+            currencyCode: true,
+            currencySymbol: true,
+          },
+        },
         organization: { select: { id: true, name: true } },
+        kyc: { select: { id: true, status: true, submittedAt: true } },
         reports: {
           orderBy: { createdAt: 'desc' },
           select: {
@@ -149,8 +160,18 @@ export class AdminIntercessorsService {
     };
     for (const g of byStatus) commitments[g.status] = g._count._all;
     const attendance = await this.profiles.attendanceOf(id, p.country.timezone);
+    const { country, ...rest } = p;
     return {
-      ...p,
+      ...rest,
+      country: {
+        iso2: country.iso2,
+        name: country.name,
+        timezone: country.timezone,
+      },
+      // Vérification d'identité (détail : GET /admin/intercessor-kyc/:id) et solde des offrandes
+      kycStatus: p.kyc?.status ?? null,
+      kycId: p.kyc?.id ?? null,
+      wallet: await this.wallet.summaryFor({ id, country }),
       stats: {
         commitments,
         checkIns,

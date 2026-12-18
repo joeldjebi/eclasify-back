@@ -34,6 +34,7 @@ import {
   settleOrderPaid,
 } from '../shop/order-settlement';
 import { ShopNotifier } from '../shop/shop-notifier';
+import { OfferingNotifier } from './offering-notifier';
 
 export interface CallbackResult {
   received: true;
@@ -47,6 +48,7 @@ const PAYMENT_LABELS: Partial<Record<PaymentType, string>> = {
   [PaymentType.SEED]: 'Semence',
   [PaymentType.PURCHASE]: 'Achat',
   [PaymentType.TICKET]: 'Billet',
+  [PaymentType.INTERCESSOR_OFFERING]: 'Offrande',
 };
 
 /** Statuts dont un paiement peut passer à SUCCEEDED (jamais depuis SUCCEEDED ni REFUNDED). */
@@ -71,6 +73,7 @@ export class PaymentCallbackService {
     private readonly audit: AuditService,
     private readonly mail: MailService,
     private readonly shop?: ShopNotifier,
+    private readonly offerings?: OfferingNotifier,
   ) {}
 
   /** Traite une notification déjà authentifiée (jeton vérifié par le contrôleur). */
@@ -282,6 +285,13 @@ export class PaymentCallbackService {
       if (payment.type === PaymentType.PURCHASE && this.shop) {
         void this.shop.afterPayment(payment.id, n.status === 'SUCCEEDED');
       }
+      if (
+        payment.type === PaymentType.INTERCESSOR_OFFERING &&
+        n.status === 'SUCCEEDED' &&
+        this.offerings
+      ) {
+        void this.offerings.afterPayment(payment.id);
+      }
     }
     return {
       received: true,
@@ -393,15 +403,36 @@ export class PaymentCallbackService {
           : 0
         : fee;
       const label = PAYMENT_LABELS[p.type] ?? 'Paiement';
-      const branchWallet = await tx.wallet.upsert({
-        where: { branchId: p.branchId },
-        update: {},
-        create: {
-          ownerType: WalletOwnerType.BRANCH,
-          branchId: p.branchId,
-          currencyCode: p.currencyCode,
-        },
-      });
+      // Le bénéficiaire : le portefeuille de l'intercesseur (offrande) ou celui de la branche
+      let beneficiaryWallet: { id: string };
+      if (p.type === PaymentType.INTERCESSOR_OFFERING) {
+        if (!p.intercessorId) {
+          throw new Error(`Offrande sans intercesseur (${p.reference}).`);
+        }
+        beneficiaryWallet = await tx.wallet.upsert({
+          where: { intercessorId: p.intercessorId },
+          update: {},
+          create: {
+            ownerType: WalletOwnerType.INTERCESSOR,
+            intercessorId: p.intercessorId,
+            currencyCode: p.currencyCode,
+          },
+        });
+      } else {
+        if (!p.branchId) {
+          throw new Error(`Paiement sans branche (${p.reference}).`);
+        }
+        beneficiaryWallet = await tx.wallet.upsert({
+          where: { branchId: p.branchId },
+          update: {},
+          create: {
+            ownerType: WalletOwnerType.BRANCH,
+            branchId: p.branchId,
+            currencyCode: p.currencyCode,
+          },
+        });
+      }
+      const branchWallet = beneficiaryWallet;
       await tx.ledgerEntry.create({
         data: {
           walletId: branchWallet.id,
@@ -509,7 +540,8 @@ export class PaymentCallbackService {
           payer: { select: { email: true, firstName: true, locale: true } },
         },
       });
-      if (!p?.payer?.email || !p.receiptNumber) return;
+      // Pas de reçu e-mail pour une offrande (aucune église bénéficiaire)
+      if (!p?.payer?.email || !p.receiptNumber || !p.branch) return;
       const lang = isAppLanguage(p.payer.locale) ? p.payer.locale : 'fr';
       const mail = renderSeedReceipt({
         lang,

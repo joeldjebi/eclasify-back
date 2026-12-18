@@ -22,6 +22,7 @@ export const TRANSACTION_TYPES = [
   PaymentType.SEED,
   PaymentType.PURCHASE,
   PaymentType.TICKET,
+  PaymentType.INTERCESSOR_OFFERING,
 ] as const;
 
 /** Bilan financier : période [from, to] (jours inclus, AAAA-MM-JJ), mois en cours par défaut. */

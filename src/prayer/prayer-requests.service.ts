@@ -28,6 +28,13 @@ import {
   DEFAULT_INTERCESSORS_PER_REQUEST,
 } from './intercession/intercession-rules';
 import { IntercessionNotifier } from './intercession/intercession-notifier';
+import {
+  myTestimonySelect,
+  presentMyTestimony,
+  PrayerTestimonyService,
+} from './testimony/prayer-testimony.service';
+import { CreatePrayerTestimonyDto } from './testimony/prayer-testimony.dto';
+import { OfferingEligibilityService } from './offerings/offering-eligibility.service';
 import { PrayerAccess } from './prayer-access';
 import { PrayerCrypto } from './prayer-crypto';
 import { PrayerNotifier } from './prayer-notifier';
@@ -105,6 +112,7 @@ const mineSelect = {
       },
     },
   },
+  testimony: { select: myTestimonySelect },
   wallPost: {
     select: {
       id: true,
@@ -131,6 +139,8 @@ export class PrayerRequestsService {
     private readonly audit: AuditService,
     private readonly intercession: IntercessionService,
     private readonly intercessionNotifier: IntercessionNotifier,
+    private readonly testimonies: PrayerTestimonyService,
+    private readonly offers: OfferingEligibilityService,
   ) {}
 
   private present(r: MineRow, lang: AppLanguage, withDays = true) {
@@ -189,6 +199,7 @@ export class PrayerRequestsService {
       answeredAt: r.answeredAt,
       closedAt: r.closedAt,
       createdAt: r.createdAt,
+      testimony: presentMyTestimony(r.testimony),
       wallPost: r.wallPost
         ? {
             id: r.wallPost.id,
@@ -436,11 +447,19 @@ export class PrayerRequestsService {
     });
     const page = rows.slice(0, query.limit);
     return {
-      items: page.map((r) => this.present(r, lang, false)),
+      items: await this.offers.decorate(
+        page.map((r) => this.present(r, lang, false)),
+      ),
       blockedUntil: await this.blockedUntil(user.id),
       nextCursor:
         rows.length > query.limit ? (page[page.length - 1]?.id ?? null) : null,
     };
+  }
+
+  /** Vue de la demande avec, pour chaque intercesseur, `canOffer` et `offeredTotal` (offrandes). */
+  private async presentWithOffers(r: MineRow, lang: AppLanguage) {
+    const [view] = await this.offers.decorate([this.present(r, lang)]);
+    return view;
   }
 
   private async mine(user: AuthUser, id: string) {
@@ -453,12 +472,19 @@ export class PrayerRequestsService {
   }
 
   async getMine(user: AuthUser, id: string, lang: AppLanguage) {
-    return this.present(await this.mine(user, id), lang);
+    return this.presentWithOffers(await this.mine(user, id), lang);
   }
 
   /** « Ma prière a été exaucée » : ANSWERED. */
-  async markAnswered(user: AuthUser, id: string, lang: AppLanguage) {
+  async markAnswered(
+    user: AuthUser,
+    id: string,
+    lang: AppLanguage,
+    testimony?: CreatePrayerTestimonyDto,
+  ) {
     await this.mine(user, id);
+    // Un témoignage déjà écrit : refus avant tout changement d'état
+    if (testimony) await this.testimonies.assertCanCreate(user.id, id);
     const now = new Date();
     await this.prisma.prayerRequest.update({
       where: { id },
@@ -475,7 +501,8 @@ export class PrayerRequestsService {
       entityId: id,
     });
     await this.intercession.onRequestEnded(id, 'ANSWERED');
-    return this.present(await this.mine(user, id), lang);
+    if (testimony) await this.testimonies.create(user, id, testimony);
+    return this.presentWithOffers(await this.mine(user, id), lang);
   }
 
   /** Le fidèle clôt sa demande : CLOSED. */
@@ -497,7 +524,7 @@ export class PrayerRequestsService {
       entityId: id,
     });
     await this.intercession.onRequestEnded(id, 'CLOSED');
-    return this.present(await this.mine(user, id), lang);
+    return this.presentWithOffers(await this.mine(user, id), lang);
   }
 
   /**
@@ -549,6 +576,8 @@ export class PrayerRequestsService {
         });
       }
       await tx.prayerWallPost.deleteMany({ where: { requestId: id } });
+      // Le fidèle supprime sa demande : son témoignage disparaît aussi (même publié)
+      await tx.prayerTestimony.deleteMany({ where: { requestId: id } });
       await tx.prayerRequest.delete({ where: { id } });
       if (until) {
         await tx.prayerRequestPenalty.create({

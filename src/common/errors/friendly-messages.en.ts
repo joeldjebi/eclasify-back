@@ -236,6 +236,18 @@ export const EN_MESSAGES: Record<string, string> = {
   'Vous n’avez pas encore de profil d’intercesseur.':
     'You don’t have an intercessor profile yet.',
   'Intercesseur introuvable.': 'Intercessor not found.',
+  'Vous avez déjà écrit un témoignage pour cette demande.':
+    'You have already written a testimony for this request.',
+  'Vous pourrez témoigner une fois votre prière marquée comme exaucée.':
+    'You can share a testimony once your prayer is marked as answered.',
+  'Ce témoignage est publié : il ne peut plus être modifié. Vous pouvez le supprimer.':
+    'This testimony is published and can no longer be edited. You can delete it.',
+  'Aucune modification à enregistrer.': 'There are no changes to save.',
+  'Ce témoignage a déjà été modéré.':
+    'This testimony has already been moderated.',
+  'Seul un témoignage approuvé peut être masqué ou rétabli.':
+    'Only an approved testimony can be hidden or restored.',
+  'Indiquez le motif du masquage.': 'Give the reason for hiding it.',
   'Vous ne pouvez pas vous signaler vous-même.': 'You can’t report yourself.',
   'Vous avez déjà signalé cet intercesseur.':
     'You have already reported this intercessor.',
@@ -549,7 +561,6 @@ export const EN_MESSAGES: Record<string, string> = {
     'The description is too long (2,000 characters max).',
   'Date et heure du live invalides.':
     'The date and time of the live aren’t valid.',
-  'Indiquez le motif du masquage.': 'Give the reason for hiding it.',
   'Indiquez le motif du masquage (3 caractères minimum).':
     'Give the reason for hiding it (at least 3 characters).',
   'Le motif est trop long (500 caractères maximum).':
@@ -625,6 +636,48 @@ export const EN_MESSAGES: Record<string, string> = {
     'This item is no longer available. Refresh the page to see the latest version.',
   'Plusieurs modifications sont arrivées en même temps. Réessayez dans un instant.':
     'Several changes arrived at the same time. Try again in a moment.',
+
+  // ── Offrandes aux intercesseurs, vérification d’identité, retraits ──
+  'Vous pourrez faire une offrande une fois votre prière exaucée et votre témoignage écrit.':
+    'You can make an offering once your prayer is answered and your testimony is written.',
+  'Écrivez d’abord votre témoignage d’exaucement pour pouvoir faire une offrande.':
+    'Write your answered-prayer testimony first to be able to make an offering.',
+  'Cet intercesseur n’a pas prié pour ce sujet.':
+    'This intercessor did not pray for this request.',
+  'Cet intercesseur ne peut pas recevoir d’offrande pour le moment.':
+    'This intercessor can’t receive an offering right now.',
+  'Vous ne pouvez pas vous faire une offrande à vous-même.':
+    'You can’t make an offering to yourself.',
+  'Les offrandes ne sont pas encore disponibles dans le pays de cet intercesseur.':
+    'Offerings are not yet available in this intercessor’s country.',
+  'Cette offrande est introuvable.': 'This offering can’t be found.',
+  'Votre profil d’intercesseur doit être validé pour retirer votre solde.':
+    'Your intercessor profile must be approved before you can withdraw your balance.',
+  'Faites vérifier votre identité avant votre premier retrait.':
+    'Have your identity verified before your first withdrawal.',
+  'Votre vérification d’identité est en cours d’examen. Vous pourrez retirer votre solde une fois validée.':
+    'Your identity check is being reviewed. You will be able to withdraw your balance once it is approved.',
+  'Votre vérification d’identité a été refusée. Renvoyez vos informations pour pouvoir retirer votre solde.':
+    'Your identity check was declined. Send your details again to be able to withdraw your balance.',
+  'Une demande de retrait est déjà en cours.':
+    'A withdrawal request is already in progress.',
+  'Votre profil d’intercesseur doit être validé pour vérifier votre identité.':
+    'Your intercessor profile must be approved before you can verify your identity.',
+  'Votre identité est déjà vérifiée.': 'Your identity is already verified.',
+  'Ajoutez votre selfie.': 'Add your selfie.',
+  'Photo trop lourde : 5 Mo maximum.': 'Photo too large: 5 MB maximum.',
+  'Le contenu du fichier ne correspond pas à son type.':
+    'The file content doesn’t match its type.',
+  'Image illisible ou corrompue.': 'The image is unreadable or corrupted.',
+  'Indiquez votre nom et vos prénoms.': 'Enter your full name.',
+  'Indiquez le numéro de votre pièce d’identité.':
+    'Enter your ID document number.',
+  'Vérification d’identité introuvable.': 'Identity check not found.',
+  'Choisissez « vérifié » ou « refusé ».': 'Choose “verified” or “declined”.',
+  'Cette vérification n’est plus dans l’état attendu : actualisez la page.':
+    'This check is no longer in the expected state: refresh the page.',
+  'Votre portefeuille d’intercesseur contient encore un solde. Retirez-le avant de supprimer votre compte.':
+    'Your intercessor wallet still holds a balance. Withdraw it before deleting your account.',
 };
 
 const MEDIA_KINDS_EN: Record<string, string> = {
@@ -778,6 +831,10 @@ export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
   [
     /^Votre mot ne peut pas dépasser (\d+) caractères\.$/,
     (_, max) => `Your note can’t be longer than ${max} characters.`,
+  ],
+  [
+    /^Votre mot de remerciement ne peut pas dépasser (\d+) caractères\.$/,
+    (_, max) => `Your thank-you note can’t be longer than ${max} characters.`,
   ],
   [
     /^La version publique ne peut pas dépasser (\d+) caractères\.$/,

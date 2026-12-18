@@ -7,7 +7,9 @@ import { PaymentType } from '../generated/prisma/client';
  * ne peut donc pas être validé avec un lien de semence, ni l'inverse.
  */
 export function returnPathFor(type: PaymentType, paymentId: string): string {
-  return type === PaymentType.PURCHASE
-    ? `/boutique/retour/${paymentId}`
-    : `/semer/retour/${paymentId}`;
+  if (type === PaymentType.PURCHASE) return `/boutique/retour/${paymentId}`;
+  if (type === PaymentType.INTERCESSOR_OFFERING) {
+    return `/offrande/retour/${paymentId}`;
+  }
+  return `/semer/retour/${paymentId}`;
 }

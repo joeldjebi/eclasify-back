@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { LivesModule } from '../lives/lives.module';
+import { PaymentsModule } from '../payments/payments.module';
 import { PushModule } from '../push/push.module';
 import { AdminIntercessorsService } from './intercession/admin-intercessors.service';
 import {
@@ -17,6 +18,24 @@ import {
   PrayerInboxController,
   PrayerWallController,
 } from './prayer.controller';
+import { OfferingEligibilityService } from './offerings/offering-eligibility.service';
+import { IntercessorKycService } from './offerings/intercessor-kyc.service';
+import { IntercessorOfferingsService } from './offerings/intercessor-offerings.service';
+import { IntercessorWalletService } from './offerings/intercessor-wallet.service';
+import {
+  AdminIntercessorKycController,
+  MyIntercessorWalletController,
+  MyOfferingsController,
+} from './offerings/offerings.controller';
+import { IntercessorPublicService } from './testimony/intercessor-public.service';
+import {
+  AdminPrayerTestimoniesController,
+  MyPrayerTestimonyController,
+  PrayerTestimonyReportController,
+  PublicIntercessorsController,
+} from './testimony/prayer-testimony.controller';
+import { PrayerTestimonyAdminService } from './testimony/prayer-testimony-admin.service';
+import { PrayerTestimonyService } from './testimony/prayer-testimony.service';
 import { PrayerAccess } from './prayer-access';
 import { PrayerAdminService } from './prayer-admin.service';
 import { PrayerCrypto } from './prayer-crypto';
@@ -28,7 +47,7 @@ import { PrayerWallService } from './prayer-wall.service';
 
 /** Demandes de prière privées (chiffrées) et mur de prière public. */
 @Module({
-  imports: [LivesModule, PushModule],
+  imports: [LivesModule, PushModule, PaymentsModule],
   controllers: [
     MyPrayerRequestsController,
     PrayerInboxController,
@@ -37,6 +56,13 @@ import { PrayerWallService } from './prayer-wall.service';
     MyIntercessorController,
     IntercessionController,
     AdminIntercessorsController,
+    MyPrayerTestimonyController,
+    PrayerTestimonyReportController,
+    PublicIntercessorsController,
+    AdminPrayerTestimoniesController,
+    MyOfferingsController,
+    MyIntercessorWalletController,
+    AdminIntercessorKycController,
   ],
   providers: [
     PrayerAccess,
@@ -52,6 +78,13 @@ import { PrayerWallService } from './prayer-wall.service';
     IntercessionNotifier,
     IntercessionReminderService,
     AdminIntercessorsService,
+    PrayerTestimonyService,
+    PrayerTestimonyAdminService,
+    IntercessorPublicService,
+    OfferingEligibilityService,
+    IntercessorOfferingsService,
+    IntercessorWalletService,
+    IntercessorKycService,
   ],
   exports: [PrayerRetentionService, IntercessionReminderService],
 })

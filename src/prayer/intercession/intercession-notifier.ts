@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PushNotifyService } from '../../push/push-notify.service';
+import { prayerDisplayName } from '../prayer-rules';
 
 /**
  * Notifications push des intercesseurs (français et anglais : l'appareil choisit selon sa langue).
@@ -47,6 +48,25 @@ export class IntercessionNotifier {
       bodyEn:
         'The believer has removed their prayer request. Thank you for praying.',
       route: 'eclesify://app/intercession/commitments',
+      dataType: 'intercession',
+    });
+  }
+
+  /** À l'intercesseur : le fidèle a écrit un témoignage d'exaucement (jamais le texte dans le push). */
+  testimonyShared(
+    userId: string,
+    commitmentId: string,
+    firstName: string | null | undefined,
+    anonymous: boolean,
+  ) {
+    const fr = prayerDisplayName(firstName, anonymous, 'fr');
+    const en = prayerDisplayName(firstName, anonymous, 'en');
+    return this.push.notifyUsers([userId], {
+      title: 'Un témoignage pour vous',
+      body: `${fr} a témoigné : sa prière a été exaucée.`,
+      titleEn: 'A testimony for you',
+      bodyEn: `${en} shared a testimony: their prayer was answered.`,
+      route: `eclesify://app/intercession/commitments/${commitmentId}`,
       dataType: 'intercession',
     });
   }

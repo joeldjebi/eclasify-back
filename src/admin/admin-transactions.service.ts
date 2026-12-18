@@ -24,8 +24,9 @@ import {
 
 const FROM = Prisma.sql`
   FROM payments p
-  JOIN branches b ON b.id = p.branch_id
-  JOIN organizations o ON o.id = b.organization_id
+  LEFT JOIN branches b ON b.id = p.branch_id
+  LEFT JOIN organizations o ON o.id = b.organization_id
+  LEFT JOIN intercessor_profiles ip ON ip.id = p.intercessor_id
   JOIN countries c ON c.id = p.country_id
   LEFT JOIN users u ON u.id = p.payer_id
   LEFT JOIN orders ord ON ord.payment_id = p.id
@@ -67,7 +68,8 @@ function conditions(
       p.reference ILIKE ${l} OR p.receipt_number ILIKE ${l} OR p.provider_reference ILIKE ${l}
       OR ord.number ILIKE ${l} OR p.payer_phone ILIKE ${l} OR u.phone ILIKE ${l}
       OR u.email ILIKE ${l} OR u.first_name ILIKE ${l} OR u.last_name ILIKE ${l}
-      OR (COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) ILIKE ${l})`);
+      OR (COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) ILIKE ${l}
+      OR ip.display_name ILIKE ${l})`);
   }
   return Prisma.sql`WHERE ${Prisma.join(c, ' AND ')}`;
 }
@@ -132,6 +134,7 @@ const listSelect = {
   createdAt: true,
   paidAt: true,
   country: { select: { iso2: true } },
+  // Branche bénéficiaire (NULL pour une offrande à un intercesseur)
   branch: {
     select: {
       id: true,
@@ -139,6 +142,7 @@ const listSelect = {
       organization: { select: { id: true, name: true } },
     },
   },
+  intercessor: { select: { id: true, displayName: true } },
   payer: {
     select: { id: true, firstName: true, lastName: true, phone: true },
   },
@@ -157,6 +161,14 @@ const listSelect = {
 type ListRow = Prisma.PaymentGetPayload<{ select: typeof listSelect }>;
 
 function target(p: ListRow) {
+  if (p.intercessor) {
+    return {
+      kind: 'INTERCESSOR' as const,
+      id: p.intercessor.id,
+      title: p.intercessor.displayName,
+      quantity: null,
+    };
+  }
   if (p.order) {
     const items = p.order.items;
     const quantity = items.reduce((n, i) => n + i.quantity, 0);
@@ -201,8 +213,21 @@ function presentRow(p: ListRow) {
     orderNumber: p.order?.number ?? null,
     currencyCode: p.currencyCode,
     country: p.country.iso2,
-    organization: p.branch.organization,
-    branch: { id: p.branch.id, name: p.branch.name },
+    // Offrande à un intercesseur : ni église ni branche, le bénéficiaire est l'intercesseur
+    organization: p.branch?.organization ?? null,
+    branch: p.branch ? { id: p.branch.id, name: p.branch.name } : null,
+    intercessor: p.intercessor,
+    beneficiary: p.intercessor
+      ? {
+          kind: 'INTERCESSOR' as const,
+          id: p.intercessor.id,
+          name: p.intercessor.displayName,
+        }
+      : {
+          kind: 'ORGANIZATION' as const,
+          id: p.branch?.organization.id ?? null,
+          name: p.branch?.organization.name ?? null,
+        },
     payer: p.payer
       ? {
           id: p.payer.id,
@@ -325,7 +350,7 @@ export class AdminTransactionsService {
               COUNT(*)::int AS count, SUM(p.amount)::float8 AS price,
               SUM(${PAYMENT_TOTAL})::float8 AS total,
               ROW_NUMBER() OVER (PARTITION BY p.currency_code ORDER BY SUM(${PAYMENT_TOTAL}) DESC, o.name) AS rank
-            ${FROM} ${where} AND ${paid}
+            ${FROM} ${where} AND ${paid} AND o.id IS NOT NULL
             GROUP BY p.currency_code, o.id, o.name
           ) t WHERE rank <= 10 ORDER BY currency, rank`,
         this.prisma.$queryRaw<
@@ -459,6 +484,7 @@ export class AdminTransactionsService {
                 ownerType: true,
                 currencyCode: true,
                 branch: { select: { id: true, name: true } },
+                intercessor: { select: { id: true, displayName: true } },
               },
             },
           },
@@ -545,6 +571,7 @@ export class AdminTransactionsService {
           ownerType: e.wallet.ownerType,
           currencyCode: e.wallet.currencyCode,
           branch: e.wallet.branch,
+          intercessor: e.wallet.intercessor,
         },
       })),
     };

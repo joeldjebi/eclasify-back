@@ -41,6 +41,8 @@ const publicCountrySelect = {
   cardSeedServiceFeeRate: true,
   cardShopServiceFeeRate: true,
   cardTicketServiceFeeRate: true,
+  offeringServiceFeeRate: true,
+  cardOfferingServiceFeeRate: true,
   paymentMethods: {
     where: { isActive: true },
     select: { code: true, name: true, type: true },

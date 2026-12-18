@@ -16,53 +16,56 @@ datasource db {
 // ─────────────────────────────────────────────
 
 model Country {
-  id                        String             @id @default(uuid()) @db.Uuid
-  iso2                      String             @unique @db.Char(2)
-  iso3                      String             @unique @db.Char(3)
-  name                      String
-  nameEn                    String?            @map("name_en") // nom anglais (repli sur name s'il est vide)
-  phoneCode                 String             @map("phone_code") // ex : "+225"
-  phoneLength               Int                @map("phone_length") // nombre de chiffres du numéro national
-  currencyCode              String             @map("currency_code") @db.Char(3) // ex : "XOF"
-  currencySymbol            String             @map("currency_symbol") // ex : "FCFA"
-  currencyDecimals          Int                @default(0) @map("currency_decimals")
-  timezone                  String // ex : "Africa/Abidjan"
-  defaultLocale             String             @default("fr") @map("default_locale")
-  flag                      String?
+  id                         String             @id @default(uuid()) @db.Uuid
+  iso2                       String             @unique @db.Char(2)
+  iso3                       String             @unique @db.Char(3)
+  name                       String
+  nameEn                     String?            @map("name_en") // nom anglais (repli sur name s'il est vide)
+  phoneCode                  String             @map("phone_code") // ex : "+225"
+  phoneLength                Int                @map("phone_length") // nombre de chiffres du numéro national
+  currencyCode               String             @map("currency_code") @db.Char(3) // ex : "XOF"
+  currencySymbol             String             @map("currency_symbol") // ex : "FCFA"
+  currencyDecimals           Int                @default(0) @map("currency_decimals")
+  timezone                   String // ex : "Africa/Abidjan"
+  defaultLocale              String             @default("fr") @map("default_locale")
+  flag                       String?
   // Numéros d'aide affichés en cas de détresse (facultatif, saisi par le Super Admin) :
   // [{ "label": "…", "labelEn": "…", "phone": "…" }]
-  helpLines                 Json?              @map("help_lines")
+  helpLines                  Json?              @map("help_lines")
   // Intercesseurs : limites réglées par le Super Admin
-  intercessorsPerRequestMax Int                @default(10) @map("intercessors_per_request_max") // intercesseurs actifs par demande
-  prayerDeleteCooldownDays  Int                @default(7) @map("prayer_delete_cooldown_days") // jours sans nouvelle demande après suppression d'un sujet porté (0 = désactivé)
-  requestsPerIntercessorMax Int                @default(15) @map("requests_per_intercessor_max") // engagements actifs par intercesseur
-  suggestedAmounts          Decimal[]          @map("suggested_amounts") @db.Decimal(18, 2)
-  minAmount                 Decimal            @map("min_amount") @db.Decimal(18, 2)
-  maxAmount                 Decimal            @map("max_amount") @db.Decimal(18, 2)
+  intercessorsPerRequestMax  Int                @default(10) @map("intercessors_per_request_max") // intercesseurs actifs par demande
+  prayerDeleteCooldownDays   Int                @default(7) @map("prayer_delete_cooldown_days") // jours sans nouvelle demande après suppression d'un sujet porté (0 = désactivé)
+  requestsPerIntercessorMax  Int                @default(15) @map("requests_per_intercessor_max") // engagements actifs par intercesseur
+  suggestedAmounts           Decimal[]          @map("suggested_amounts") @db.Decimal(18, 2)
+  minAmount                  Decimal            @map("min_amount") @db.Decimal(18, 2)
+  maxAmount                  Decimal            @map("max_amount") @db.Decimal(18, 2)
   // OBSOLÈTE : ancienne commission déduite ; plus lue pour calculer un paiement (historique seulement)
-  commissionRate            Decimal?           @map("commission_rate") @db.Decimal(5, 2)
+  commissionRate             Decimal?           @map("commission_rate") @db.Decimal(5, 2)
   // Frais de service (FA) par type de paiement, en % du prix, réglés par le Super Admin pour ce pays
-  seedServiceFeeRate        Decimal            @default(5) @map("seed_service_fee_rate") @db.Decimal(5, 2) // semences
-  shopServiceFeeRate        Decimal            @default(7) @map("shop_service_fee_rate") @db.Decimal(5, 2) // boutique (PURCHASE)
-  ticketServiceFeeRate      Decimal            @default(10) @map("ticket_service_fee_rate") @db.Decimal(5, 2) // billets (TICKET)
+  seedServiceFeeRate         Decimal            @default(5) @map("seed_service_fee_rate") @db.Decimal(5, 2) // semences
+  shopServiceFeeRate         Decimal            @default(7) @map("shop_service_fee_rate") @db.Decimal(5, 2) // boutique (PURCHASE)
+  ticketServiceFeeRate       Decimal            @default(10) @map("ticket_service_fee_rate") @db.Decimal(5, 2) // billets (TICKET)
   // Taux « carte » (agrégateur FINEOPAY_PSP seulement : le canal est choisi avant le paiement). Les taux
   // ci-dessus sont ceux du Mobile Money (et de FINEOPAY_LINK).
-  cardSeedServiceFeeRate    Decimal            @default(5) @map("card_seed_service_fee_rate") @db.Decimal(5, 2)
-  cardShopServiceFeeRate    Decimal            @default(7) @map("card_shop_service_fee_rate") @db.Decimal(5, 2)
-  cardTicketServiceFeeRate  Decimal            @default(10) @map("card_ticket_service_fee_rate") @db.Decimal(5, 2)
+  cardSeedServiceFeeRate     Decimal            @default(5) @map("card_seed_service_fee_rate") @db.Decimal(5, 2)
+  cardShopServiceFeeRate     Decimal            @default(7) @map("card_shop_service_fee_rate") @db.Decimal(5, 2)
+  cardTicketServiceFeeRate   Decimal            @default(10) @map("card_ticket_service_fee_rate") @db.Decimal(5, 2)
+  // Offrandes aux intercesseurs : frais de service payés par le fidèle (Mobile Money / FINEOPAY_LINK, puis carte)
+  offeringServiceFeeRate     Decimal            @default(5) @map("offering_service_fee_rate") @db.Decimal(5, 2)
+  cardOfferingServiceFeeRate Decimal            @default(5) @map("card_offering_service_fee_rate") @db.Decimal(5, 2)
   // Agrégateur de paiement actif dans ce pays (s'applique aux NOUVEAUX paiements)
-  paymentProvider           PaymentProvider    @default(FINEOPAY_LINK) @map("payment_provider")
+  paymentProvider            PaymentProvider    @default(FINEOPAY_LINK) @map("payment_provider")
   // Frais de retrait, en % du montant retiré (déduits du net versé au ministère)
-  withdrawalFeeRate         Decimal            @default(0) @map("withdrawal_fee_rate") @db.Decimal(5, 2)
+  withdrawalFeeRate          Decimal            @default(0) @map("withdrawal_fee_rate") @db.Decimal(5, 2)
   // Qui paie les frais FineoPay : PAYER (le fidèle, compte actuel) = aucun frais de service Eclesify
-  providerFeesPaidBy        ProviderFeesPaidBy @default(PAYER) @map("provider_fees_paid_by")
+  providerFeesPaidBy         ProviderFeesPaidBy @default(PAYER) @map("provider_fees_paid_by")
   // Taux FineoPay ESTIMÉ en % (suivi seulement : FA = frais FineoPay + commission Eclesify)
-  providerFeeRate           Decimal?           @map("provider_fee_rate") @db.Decimal(5, 2)
+  providerFeeRate            Decimal?           @map("provider_fee_rate") @db.Decimal(5, 2)
   // Montant minimum d'un retrait dans ce pays (devise du pays) ; vide = pas de minimum
-  minWithdrawalAmount       Decimal?           @map("min_withdrawal_amount") @db.Decimal(18, 2)
-  isActive                  Boolean            @default(false) @map("is_active")
-  createdAt                 DateTime           @default(now()) @map("created_at")
-  updatedAt                 DateTime           @updatedAt @map("updated_at")
+  minWithdrawalAmount        Decimal?           @map("min_withdrawal_amount") @db.Decimal(18, 2)
+  isActive                   Boolean            @default(false) @map("is_active")
+  createdAt                  DateTime           @default(now()) @map("created_at")
+  updatedAt                  DateTime           @updatedAt @map("updated_at")
 
   paymentMethods CountryPaymentMethod[]
   organizations  Organization[]
@@ -159,58 +162,62 @@ model User {
   createdAt           DateTime   @default(now()) @map("created_at")
   updatedAt           DateTime   @updatedAt @map("updated_at")
 
-  country              Country?               @relation(fields: [countryId], references: [id])
-  branchRoles          BranchRole[]
-  teachingsPreached    Teaching[]             @relation("TeachingPreacher")
-  teachingsCreated     Teaching[]             @relation("TeachingCreator")
-  teachingsApproved    Teaching[]             @relation("TeachingApprover")
-  follows              Follow[]               @relation("FollowUser")
-  followers            Follow[]               @relation("FollowPreacher") // fidèles qui suivent ce prédicateur
-  listens              Listen[]
-  qualifiedListens     QualifiedListen[]
-  likes                Like[]
-  shares               Share[]
-  shareOpens           ShareOpen[]
-  teachingDownloads    TeachingDownload[]
-  playbackProgress     PlaybackProgress[]
-  payments             Payment[]
-  productsCreated      Product[]              @relation("ProductCreator")
-  productsHidden       Product[]              @relation("ProductHiddenBy")
-  orders               Order[]                @relation("OrderBuyer")
-  ordersPickedUp       Order[]                @relation("OrderPickedUpBy")
-  withdrawalsRequested Withdrawal[]           @relation("WithdrawalRequester")
-  withdrawalsApproved  Withdrawal[]           @relation("WithdrawalApprover")
-  withdrawalsPaid      Withdrawal[]           @relation("WithdrawalPayer")
-  withdrawalsClosed    Withdrawal[]           @relation("WithdrawalCloser")
-  auditLogs            AuditLog[]
-  refreshTokens        RefreshToken[]
-  organizationsCreated Organization[]         @relation("OrganizationCreator")
-  mediaUploaded        MediaFile[]            @relation("MediaUploader")
-  seriesBatchDrafts    SeriesBatchDraft[]
-  avatar               MediaFile?             @relation("UserAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
-  comments             Comment[]
-  commentLikes         CommentLike[]
-  commentReports       CommentReport[]
-  recoveryCodes        RecoveryCode[]
-  authTokens           AuthToken[]
-  mailCampaigns        MailCampaign[]
-  pushDevices          PushDevice[]
-  pushCampaigns        PushCampaign[]
-  pushOpens            PushCampaignOpen[]
-  teachingImpacts      TeachingImpact[]
-  testimonies          Testimony[]            @relation("TestimonyAuthor")
-  testimoniesModerated Testimony[]            @relation("TestimonyModerator")
-  testimonyReports     TestimonyReport[]
-  prayerRequests       PrayerRequest[]        @relation("PrayerAuthor")
-  prayerAssigned       PrayerRequest[]        @relation("PrayerAssignee")
-  prayerQuotaEvents    PrayerQuotaEvent[]
-  prayerWallPosts      PrayerWallPost[]       @relation("PrayerWallAuthor")
-  prayerWallModerated  PrayerWallPost[]       @relation("PrayerWallModerator")
-  prayerWallPrayers    PrayerWallPrayer[]
-  prayerWallReports    PrayerWallReport[]
-  intercessorProfile   IntercessorProfile?    @relation("IntercessorUser")
-  intercessorReports   IntercessorReport[]    @relation("IntercessorReporter")
-  prayerPenalties      PrayerRequestPenalty[]
+  country                    Country?                @relation(fields: [countryId], references: [id])
+  branchRoles                BranchRole[]
+  teachingsPreached          Teaching[]              @relation("TeachingPreacher")
+  teachingsCreated           Teaching[]              @relation("TeachingCreator")
+  teachingsApproved          Teaching[]              @relation("TeachingApprover")
+  follows                    Follow[]                @relation("FollowUser")
+  followers                  Follow[]                @relation("FollowPreacher") // fidèles qui suivent ce prédicateur
+  listens                    Listen[]
+  qualifiedListens           QualifiedListen[]
+  likes                      Like[]
+  shares                     Share[]
+  shareOpens                 ShareOpen[]
+  teachingDownloads          TeachingDownload[]
+  playbackProgress           PlaybackProgress[]
+  payments                   Payment[]
+  productsCreated            Product[]               @relation("ProductCreator")
+  productsHidden             Product[]               @relation("ProductHiddenBy")
+  orders                     Order[]                 @relation("OrderBuyer")
+  ordersPickedUp             Order[]                 @relation("OrderPickedUpBy")
+  withdrawalsRequested       Withdrawal[]            @relation("WithdrawalRequester")
+  withdrawalsApproved        Withdrawal[]            @relation("WithdrawalApprover")
+  withdrawalsPaid            Withdrawal[]            @relation("WithdrawalPayer")
+  withdrawalsClosed          Withdrawal[]            @relation("WithdrawalCloser")
+  auditLogs                  AuditLog[]
+  refreshTokens              RefreshToken[]
+  organizationsCreated       Organization[]          @relation("OrganizationCreator")
+  mediaUploaded              MediaFile[]             @relation("MediaUploader")
+  seriesBatchDrafts          SeriesBatchDraft[]
+  avatar                     MediaFile?              @relation("UserAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
+  comments                   Comment[]
+  commentLikes               CommentLike[]
+  commentReports             CommentReport[]
+  recoveryCodes              RecoveryCode[]
+  authTokens                 AuthToken[]
+  mailCampaigns              MailCampaign[]
+  pushDevices                PushDevice[]
+  pushCampaigns              PushCampaign[]
+  pushOpens                  PushCampaignOpen[]
+  teachingImpacts            TeachingImpact[]
+  testimonies                Testimony[]             @relation("TestimonyAuthor")
+  testimoniesModerated       Testimony[]             @relation("TestimonyModerator")
+  testimonyReports           TestimonyReport[]
+  prayerRequests             PrayerRequest[]         @relation("PrayerAuthor")
+  prayerAssigned             PrayerRequest[]         @relation("PrayerAssignee")
+  prayerQuotaEvents          PrayerQuotaEvent[]
+  prayerWallPosts            PrayerWallPost[]        @relation("PrayerWallAuthor")
+  prayerWallModerated        PrayerWallPost[]        @relation("PrayerWallModerator")
+  prayerWallPrayers          PrayerWallPrayer[]
+  prayerWallReports          PrayerWallReport[]
+  intercessorProfile         IntercessorProfile?     @relation("IntercessorUser")
+  intercessorReports         IntercessorReport[]     @relation("IntercessorReporter")
+  prayerPenalties            PrayerRequestPenalty[]
+  prayerTestimonies          PrayerTestimony[]       @relation("PrayerTestimonyAuthor")
+  prayerTestimoniesModerated PrayerTestimony[]       @relation("PrayerTestimonyModerator")
+  kycReviewed                IntercessorKyc[]        @relation("KycReviewer")
+  prayerTestimonyReports     PrayerTestimonyReport[]
 
   @@index([deletionScheduledAt])
   @@map("users")
@@ -570,6 +577,7 @@ model MediaFile {
   seriesCover      Series[]
   documents        OrganizationDocument[]
   collectionCovers FeaturedCollection[]
+  kycSelfies       IntercessorKyc[]       @relation("KycSelfie")
 
   @@index([status])
   @@index([hlsStatus])
@@ -980,6 +988,7 @@ enum PaymentType {
   TICKET // billet d'événement (V2)
   PURCHASE // achat (V3)
   SUBSCRIPTION // abonnement Pro (V3)
+  INTERCESSOR_OFFERING // offrande d'un fidèle à un intercesseur (portefeuille INTERCESSOR)
 }
 
 enum PaymentStatus {
@@ -999,7 +1008,11 @@ model Payment {
   amount               Decimal             @db.Decimal(18, 2) // PRIX (semence, article, billet), hors frais de service
   currencyCode         String              @map("currency_code") @db.Char(3)
   countryId            String              @map("country_id") @db.Uuid
-  branchId             String              @map("branch_id") @db.Uuid // branche bénéficiaire
+  // Branche bénéficiaire ; NULL pour une offrande à un intercesseur (CHECK en base : l'un ou l'autre)
+  branchId             String?             @map("branch_id") @db.Uuid
+  intercessorId        String?             @map("intercessor_id") @db.Uuid // type INTERCESSOR_OFFERING : intercesseur bénéficiaire
+  prayerRequestId      String?             @map("prayer_request_id") @db.Uuid // type INTERCESSOR_OFFERING : sujet exaucé (NULL si supprimé)
+  anonymous            Boolean             @default(false) // offrande anonyme : l'intercesseur voit « Un fidèle »
   payerId              String?             @map("payer_id") @db.Uuid
   payerPhone           String?             @map("payer_phone")
   paymentMethodId      String?             @map("payment_method_id") @db.Uuid
@@ -1037,7 +1050,9 @@ model Payment {
   updatedAt            DateTime            @updatedAt @map("updated_at")
 
   country       Country               @relation(fields: [countryId], references: [id])
-  branch        Branch                @relation(fields: [branchId], references: [id])
+  branch        Branch?               @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  intercessor   IntercessorProfile?   @relation(fields: [intercessorId], references: [id], onDelete: Restrict)
+  prayerRequest PrayerRequest?        @relation(fields: [prayerRequestId], references: [id], onDelete: SetNull)
   payer         User?                 @relation(fields: [payerId], references: [id])
   paymentMethod CountryPaymentMethod? @relation(fields: [paymentMethodId], references: [id])
   teaching      Teaching?             @relation(fields: [teachingId], references: [id])
@@ -1052,6 +1067,8 @@ model Payment {
   @@index([status, paidAt])
   @@index([createdAt])
   @@index([provider, status])
+  @@index([intercessorId, status])
+  @@index([prayerRequestId])
   @@map("payments")
 }
 
@@ -1072,16 +1089,19 @@ model PaymentWebhookEvent {
 enum WalletOwnerType {
   BRANCH
   PLATFORM // revenus Eclesify (commissions), un par devise
+  INTERCESSOR // offrandes reçues par un intercesseur
 }
 
 model Wallet {
-  id           String          @id @default(uuid()) @db.Uuid
-  ownerType    WalletOwnerType @default(BRANCH) @map("owner_type")
-  branchId     String?         @unique @map("branch_id") @db.Uuid
-  currencyCode String          @map("currency_code") @db.Char(3)
-  createdAt    DateTime        @default(now()) @map("created_at")
+  id            String          @id @default(uuid()) @db.Uuid
+  ownerType     WalletOwnerType @default(BRANCH) @map("owner_type")
+  branchId      String?         @unique @map("branch_id") @db.Uuid
+  intercessorId String?         @unique @map("intercessor_id") @db.Uuid
+  currencyCode  String          @map("currency_code") @db.Char(3)
+  createdAt     DateTime        @default(now()) @map("created_at")
 
-  branch        Branch?       @relation(fields: [branchId], references: [id])
+  branch        Branch?             @relation(fields: [branchId], references: [id])
+  intercessor   IntercessorProfile? @relation(fields: [intercessorId], references: [id], onDelete: Restrict)
   ledgerEntries LedgerEntry[]
   withdrawals   Withdrawal[]
 
@@ -1494,6 +1514,8 @@ model PrayerRequest {
   assignedTo   User?                   @relation("PrayerAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
   wallPost     PrayerWallPost?
   commitments  IntercessorCommitment[]
+  testimony    PrayerTestimony?
+  payments     Payment[]
 
   @@index([organizationId, status, createdAt])
   @@index([userId, createdAt])
@@ -1916,11 +1938,15 @@ model IntercessorProfile {
   createdAt        DateTime           @default(now()) @map("created_at")
   updatedAt        DateTime           @updatedAt @map("updated_at")
 
-  user         User                    @relation("IntercessorUser", fields: [userId], references: [id], onDelete: Cascade)
-  organization Organization?           @relation(fields: [organizationId], references: [id], onDelete: SetNull)
-  country      Country                 @relation(fields: [countryId], references: [id])
+  user         User                         @relation("IntercessorUser", fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization?                @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  country      Country                      @relation(fields: [countryId], references: [id])
   commitments  IntercessorCommitment[]
   reports      IntercessorReport[]
+  testimonies  PrayerTestimonyIntercessor[]
+  payments     Payment[]
+  wallet       Wallet?
+  kyc          IntercessorKyc?
 
   @@index([status, createdAt])
   @@index([countryId, status])
@@ -2013,4 +2039,92 @@ model PrayerRequestPenalty {
   @@index([userId, until])
   @@index([until])
   @@map("prayer_request_penalties")
+}
+
+/// Témoignage d'exaucement : écrit par le fidèle sur sa demande exaucée. Vu des intercesseurs engagés ;
+/// public (page des intercesseurs qui ont prié) seulement avec consentement, après validation du Super Admin.
+model PrayerTestimony {
+  id              String          @id @default(uuid()) @db.Uuid
+  requestId       String?         @unique @map("request_id") @db.Uuid // null = demande purgée (6 mois) : le témoignage approuvé survit
+  userId          String          @map("user_id") @db.Uuid
+  text            String          @db.VarChar(1000)
+  anonymous       Boolean         @default(false)
+  thanksNote      String?         @map("thanks_note") @db.VarChar(280) // mot de remerciement aux intercesseurs
+  publicConsent   Boolean         @default(false) @map("public_consent")
+  status          TestimonyStatus @default(PENDING) // significatif seulement si publicConsent
+  rejectionReason String?         @map("rejection_reason") @db.VarChar(500)
+  moderatedById   String?         @map("moderated_by_id") @db.Uuid
+  moderatedAt     DateTime?       @map("moderated_at")
+  isHidden        Boolean         @default(false) @map("is_hidden")
+  hiddenByAdmin   Boolean         @default(false) @map("hidden_by_admin")
+  hiddenReason    String?         @map("hidden_reason") @db.VarChar(500)
+  hiddenAt        DateTime?       @map("hidden_at")
+  submittedAt     DateTime        @default(now()) @map("submitted_at")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  request      PrayerRequest?               @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  user         User                         @relation("PrayerTestimonyAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  moderatedBy  User?                        @relation("PrayerTestimonyModerator", fields: [moderatedById], references: [id], onDelete: SetNull)
+  intercessors PrayerTestimonyIntercessor[]
+  reports      PrayerTestimonyReport[]
+
+  @@index([publicConsent, status, isHidden, createdAt])
+  @@index([userId])
+  @@map("prayer_testimonies")
+}
+
+/// Intercesseurs qui portaient la demande à l'écriture du témoignage (rattachement qui survit à la purge)
+model PrayerTestimonyIntercessor {
+  testimonyId   String @map("testimony_id") @db.Uuid
+  intercessorId String @map("intercessor_id") @db.Uuid
+
+  testimony   PrayerTestimony    @relation(fields: [testimonyId], references: [id], onDelete: Cascade)
+  intercessor IntercessorProfile @relation(fields: [intercessorId], references: [id], onDelete: Cascade)
+
+  @@id([testimonyId, intercessorId])
+  @@index([intercessorId])
+  @@map("prayer_testimony_intercessors")
+}
+
+/// Signalement public d'un témoignage d'exaucement : un par fidèle
+model PrayerTestimonyReport {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  testimonyId String    @map("testimony_id") @db.Uuid
+  reason      String?   @db.VarChar(500)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  resolvedAt  DateTime? @map("resolved_at")
+
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  testimony PrayerTestimony @relation(fields: [testimonyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, testimonyId])
+  @@index([testimonyId, resolvedAt])
+  @@map("prayer_testimony_reports")
+}
+
+/// Vérification d'identité d'un intercesseur, exigée avant son premier retrait : nom et prénoms,
+/// numéro de pièce (chiffré AES-GCM au repos), selfie privé (jamais d'URL publique), puis décision du Super Admin.
+model IntercessorKyc {
+  id            String             @id @default(uuid()) @db.Uuid
+  intercessorId String             @unique @map("intercessor_id") @db.Uuid
+  fullName      String             @map("full_name") @db.VarChar(120)
+  idType        String?            @map("id_type") @db.VarChar(40)
+  idNumberEnc   String             @map("id_number_enc") // `v1.<iv>.<tag>.<données>` : numéro de pièce chiffré
+  selfieMediaId String?            @map("selfie_media_id") @db.Uuid
+  status        VerificationStatus @default(PENDING) // PENDING | VERIFIED | REJECTED
+  note          String?            @db.VarChar(500) // motif du refus
+  submittedAt   DateTime           @default(now()) @map("submitted_at")
+  reviewedAt    DateTime?          @map("reviewed_at")
+  reviewedById  String?            @map("reviewed_by_id") @db.Uuid
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  intercessor IntercessorProfile @relation(fields: [intercessorId], references: [id], onDelete: Cascade)
+  selfie      MediaFile?         @relation("KycSelfie", fields: [selfieMediaId], references: [id], onDelete: SetNull)
+  reviewedBy  User?              @relation("KycReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([status, submittedAt])
+  @@map("intercessor_kyc")
 }

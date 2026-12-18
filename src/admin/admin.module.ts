@@ -10,6 +10,7 @@ import { AdminTransactionsService } from './admin-transactions.service';
 import { AdminStatsService } from './admin-stats.service';
 import { AdminTeachingsService } from './admin-teachings.service';
 import { AdminUsersService } from './admin-users.service';
+import { OfferingNotifier } from '../payments/offering-notifier';
 import { AdminWithdrawalsService } from './admin-withdrawals.service';
 import {
   AdminAuditLogsController,
@@ -61,6 +62,7 @@ import { FeaturedService } from './featured.service';
     AdminFinanceReportService,
     CommunicationsService,
     PushCampaignsService,
+    OfferingNotifier,
   ],
 })
 export class AdminModule {}

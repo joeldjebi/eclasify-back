@@ -14,6 +14,7 @@ import {
   VerificationStatus,
 } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { IntercessorWalletService } from '../offerings/intercessor-wallet.service';
 import {
   attendanceRate,
   attendanceSummary,
@@ -39,7 +40,17 @@ const profileSelect = {
   profileUpdatedAt: true,
   createdAt: true,
   organization: { select: { id: true, name: true, slug: true } },
-  country: { select: { id: true, iso2: true, name: true, timezone: true } },
+  country: {
+    select: {
+      id: true,
+      iso2: true,
+      name: true,
+      timezone: true,
+      currencyCode: true,
+      currencySymbol: true,
+    },
+  },
+  kyc: { select: { status: true, note: true } },
 } satisfies Prisma.IntercessorProfileSelect;
 
 export type VerifiedIntercessor = Prisma.IntercessorProfileGetPayload<{
@@ -53,6 +64,7 @@ export class IntercessorProfileService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly images: ExternalImageService,
+    private readonly wallet: IntercessorWalletService,
   ) {}
 
   /** Profil validé de l'utilisateur ; sinon 403 (absent, en attente, refusé ou suspendu). */
@@ -104,18 +116,20 @@ export class IntercessorProfileService {
   }
 
   private async present(p: VerifiedIntercessor) {
-    const [active, completed, checkIns, attendance] = await Promise.all([
-      this.prisma.intercessorCommitment.count({
-        where: { intercessorId: p.id, status: IntercessionStatus.ACTIVE },
-      }),
-      this.prisma.intercessorCommitment.count({
-        where: { intercessorId: p.id, status: IntercessionStatus.COMPLETED },
-      }),
-      this.prisma.intercessorCheckIn.count({
-        where: { commitment: { intercessorId: p.id } },
-      }),
-      this.attendanceOf(p.id, p.country.timezone),
-    ]);
+    const [active, completed, checkIns, attendance, balance] =
+      await Promise.all([
+        this.prisma.intercessorCommitment.count({
+          where: { intercessorId: p.id, status: IntercessionStatus.ACTIVE },
+        }),
+        this.prisma.intercessorCommitment.count({
+          where: { intercessorId: p.id, status: IntercessionStatus.COMPLETED },
+        }),
+        this.prisma.intercessorCheckIn.count({
+          where: { commitment: { intercessorId: p.id } },
+        }),
+        this.attendanceOf(p.id, p.country.timezone),
+        this.wallet.summaryFor(p),
+      ]);
     return {
       id: p.id,
       displayName: p.displayName,
@@ -134,6 +148,12 @@ export class IntercessorProfileService {
       suspendedAt: p.suspendedAt,
       profileUpdatedAt: p.profileUpdatedAt,
       createdAt: p.createdAt,
+      // Vérification d'identité (avant le premier retrait) : null tant que rien n'est soumis
+      kycStatus: p.kyc?.status ?? null,
+      kycNote:
+        p.kyc?.status === VerificationStatus.REJECTED ? p.kyc.note : null,
+      // Résumé du solde des offrandes (détail : GET /me/intercessor/wallet)
+      wallet: balance,
       stats: {
         activeCommitments: active,
         completedCommitments: completed,

@@ -165,6 +165,20 @@ export class CreateCountryDto {
   @Max(MAX_SERVICE_FEE_RATE)
   cardTicketServiceFeeRate?: number;
 
+  /** Frais de service des offrandes aux intercesseurs, en % du montant (0 à 50), payés par le fidèle ; 5 par défaut */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_SERVICE_FEE_RATE)
+  offeringServiceFeeRate?: number;
+
+  /** Frais de service « carte » des offrandes (FineoPay PSP), en % du montant (0 à 50) ; 5 par défaut */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_SERVICE_FEE_RATE)
+  cardOfferingServiceFeeRate?: number;
+
   /**
    * Agrégateur de paiement actif dans le pays : FINEOPAY_LINK (par défaut) ou FINEOPAY_PSP.
    * S'applique aux NOUVEAUX paiements ; un paiement en cours se termine avec son agrégateur.

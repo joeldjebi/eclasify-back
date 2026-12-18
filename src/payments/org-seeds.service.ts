@@ -177,7 +177,7 @@ export class OrgSeedsService {
         message: p.message,
         createdAt: p.createdAt,
         paidAt: p.paidAt,
-        branch: p.branch.name,
+        branch: p.branch?.name ?? '',
         target: p.teaching?.title ?? p.live?.title ?? null,
         // Prénom et initiale du nom seulement
         payer: p.payer
@@ -260,7 +260,7 @@ export class OrgSeedsService {
         currencyCode: p.currencyCode,
         paidAt: p.paidAt ?? p.createdAt,
         branchId: p.branchId,
-        branch: p.branch.name,
+        branch: p.branch?.name ?? '',
         target: p.teaching?.title ?? p.live?.title ?? null,
         payer: p.payer
           ? [p.payer.firstName, p.payer.lastName?.slice(0, 1)]

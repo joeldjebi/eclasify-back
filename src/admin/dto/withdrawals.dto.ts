@@ -45,7 +45,12 @@ export class AdminWithdrawalListQueryDto extends PaginationQueryDto {
   @IsDateString()
   to?: string;
 
-  /** Recherche : ministère, branche, titulaire, référence */
+  /** Type de bénéficiaire : ministère (BRANCH) ou intercesseur (INTERCESSOR) ; vide = tous */
+  @IsOptional()
+  @IsIn(['BRANCH', 'INTERCESSOR'])
+  owner?: 'BRANCH' | 'INTERCESSOR';
+
+  /** Recherche : ministère, branche, intercesseur, titulaire, référence */
   @IsOptional()
   @IsString()
   @MaxLength(100)

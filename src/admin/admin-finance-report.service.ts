@@ -31,10 +31,13 @@ import {
  *    ces quatre parts (ministères + FineoPay + Eclesify) refont l'encaissé ;
  *  - retraits versés = net versé (montant − frais) des retraits payés dans la période ; frais de retrait
  *    encaissés = écritures de frais de retrait du registre ; remboursements / ajustements = écritures du registre ;
+ *  - les offrandes aux intercesseurs (type INTERCESSOR_OFFERING) sont encaissées comme les autres paiements
+ *    mais leur part nette va aux intercesseurs (split.intercessors), pas aux ministères ;
  *  - soldes à la fin : fonds des ministères = Σ registre des portefeuilles BRANCH + montants réservés par
- *    les retraits en cours à cette date ; portefeuille PLATFORM = Σ registre PLATFORM ;
+ *    les retraits en cours à cette date ; fonds des intercesseurs = Σ registre INTERCESSOR + réserves de leurs
+ *    retraits ; portefeuille PLATFORM = Σ registre PLATFORM ;
  *  - écart de contrôle (cumulé jusqu'à la fin) = encaissé − retraits versés + autres écritures
- *    − (fonds des ministères + portefeuille PLATFORM) : doit valoir 0.
+ *    − (fonds des ministères + fonds des intercesseurs + portefeuille PLATFORM) : doit valoir 0.
  */
 
 const MONTHS = 12;
@@ -81,6 +84,7 @@ interface LedgerRow {
 interface ReservedDeltaRow {
   currency: string;
   bucket: string;
+  owner: string;
   amount: number;
 }
 interface AsOfLedgerRow {
@@ -99,35 +103,49 @@ interface AsOfWithdrawalRow {
   currency: string;
   paidNet: number;
   reserved: number;
+  reservedIntercessor: number;
   reservedCount: number;
 }
 
 export interface AsOf {
   branchLedger: number;
   branchAvailable: number;
+  intercessorLedger: number;
+  intercessorAvailable: number;
   platformLedger: number;
   other: number;
   inflow: number;
   providerEstimated: number;
   paidNet: number;
   reserved: number;
+  /** Part de `reserved` qui concerne les portefeuilles des intercesseurs */
+  reservedIntercessor: number;
   reservedCount: number;
 }
 const emptyAsOf = (): AsOf => ({
   branchLedger: 0,
   branchAvailable: 0,
+  intercessorLedger: 0,
+  intercessorAvailable: 0,
   platformLedger: 0,
   other: 0,
   inflow: 0,
   providerEstimated: 0,
   paidNet: 0,
   reserved: 0,
+  reservedIntercessor: 0,
   reservedCount: 0,
 });
 
-export type TypeKey = 'SEED' | 'PURCHASE' | 'TICKET' | 'OTHER';
+export type TypeKey =
+  'SEED' | 'PURCHASE' | 'TICKET' | 'INTERCESSOR_OFFERING' | 'OTHER';
 const typeKey = (t: string): TypeKey =>
-  t === 'SEED' || t === 'PURCHASE' || t === 'TICKET' ? t : 'OTHER';
+  t === 'SEED' ||
+  t === 'PURCHASE' ||
+  t === 'TICKET' ||
+  t === 'INTERCESSOR_OFFERING'
+    ? t
+    : 'OTHER';
 
 export interface TypeFigures {
   count: number;
@@ -146,6 +164,8 @@ export interface Figures {
   };
   split: {
     ministries: number;
+    /** Part nette des offrandes, reçue par les intercesseurs */
+    intercessors: number;
     serviceFee: number;
     serviceFeeByPayers: number;
     serviceFeeByMinistries: number;
@@ -179,11 +199,13 @@ const emptyFigures = (): Figures => ({
       SEED: { count: 0, price: 0, serviceFee: 0, total: 0 },
       PURCHASE: { count: 0, price: 0, serviceFee: 0, total: 0 },
       TICKET: { count: 0, price: 0, serviceFee: 0, total: 0 },
+      INTERCESSOR_OFFERING: { count: 0, price: 0, serviceFee: 0, total: 0 },
       OTHER: { count: 0, price: 0, serviceFee: 0, total: 0 },
     },
   },
   split: {
     ministries: 0,
+    intercessors: 0,
     serviceFee: 0,
     serviceFeeByPayers: 0,
     serviceFeeByMinistries: 0,
@@ -296,16 +318,18 @@ export class AdminFinanceReportService {
 
   private reservedDelta(start: Date, end: Date) {
     return this.prisma.$queryRaw<ReservedDeltaRow[]>`
-      SELECT currency, bucket, SUM(delta)::float8 AS amount FROM (
-        SELECT wl.currency_code AS currency, to_char(date_trunc('month', w.created_at), 'YYYY-MM') AS bucket, w.amount AS delta
+      SELECT currency, bucket, owner, SUM(delta)::float8 AS amount FROM (
+        SELECT wl.currency_code AS currency, to_char(date_trunc('month', w.created_at), 'YYYY-MM') AS bucket,
+          wl.owner_type::text AS owner, w.amount AS delta
         FROM withdrawals w JOIN wallets wl ON wl.id = w.wallet_id
         WHERE w.created_at >= ${start} AND w.created_at < ${end}
         UNION ALL
-        SELECT wl.currency_code, to_char(date_trunc('month', ${WITHDRAWAL_RELEASE}), 'YYYY-MM'), -w.amount
+        SELECT wl.currency_code, to_char(date_trunc('month', ${WITHDRAWAL_RELEASE}), 'YYYY-MM'),
+          wl.owner_type::text, -w.amount
         FROM withdrawals w JOIN wallets wl ON wl.id = w.wallet_id
         WHERE NOT (${ACTIVE_WD}) AND ${WITHDRAWAL_RELEASE} >= ${start} AND ${WITHDRAWAL_RELEASE} < ${end}
           AND w.created_at < ${end}
-      ) x GROUP BY 1, 2`;
+      ) x GROUP BY 1, 2, 3`;
   }
 
   /** Cumuls et soldes jusqu'à l'instant `t` (exclu). */
@@ -330,6 +354,8 @@ export class AdminFinanceReportService {
           COALESCE(SUM(COALESCE(w.net_amount, w.amount)) FILTER (WHERE w.status::text = 'PAID' AND ${WITHDRAWAL_RELEASE} < ${t}), 0)::float8 AS "paidNet",
           COALESCE(SUM(w.amount) FILTER (WHERE w.created_at < ${t}
             AND (${ACTIVE_WD} OR ${WITHDRAWAL_RELEASE} >= ${t})), 0)::float8 AS reserved,
+          COALESCE(SUM(w.amount) FILTER (WHERE wl.owner_type::text = 'INTERCESSOR' AND w.created_at < ${t}
+            AND (${ACTIVE_WD} OR ${WITHDRAWAL_RELEASE} >= ${t})), 0)::float8 AS "reservedIntercessor",
           (COUNT(*) FILTER (WHERE w.created_at < ${t}
             AND (${ACTIVE_WD} OR ${WITHDRAWAL_RELEASE} >= ${t})))::int AS "reservedCount"
         FROM withdrawals w JOIN wallets wl ON wl.id = w.wallet_id
@@ -345,7 +371,10 @@ export class AdminFinanceReportService {
       const a = of(r.currency);
       a.other += r.other;
       if (r.owner === 'PLATFORM') a.platformLedger += r.total;
-      else {
+      else if (r.owner === 'INTERCESSOR') {
+        a.intercessorLedger += r.total;
+        a.intercessorAvailable += r.available;
+      } else {
         a.branchLedger += r.total;
         a.branchAvailable += r.available;
       }
@@ -359,6 +388,7 @@ export class AdminFinanceReportService {
       const a = of(r.currency);
       a.paidNet = r.paidNet;
       a.reserved = r.reserved;
+      a.reservedIntercessor = r.reservedIntercessor;
       a.reservedCount = r.reservedCount;
     }
     return out;
@@ -398,7 +428,9 @@ export class AdminFinanceReportService {
       f.inflows.price += r.price;
       f.inflows.total += r.total;
       f.inflows.payerFees += r.total - r.price;
-      f.split.ministries += r.net;
+      // Une offrande va à un intercesseur : sa part nette n'est pas celle d'un ministère
+      if (r.type === 'INTERCESSOR_OFFERING') f.split.intercessors += r.net;
+      else f.split.ministries += r.net;
       f.split.serviceFee += r.fee;
       f.split.serviceFeeByPayers += r.feePayer;
       f.split.serviceFeeByMinistries += r.feeMinistry;
@@ -568,11 +600,18 @@ function finish(f: Figures, asOf: AsOf, r: (n: number) => number) {
 
 function balancesOf(a: AsOf, r: (n: number) => number) {
   const providerShare = a.providerEstimated;
+  const reservedMinistries = a.reserved - a.reservedIntercessor;
   return {
     ministries: {
-      total: r(a.branchLedger + a.reserved),
+      total: r(a.branchLedger + reservedMinistries),
       available: r(a.branchAvailable),
-      reserved: r(a.reserved),
+      reserved: r(reservedMinistries),
+    },
+    // Portefeuilles des intercesseurs (offrandes reçues, retraits en cours compris)
+    intercessors: {
+      total: r(a.intercessorLedger + a.reservedIntercessor),
+      available: r(a.intercessorAvailable),
+      reserved: r(a.reservedIntercessor),
     },
     platform: {
       balance: r(a.platformLedger),
@@ -585,7 +624,8 @@ function balancesOf(a: AsOf, r: (n: number) => number) {
 function controlOf(a: AsOf, decimals: number) {
   const inflows = a.inflow;
   const outflows = a.paidNet - a.other;
-  const balances = a.branchLedger + a.reserved + a.platformLedger;
+  const balances =
+    a.branchLedger + a.intercessorLedger + a.reserved + a.platformLedger;
   const gap = roundTo(inflows - outflows - balances, decimals);
   return {
     inflows: roundTo(inflows, decimals),
@@ -612,12 +652,15 @@ function monthlyRows(a: {
     for (const l of a.ledger) {
       if (l.currency !== a.code || l.bucket !== month) continue;
       if (l.owner === 'PLATFORM') state.platformLedger += l.amount;
+      else if (l.owner === 'INTERCESSOR') state.intercessorLedger += l.amount;
       else state.branchLedger += l.amount;
       if (OTHER_KINDS.includes(l.kind)) state.other += l.amount;
     }
     for (const d of a.reserved) {
-      if (d.currency === a.code && d.bucket === month)
+      if (d.currency === a.code && d.bucket === month) {
         state.reserved += d.amount;
+        if (d.owner === 'INTERCESSOR') state.reservedIntercessor += d.amount;
+      }
     }
     state.inflow += f.inflows.total;
     state.paidNet += f.outflows.withdrawalsPaid.net;
@@ -629,10 +672,12 @@ function monthlyRows(a: {
       seed: r(f.inflows.byType.SEED.total),
       purchase: r(f.inflows.byType.PURCHASE.total),
       ticket: r(f.inflows.byType.TICKET.total),
+      offering: r(f.inflows.byType.INTERCESSOR_OFFERING.total),
       price: r(f.inflows.price),
       payerFees: r(f.inflows.payerFees),
       serviceFee: r(f.split.serviceFee),
       ministries: r(f.split.ministries),
+      intercessors: r(f.split.intercessors),
       providerEstimated: r(f.split.providerEstimated),
       providerReported: r(f.split.providerReported),
       ecclesifyEstimated: r(f.split.ecclesifyEstimated),
@@ -641,8 +686,13 @@ function monthlyRows(a: {
       refunds: r(f.outflows.refunds),
       adjustments: r(f.outflows.adjustments),
       outflows: r(f.outflows.withdrawalsPaid.net + f.outflows.refunds),
-      ministriesBalance: r(state.branchLedger + state.reserved),
-      ministriesReserved: r(state.reserved),
+      ministriesBalance: r(
+        state.branchLedger + state.reserved - state.reservedIntercessor,
+      ),
+      ministriesReserved: r(state.reserved - state.reservedIntercessor),
+      intercessorsBalance: r(
+        state.intercessorLedger + state.reservedIntercessor,
+      ),
       platformBalance: r(state.platformLedger),
       gap: control.gap,
     };

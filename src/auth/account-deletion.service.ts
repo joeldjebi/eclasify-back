@@ -286,6 +286,38 @@ export class AccountDeletionService
           'Le compte Super Admin ne peut pas être supprimé depuis l’application.',
       });
     }
+    // Offrandes reçues : le solde (et les retraits en cours) doit être retiré avant la suppression
+    const wallet = await this.prisma.wallet.findFirst({
+      where: { intercessor: { userId } },
+      select: { id: true },
+    });
+    if (wallet) {
+      const [ledger, reserved] = await Promise.all([
+        this.prisma.ledgerEntry.aggregate({
+          where: { walletId: wallet.id },
+          _sum: { amount: true },
+        }),
+        this.prisma.withdrawal.aggregate({
+          where: {
+            walletId: wallet.id,
+            status: { in: ['REQUESTED', 'APPROVED', 'PROCESSING'] },
+          },
+          _sum: { amount: true },
+        }),
+      ]);
+      if (
+        Number(ledger._sum.amount ?? 0) + Number(reserved._sum.amount ?? 0) >
+        0
+      ) {
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          code: 'INTERCESSOR_BALANCE',
+          message:
+            'Votre portefeuille d’intercesseur contient encore un solde. Retirez-le avant de supprimer votre compte.',
+        });
+      }
+    }
     const organizations = await this.soleAdminOrganizations(userId);
     if (organizations.length > 0) {
       const names = organizations.map((o) => o.name).join(', ');
@@ -417,13 +449,53 @@ export class AccountDeletionService
             endReason: 'REQUEST_DELETED',
           },
         });
+        // Témoignages d'exaucement, y compris ceux dont la demande a été purgée
+        await tx.prayerTestimony.deleteMany({ where: { userId } });
         await tx.prayerRequest.deleteMany({ where: { userId } });
         await tx.prayerQuotaEvent.deleteMany({ where: { userId } });
         // Profil d'intercesseur (engagements, pointages) et signalements faits par le compte
         await tx.intercessorReport.deleteMany({
           where: { reporterId: userId },
         });
-        await tx.intercessorProfile.deleteMany({ where: { userId } });
+        // Vérification d'identité (numéro de pièce, selfie) : toujours effacée. Un profil qui a reçu des
+        // offrandes est gardé (registre) mais anonymisé et suspendu ; sinon il est supprimé.
+        const profile = await tx.intercessorProfile.findUnique({
+          where: { userId },
+          select: {
+            id: true,
+            wallet: { select: { id: true } },
+            _count: { select: { payments: true } },
+          },
+        });
+        if (profile) {
+          await tx.intercessorKyc.deleteMany({
+            where: { intercessorId: profile.id },
+          });
+          if (profile.wallet || profile._count.payments > 0) {
+            await tx.intercessorCommitment.updateMany({
+              where: { intercessorId: profile.id, status: 'ACTIVE' },
+              data: {
+                status: 'WITHDRAWN',
+                endedAt: new Date(),
+                endReason: 'SUSPENDED',
+              },
+            });
+            await tx.intercessorProfile.update({
+              where: { id: profile.id },
+              data: {
+                displayName: DELETED_USER_NAME,
+                bio: '',
+                photoUrl: null,
+                organizationId: null,
+                status: 'SUSPENDED',
+                suspendedAt: new Date(),
+                verificationNote: null,
+              },
+            });
+          } else {
+            await tx.intercessorProfile.delete({ where: { id: profile.id } });
+          }
+        }
 
         // Rôles d'équipe, codes
         await tx.branchRole.deleteMany({ where: { userId } });

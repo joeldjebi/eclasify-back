@@ -3,6 +3,7 @@ import {
   IntercessionStatus,
   PrayerStatus,
   PrayerWallStatus,
+  TestimonyStatus,
   VerificationStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -32,6 +33,10 @@ export class PrayerAdminService {
       checkIns,
       intercessorReports,
       activePenalties,
+      testimonyByStatus,
+      testimonyPrivate,
+      testimonyHidden,
+      testimonyReports,
     ] = await Promise.all([
       this.prisma.prayerRequest.groupBy({
         by: ['status'],
@@ -71,7 +76,23 @@ export class PrayerAdminService {
       this.prisma.prayerRequestPenalty.count({
         where: { until: { gt: new Date() } },
       }),
+      this.prisma.prayerTestimony.groupBy({
+        by: ['status'],
+        where: { publicConsent: true },
+        _count: { _all: true },
+      }),
+      this.prisma.prayerTestimony.count({ where: { publicConsent: false } }),
+      this.prisma.prayerTestimony.count({
+        where: { publicConsent: true, isHidden: true },
+      }),
+      this.prisma.prayerTestimonyReport.count(),
     ]);
+    const testimonies: Record<TestimonyStatus, number> = {
+      PENDING: 0,
+      APPROVED: 0,
+      REJECTED: 0,
+    };
+    for (const g of testimonyByStatus) testimonies[g.status] = g._count._all;
     const intercessors: Record<VerificationStatus, number> = {
       PENDING: 0,
       VERIFIED: 0,
@@ -116,6 +137,15 @@ export class PrayerAdminService {
         activeCommitments,
         checkIns,
         reports: intercessorReports,
+      },
+      prayerTestimonies: {
+        byStatus: testimonies, // témoignages consentis (modérés)
+        total:
+          Object.values(testimonies).reduce((a, b) => a + b, 0) +
+          testimonyPrivate,
+        privateOnly: testimonyPrivate, // sans consentement : jamais publics
+        hidden: testimonyHidden,
+        reports: testimonyReports,
       },
       wall: {
         byStatus: wall,

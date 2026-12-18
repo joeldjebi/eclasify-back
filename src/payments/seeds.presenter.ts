@@ -75,7 +75,9 @@ export interface SeedView {
 
 /** Vue d'une semence pour le fidèle (aucune donnée du prestataire de paiement). */
 export function presentSeed(p: SeedRow): SeedView {
-  const org = p.branch.organization;
+  // Une semence a toujours une branche (seules les offrandes aux intercesseurs n'en ont pas)
+  const branch = p.branch!;
+  const org = branch.organization;
   const target = p.teaching
     ? { type: 'TEACHING' as const, id: p.teaching.id, title: p.teaching.title }
     : p.live
@@ -114,7 +116,7 @@ export function presentSeed(p: SeedRow): SeedView {
         : null,
     target,
     organization: { id: org.id, name: org.name },
-    branch: { id: p.branch.id, name: p.branch.name },
+    branch: { id: branch.id, name: branch.name },
     receipt: succeeded
       ? {
           number: p.receiptNumber!,
@@ -125,7 +127,7 @@ export function presentSeed(p: SeedRow): SeedView {
           currencyCode: p.currencyCode,
           currencySymbol: p.country.currencySymbol,
           organization: org.name,
-          branch: p.branch.name,
+          branch: branch.name,
           target: target.title,
         }
       : null,

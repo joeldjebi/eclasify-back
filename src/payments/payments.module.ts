@@ -3,6 +3,7 @@ import { AccessModule } from '../access/access.module';
 import { PushModule } from '../push/push.module';
 import { ShopNotifier } from '../shop/shop-notifier';
 import { FineoPayClient } from './fineopay.client';
+import { OfferingNotifier } from './offering-notifier';
 import { OrgSeedsService } from './org-seeds.service';
 import { PaymentCallbackService } from './payment-callback.service';
 import { PaymentExpiryService } from './payment-expiry.service';
@@ -50,6 +51,7 @@ import { WithdrawalsService } from './withdrawals.service';
     PaymentCallbackService,
     PaymentExpiryService,
     ShopNotifier,
+    OfferingNotifier,
   ],
   exports: [
     PaymentExpiryService,
@@ -59,6 +61,7 @@ import { WithdrawalsService } from './withdrawals.service';
     ServiceFeeService,
     OrgSeedsService,
     ShopNotifier,
+    OfferingNotifier,
   ],
 })
 export class PaymentsModule {}

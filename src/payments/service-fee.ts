@@ -19,12 +19,16 @@ export const FEE_PAYMENT_TYPES = [
   PaymentType.SEED,
   PaymentType.PURCHASE,
   PaymentType.TICKET,
+  PaymentType.INTERCESSOR_OFFERING,
 ] as const;
 export type FeePaymentType = (typeof FEE_PAYMENT_TYPES)[number];
 
 export function isFeePaymentType(t: unknown): t is FeePaymentType {
   return (FEE_PAYMENT_TYPES as readonly unknown[]).includes(t);
 }
+
+/** Taux (en %) des offrandes aux intercesseurs tant que le pays n'en définit pas. */
+export const DEFAULT_OFFERING_FEE_RATE = 5;
 
 /** Plafond des taux saisissables par le Super Admin (en %). */
 export const MAX_SERVICE_FEE_RATE = 50;
@@ -46,9 +50,11 @@ export function serviceFeeRateFor(
     seedServiceFeeRate: NumLike | number;
     shopServiceFeeRate: NumLike | number;
     ticketServiceFeeRate: NumLike | number;
+    offeringServiceFeeRate?: NumLike | number | null;
     cardSeedServiceFeeRate?: NumLike | number | null;
     cardShopServiceFeeRate?: NumLike | number | null;
     cardTicketServiceFeeRate?: NumLike | number | null;
+    cardOfferingServiceFeeRate?: NumLike | number | null;
   },
   channelType?: 'mobile_money' | 'card' | null,
 ): number {
@@ -69,6 +75,13 @@ export function serviceFeeRateFor(
         (card ? country.cardTicketServiceFeeRate : undefined) ??
           country.ticketServiceFeeRate,
       );
+    case PaymentType.INTERCESSOR_OFFERING:
+      // Taux « offrande » du pays ; 5 % tant qu'il n'est pas réglé
+      return num(
+        (card ? country.cardOfferingServiceFeeRate : undefined) ??
+          country.offeringServiceFeeRate ??
+          DEFAULT_OFFERING_FEE_RATE,
+      );
   }
 }
 
@@ -81,6 +94,8 @@ export function feeBearerFor(
     ticketFeeBearer?: ServiceFeeBearer | null;
   },
 ): ServiceFeeBearer {
+  // Offrande à un intercesseur : toujours le fidèle (pas de choix, l'intercesseur reçoit le montant en entier)
+  if (type === PaymentType.INTERCESSOR_OFFERING) return ServiceFeeBearer.PAYER;
   const v =
     type === PaymentType.SEED
       ? org.seedFeeBearer

@@ -56,6 +56,9 @@ const requestSelect = {
   createdAt: true,
   need: { select: { slug: true, label: true, labelEn: true } },
   user: { select: { firstName: true } },
+  testimony: {
+    select: { text: true, anonymous: true, thanksNote: true, createdAt: true },
+  },
   country: { select: { intercessorsPerRequestMax: true } },
   _count: {
     select: {
@@ -178,6 +181,22 @@ export class IntercessionService {
             ),
             // Un sujet exaucé est indiqué
             answered: c.request.status === PrayerStatus.ANSWERED,
+            // Témoignage d'exaucement : toujours visible des engagés (sauf retrait volontaire)
+            testimony:
+              c.request.testimony &&
+              c.endReason !== IntercessionEndReason.WITHDRAWN
+                ? {
+                    text: c.request.testimony.text,
+                    anonymous: c.request.testimony.anonymous,
+                    displayName: prayerDisplayName(
+                      c.request.user.firstName,
+                      c.request.testimony.anonymous,
+                      lang,
+                    ),
+                    thanksNote: c.request.testimony.thanksNote,
+                    createdAt: c.request.testimony.createdAt,
+                  }
+                : null,
           }
         : null,
       requestRemoved: c.request === null,

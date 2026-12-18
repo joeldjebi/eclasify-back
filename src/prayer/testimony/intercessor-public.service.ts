@@ -1,0 +1,210 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { searchWords } from '../../common/dto/sort-query';
+import { AppLanguage } from '../../common/i18n/language';
+import {
+  Prisma,
+  TestimonyStatus,
+  VerificationStatus,
+} from '../../generated/prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { IntercessorProfileService } from '../intercession/intercessor-profile.service';
+import { prayerDisplayName } from '../prayer-rules';
+import {
+  IntercessorDirectoryQueryDto,
+  PublicTestimoniesQueryDto,
+} from './prayer-testimony.dto';
+
+const profileSelect = {
+  id: true,
+  displayName: true,
+  photoUrl: true,
+  bio: true,
+  verifiedAt: true,
+  createdAt: true,
+  organization: { select: { id: true, name: true, slug: true } },
+  country: { select: { iso2: true, name: true, timezone: true } },
+} satisfies Prisma.IntercessorProfileSelect;
+
+type PublicProfile = Prisma.IntercessorProfileGetPayload<{
+  select: typeof profileSelect;
+}>;
+
+type Counts = { carried: number; answered: number };
+
+/** Témoignages visibles publiquement : consentis, approuvés, non masqués. */
+const publicTestimony: Prisma.PrayerTestimonyWhereInput = {
+  publicConsent: true,
+  status: TestimonyStatus.APPROVED,
+  isHidden: false,
+};
+
+/** Page publique et annuaire des intercesseurs validés (aucune donnée de demande). */
+@Injectable()
+export class IntercessorPublicService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly profiles: IntercessorProfileService,
+  ) {}
+
+  /**
+   * Sujets portés (engagements non retirés volontairement) et exaucés (la demande est exaucée, ou
+   * l'engagement s'est terminé par un exaucement : la demande purgée ne fait pas disparaître le chiffre).
+   */
+  private async counts(ids: string[]): Promise<Map<string, Counts>> {
+    const map = new Map<string, Counts>();
+    if (ids.length === 0) return map;
+    const rows = await this.prisma.$queryRaw<
+      { intercessor_id: string; carried: number; answered: number }[]
+    >`
+      SELECT c.intercessor_id,
+             COUNT(*)::int AS carried,
+             (COUNT(*) FILTER (WHERE c.end_reason = 'ANSWERED' OR r.status = 'ANSWERED'))::int AS answered
+      FROM intercessor_commitments c
+      LEFT JOIN prayer_requests r ON r.id = c.request_id
+      WHERE c.intercessor_id = ANY(${ids}::uuid[])
+        AND (c.end_reason IS NULL OR c.end_reason <> 'WITHDRAWN')
+      GROUP BY c.intercessor_id`;
+    for (const r of rows)
+      map.set(r.intercessor_id, { carried: r.carried, answered: r.answered });
+    return map;
+  }
+
+  private async stats(p: PublicProfile, counts?: Counts) {
+    const c = counts ?? (await this.counts([p.id])).get(p.id);
+    const attendance = await this.profiles.attendanceOf(
+      p.id,
+      p.country.timezone,
+    );
+    return {
+      requestsCarried: c?.carried ?? 0,
+      answered: c?.answered ?? 0,
+      attendanceRate: attendance.rate,
+    };
+  }
+
+  private head(p: PublicProfile) {
+    return {
+      id: p.id,
+      displayName: p.displayName,
+      photoUrl: p.photoUrl,
+      organization: p.organization,
+      country: { iso2: p.country.iso2, name: p.country.name },
+      since: p.verifiedAt ?? p.createdAt,
+    };
+  }
+
+  private async verified(id: string) {
+    const p = await this.prisma.intercessorProfile.findFirst({
+      where: { id, status: VerificationStatus.VERIFIED },
+      select: profileSelect,
+    });
+    if (!p) throw new NotFoundException('Intercesseur introuvable.');
+    return p;
+  }
+
+  async testimonies(
+    id: string,
+    query: PublicTestimoniesQueryDto,
+    lang: AppLanguage,
+  ) {
+    const rows = await this.prisma.prayerTestimony.findMany({
+      where: {
+        ...publicTestimony,
+        intercessors: { some: { intercessorId: id } },
+      },
+      select: {
+        id: true,
+        text: true,
+        anonymous: true,
+        createdAt: true,
+        user: { select: { firstName: true } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: query.limit + 1,
+      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
+    });
+    const page = rows.slice(0, query.limit);
+    return {
+      items: page.map((t) => ({
+        id: t.id,
+        text: t.text,
+        displayName: prayerDisplayName(t.user.firstName, t.anonymous, lang),
+        createdAt: t.createdAt,
+      })),
+      nextCursor:
+        rows.length > query.limit ? (page[page.length - 1]?.id ?? null) : null,
+    };
+  }
+
+  /** Pagination des témoignages d'un profil validé (404 sinon). */
+  async testimoniesOf(
+    id: string,
+    query: PublicTestimoniesQueryDto,
+    lang: AppLanguage,
+  ) {
+    await this.verified(id);
+    return this.testimonies(id, query, lang);
+  }
+
+  async page(id: string, lang: AppLanguage) {
+    const p = await this.verified(id);
+    const [stats, testimonies] = await Promise.all([
+      this.stats(p),
+      this.testimonies(id, new PublicTestimoniesQueryDto(), lang),
+    ]);
+    return { ...this.head(p), bio: p.bio, stats, testimonies };
+  }
+
+  /** Annuaire : profils validés, tri par sujets exaucés (défaut) ou plus récents. */
+  async directory(query: IntercessorDirectoryQueryDto) {
+    const words = searchWords(query.q);
+    const where: Prisma.IntercessorProfileWhereInput = {
+      status: VerificationStatus.VERIFIED,
+      country: query.country
+        ? { iso2: query.country.toUpperCase() }
+        : undefined,
+      AND: words.map((w) => ({
+        displayName: { contains: w, mode: 'insensitive' as const },
+      })),
+    };
+    const sort = query.sort ?? 'answered';
+    const all = await this.prisma.intercessorProfile.findMany({
+      where,
+      select: { id: true, verifiedAt: true, createdAt: true },
+    });
+    const counts = await this.counts(all.map((p) => p.id));
+    const since = (p: { verifiedAt: Date | null; createdAt: Date }) =>
+      (p.verifiedAt ?? p.createdAt).getTime();
+    const ordered = [...all].sort((a, b) => {
+      if (sort === 'answered') {
+        const d =
+          (counts.get(b.id)?.answered ?? 0) - (counts.get(a.id)?.answered ?? 0);
+        if (d !== 0) return d;
+      }
+      return since(b) - since(a) || a.id.localeCompare(b.id);
+    });
+    const pageIds = ordered
+      .slice((query.page - 1) * query.limit, query.page * query.limit)
+      .map((p) => p.id);
+    const rows = await this.prisma.intercessorProfile.findMany({
+      where: { id: { in: pageIds } },
+      select: profileSelect,
+    });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const items = await Promise.all(
+      pageIds.flatMap((id) => {
+        const p = byId.get(id);
+        return p
+          ? [
+              this.stats(p, counts.get(id)).then((stats) => ({
+                ...this.head(p),
+                bio: p.bio,
+                stats,
+              })),
+            ]
+          : [];
+      }),
+    );
+    return { items, total: all.length, page: query.page, limit: query.limit };
+  }
+}

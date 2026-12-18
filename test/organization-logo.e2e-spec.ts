@@ -106,13 +106,14 @@ describe("Logo d'un ministère (e2e)", () => {
     expect(res.body.logo).toBeUndefined();
   });
 
-  it('refuse un lien libre, un fichier invalide ou un autre ministère', async () => {
+  it('refuse un lien non https, un fichier invalide ou un autre ministère', async () => {
     const patch = (body: object, token = pastor) =>
       api()
         .patch(`/api/v1/organizations/${orgId}`)
         .set(bearer(token))
         .send(body);
-    await patch({ logoUrl: 'https://exemple.com/logo.png' }).expect(400);
+    // Lien non https : refusé dès le contrôle de forme (aucun appel réseau)
+    await patch({ logoUrl: 'http://exemple.com/logo.png' }).expect(400);
     await patch({ logoMediaId: 'pas-un-uuid' }).expect(400);
     await patch({ logoMediaId: documentId }).expect(400);
     await patch({ logoMediaId: otherImageId }).expect(400);

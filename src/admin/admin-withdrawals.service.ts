@@ -5,7 +5,12 @@ import {
 } from '@nestjs/common';
 import { AuditService } from '../common/audit/audit.service';
 import { searchWords } from '../common/dto/sort-query';
-import { Prisma, WithdrawalStatus } from '../generated/prisma/client';
+import {
+  Prisma,
+  WalletOwnerType,
+  WithdrawalStatus,
+} from '../generated/prisma/client';
+import { OfferingNotifier } from '../payments/offering-notifier';
 import {
   ACTIVE_WITHDRAWAL_STATUSES,
   periodFilter,
@@ -27,6 +32,7 @@ const listInclude = {
   wallet: {
     select: {
       currencyCode: true,
+      ownerType: true,
       branch: {
         select: {
           id: true,
@@ -38,6 +44,17 @@ const listInclude = {
               country: { select: { iso2: true, name: true } },
             },
           },
+        },
+      },
+      // Retrait d'un intercesseur : nom affiché, pays et vérification d'identité (nom à comparer au compte)
+      intercessor: {
+        select: {
+          id: true,
+          displayName: true,
+          status: true,
+          userId: true,
+          country: { select: { iso2: true, name: true } },
+          kyc: { select: { id: true, status: true, fullName: true } },
         },
       },
     },
@@ -67,9 +84,31 @@ const present = (w: ListRow) => ({
   approvedAt: w.approvedAt,
   paidAt: w.paidAt,
   closedAt: w.closedAt,
+  ownerType: w.wallet.ownerType,
   organization: w.wallet.branch?.organization ?? null,
   branch: w.wallet.branch
     ? { id: w.wallet.branch.id, name: w.wallet.branch.name }
+    : null,
+  // Bénéficiaire : « Intercesseur <nom> » ou le ministère
+  beneficiary: w.wallet.intercessor
+    ? `Intercesseur ${w.wallet.intercessor.displayName}`
+    : (w.wallet.branch?.organization.name ?? null),
+  intercessor: w.wallet.intercessor
+    ? {
+        id: w.wallet.intercessor.id,
+        displayName: w.wallet.intercessor.displayName,
+        status: w.wallet.intercessor.status,
+        country: w.wallet.intercessor.country,
+        kyc: w.wallet.intercessor.kyc
+          ? {
+              id: w.wallet.intercessor.kyc.id,
+              status: w.wallet.intercessor.kyc.status,
+              // Nom vérifié : doit correspondre au titulaire du compte Mobile Money
+              fullName: w.wallet.intercessor.kyc.fullName,
+            }
+          : null,
+        kycStatus: w.wallet.intercessor.kyc?.status ?? null,
+      }
     : null,
   requestedBy: w.requestedBy,
 });
@@ -80,6 +119,7 @@ export class AdminWithdrawalsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifier?: OfferingNotifier,
   ) {}
 
   /** Demandes qui attendent une décision ou un versement (badge du menu). */
@@ -101,12 +141,33 @@ export class AdminWithdrawalsService {
       ...(q.organizationId ? { id: q.organizationId } : {}),
       ...(q.country ? { country: { iso2: q.country.toUpperCase() } } : {}),
     };
+    const iso = q.country?.toUpperCase();
+    // Filtre de bénéficiaire : ministère (organisation, pays) et/ou intercesseur (pays)
+    const walletFilter: Prisma.WalletWhereInput | null =
+      q.owner === 'INTERCESSOR'
+        ? {
+            ownerType: WalletOwnerType.INTERCESSOR,
+            ...(iso ? { intercessor: { country: { iso2: iso } } } : {}),
+          }
+        : q.owner === 'BRANCH' || q.organizationId
+          ? {
+              ownerType: WalletOwnerType.BRANCH,
+              ...(Object.keys(organization).length
+                ? { branch: { organization } }
+                : {}),
+            }
+          : iso
+            ? {
+                OR: [
+                  { branch: { organization } },
+                  { intercessor: { country: { iso2: iso } } },
+                ],
+              }
+            : null;
     const where: Prisma.WithdrawalWhereInput = {
       ...(q.status ? { status: q.status } : {}),
       ...(createdAt ? { createdAt } : {}),
-      ...(Object.keys(organization).length
-        ? { wallet: { branch: { organization } } }
-        : {}),
+      ...(walletFilter ? { wallet: walletFilter } : {}),
       AND: searchWords(q.q).map((w) => ({
         OR: [
           { holderName: { contains: w, mode: 'insensitive' as const } },
@@ -121,6 +182,22 @@ export class AdminWithdrawalsService {
               branch: {
                 organization: {
                   name: { contains: w, mode: 'insensitive' as const },
+                },
+              },
+            },
+          },
+          {
+            wallet: {
+              intercessor: {
+                displayName: { contains: w, mode: 'insensitive' as const },
+              },
+            },
+          },
+          {
+            wallet: {
+              intercessor: {
+                kyc: {
+                  fullName: { contains: w, mode: 'insensitive' as const },
                 },
               },
             },
@@ -261,7 +338,29 @@ export class AdminWithdrawalsService {
       entityId: id,
       data,
     });
+    await this.notifyIntercessor(id, action);
     return this.detail(id);
+  }
+
+  /** Push à l'intercesseur quand la demande de retrait est examinée (jamais bloquant). */
+  private async notifyIntercessor(id: string, action: string) {
+    const outcome = (
+      {
+        'withdrawal.approve': 'APPROVED',
+        'withdrawal.pay': 'PAID',
+        'withdrawal.reject': 'REJECTED',
+        'withdrawal.fail': 'FAILED',
+      } as const
+    )[action as 'withdrawal.approve'];
+    if (!outcome || !this.notifier) return;
+    const w = await this.prisma.withdrawal.findUnique({
+      where: { id },
+      select: {
+        wallet: { select: { intercessor: { select: { userId: true } } } },
+      },
+    });
+    const userId = w?.wallet.intercessor?.userId;
+    if (userId) void this.notifier.withdrawalDecision(userId, outcome);
   }
 
   approve(actorId: string, id: string) {

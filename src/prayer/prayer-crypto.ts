@@ -78,4 +78,11 @@ export class PrayerCrypto {
   decryptNote(requestId: string, stored: string) {
     return decryptText(this.key, stored, `prayer-note:${requestId}`);
   }
+  /** Numéro de pièce d'identité d'un intercesseur (contexte lié au profil : non transposable). */
+  encryptKycNumber(intercessorId: string, plain: string) {
+    return encryptText(this.key, plain, `kyc-id:${intercessorId}`);
+  }
+  decryptKycNumber(intercessorId: string, stored: string) {
+    return decryptText(this.key, stored, `kyc-id:${intercessorId}`);
+  }
 }

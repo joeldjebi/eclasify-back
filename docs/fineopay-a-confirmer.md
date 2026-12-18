@@ -88,3 +88,18 @@ de test peut refuser la clé sur les routes protégées).
 | Solde | `GET /balances` → `data[{ currency, available, ledger }]`, lecture seule | Notre total (portefeuilles BRANCH + PLATFORM + retraits en cours) inclut aussi les paiements FineoPay Lien : l'écart n'a de sens que si tous les pays sont en PSP |
 | Webhook (enregistrement) | `POST /webhooks` : `name, webhookUrl, eventTypes[4 payment.*], transactionTypes ["payment"], isActive, maxRetries 5, timeoutSeconds 30` | Valeur attendue de `transactionTypes` |
 | Transferts | **Jamais appelés** : le client refuse tout chemin hors liste blanche (`/transfers`, `/payout`…) | — |
+
+## Offrandes aux intercesseurs (bénéficiaires personnes physiques)
+
+Les offrandes passent par les mêmes agrégateurs (FineoPay Lien ou PSP), avec la même vérification de statut,
+d'idempotence et de page de retour (`/offrande/retour/<paymentId>`). L'argent est encaissé sur le compte marchand
+d'Eclesify (les offrandes ne sont PAS versées automatiquement à l'intercesseur) : il est ensuite crédité dans le
+registre (portefeuille `INTERCESSOR`) et retiré à la main (Mobile Money, validation du Super Admin). À confirmer
+avec FineoPay :
+
+| Sujet | Supposé dans le code | À confirmer |
+|---|---|---|
+| Encaissement pour le compte de tiers | Eclesify encaisse puis reverse manuellement à une personne physique | Le contrat FineoPay autorise-t-il un marchand à collecter des fonds reversés à des particuliers (agrément, statut d'agent, plafonds) ? |
+| Titulaire du compte de retrait | Le nom vérifié (KYC) est affiché au Super Admin, qui le compare au nom du compte Mobile Money avant de verser | Existe-t-il un contrôle du titulaire (lookup de nom) côté FineoPay avant un transfert ? |
+| Transferts sortants | **Jamais appelés** (aucune automatisation, aucun appel `/transfers`) | Si un jour automatisés : API de transfert vers un numéro Mobile Money, frais, délais |
+| Frais | Identiques aux autres paiements (`fees` seulement mémorisé) | Voir « Frais de service » |

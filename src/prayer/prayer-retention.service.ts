@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Env, NodeEnv } from '../config/env.validation';
+import { TestimonyStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   PRAYER_CLEANUP_INTERVAL_MS,
@@ -69,6 +70,14 @@ export class PrayerRetentionService
       data: { status: 'COMPLETED', endedAt: now, endReason: 'EXPIRED' },
     });
     const { count } = await this.prisma.prayerRequest.deleteMany({ where });
+    // Le témoignage approuvé et public survit à la demande (request_id NULL) ; tout autre
+    // témoignage orphelin (privé, en attente, refusé) n'a plus de raison d'être
+    await this.prisma.prayerTestimony.deleteMany({
+      where: {
+        requestId: null,
+        NOT: { publicConsent: true, status: TestimonyStatus.APPROVED },
+      },
+    });
     // Événements de quota : inutiles au-delà de la fenêtre de 24 h
     await this.prisma.prayerQuotaEvent.deleteMany({
       where: {
