@@ -351,6 +351,22 @@ export class AdminPrayerController {
     return this.stats.stats();
   }
 
+  /** Publications sans église à valider (texte public uniquement) : `{ items, nextCursor, total }`. */
+  @Get('prayer-wall/pending')
+  wallPendingIntercessors(@Query() query: PrayerCursorDto) {
+    return this.wall.adminPending(query);
+  }
+
+  /** Approuver ou refuser une publication sans église : `{ id, status }`. */
+  @Patch('prayer-wall/:id/moderation')
+  wallModerate(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ModerateWallPostDto,
+  ) {
+    return this.wall.adminModerate(user, id, dto);
+  }
+
   @Get('prayer-wall')
   list(@Query() query: AdminWallQueryDto) {
     return this.wall.adminList(query);

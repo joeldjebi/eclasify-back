@@ -33,6 +33,7 @@ export class PrayerAdminService {
       checkIns,
       intercessorReports,
       activePenalties,
+      wallPendingIntercessors,
       testimonyByStatus,
       testimonyPrivate,
       testimonyHidden,
@@ -75,6 +76,9 @@ export class PrayerAdminService {
       this.prisma.intercessorReport.count(),
       this.prisma.prayerRequestPenalty.count({
         where: { until: { gt: new Date() } },
+      }),
+      this.prisma.prayerWallPost.count({
+        where: { organizationId: null, status: PrayerWallStatus.PENDING },
       }),
       this.prisma.prayerTestimony.groupBy({
         by: ['status'],
@@ -119,6 +123,8 @@ export class PrayerAdminService {
     };
     for (const g of wallByStatus) wall[g.status] = g._count._all;
     return {
+      // Publications sans église en attente de validation du Super Admin
+      wallPendingIntercessors,
       requests: {
         total: Object.values(statuses).reduce((a, b) => a + b, 0),
         byStatus: statuses,

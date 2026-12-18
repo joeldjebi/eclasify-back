@@ -8,6 +8,7 @@ import { AuditService } from '../common/audit/audit.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { AppLanguage } from '../common/i18n/language';
 import {
+  IntercessionStatus,
   PrayerWallStatus,
   Prisma,
   VerificationStatus,
@@ -30,11 +31,17 @@ import {
   wallDisplayName,
 } from './prayer-rules';
 
-/** Publication lisible par tous : validée par l'église, non masquée, église vérifiée. */
+/**
+ * Publication lisible par tous : validée (par l'église, ou par le Super Admin si elle n'a pas
+ * d'église), non masquée, église vérifiée le cas échéant.
+ */
 export const publishedWallPost = (): Prisma.PrayerWallPostWhereInput => ({
   status: PrayerWallStatus.APPROVED,
   isHidden: false,
-  organization: { verificationStatus: VerificationStatus.VERIFIED },
+  OR: [
+    { organizationId: null },
+    { organization: { verificationStatus: VerificationStatus.VERIFIED } },
+  ],
 });
 
 const postSelect = {
@@ -50,6 +57,8 @@ const postSelect = {
   moderatedAt: true,
   user: { select: { firstName: true } },
   organization: { select: { id: true, name: true, slug: true } },
+  requestId: true,
+  request: { select: { toIntercessors: true } },
 } satisfies Prisma.PrayerWallPostSelect;
 
 type PostRow = Prisma.PrayerWallPostGetPayload<{ select: typeof postSelect }>;
@@ -73,17 +82,40 @@ export class PrayerWallService {
     return new Set(rows.map((r) => r.postId));
   }
 
+  /** Engagements ACTIVE par demande liée, en une requête groupée (pas de N+1). */
+  private async intercessorCounts(rows: PostRow[]) {
+    const ids = rows.flatMap((r) =>
+      r.requestId && r.request?.toIntercessors ? [r.requestId] : [],
+    );
+    const map = new Map<string, number>();
+    if (ids.length === 0) return map;
+    const grouped = await this.prisma.intercessorCommitment.groupBy({
+      by: ['requestId'],
+      where: { requestId: { in: ids }, status: IntercessionStatus.ACTIVE },
+      _count: { _all: true },
+    });
+    for (const g of grouped) {
+      if (g.requestId) map.set(g.requestId, g._count._all);
+    }
+    return map;
+  }
+
   private publicPost(
     r: PostRow,
     user: AuthUser | undefined,
     prayed: Set<string>,
     lang: AppLanguage,
+    counts: Map<string, number>,
   ) {
+    const toIntercessors = r.request?.toIntercessors === true;
     return {
       id: r.id,
       text: r.text,
       displayName: wallDisplayName(r.user.firstName, r.anonymous, lang),
       organization: r.organization,
+      toIntercessors,
+      intercessorsCount:
+        toIntercessors && r.requestId ? (counts.get(r.requestId) ?? 0) : null,
       prayCount: r.prayCount,
       prayedByMe: prayed.has(r.id),
       mine: user?.id === r.userId,
@@ -97,11 +129,17 @@ export class PrayerWallService {
     user: AuthUser | undefined,
     lang: AppLanguage,
   ) {
+    if (query.scope && query.organizationId) {
+      throw new BadRequestException(
+        'Choisissez une église ou « intercesseurs », pas les deux.',
+      );
+    }
     const rows = await this.prisma.prayerWallPost.findMany({
       where: {
         AND: [
           publishedWallPost(),
           query.organizationId ? { organizationId: query.organizationId } : {},
+          query.scope === 'intercessors' ? { organizationId: null } : {},
         ],
       },
       select: postSelect,
@@ -110,12 +148,15 @@ export class PrayerWallService {
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, query.limit);
-    const prayed = await this.prayedSet(
-      user,
-      page.map((r) => r.id),
-    );
+    const [prayed, counts] = await Promise.all([
+      this.prayedSet(
+        user,
+        page.map((r) => r.id),
+      ),
+      this.intercessorCounts(page),
+    ]);
     return {
-      items: page.map((r) => this.publicPost(r, user, prayed, lang)),
+      items: page.map((r) => this.publicPost(r, user, prayed, lang, counts)),
       nextCursor:
         rows.length > query.limit ? (page[page.length - 1]?.id ?? null) : null,
     };
@@ -213,9 +254,10 @@ export class PrayerWallService {
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, query.limit);
+    const counts = await this.intercessorCounts(page);
     return {
       items: page.map((r) => ({
-        ...this.publicPost(r, user, new Set(), lang),
+        ...this.publicPost(r, user, new Set(), lang, counts),
         status: r.status,
         rejectionReason: r.rejectionReason,
         hidden: r.isHidden,
@@ -263,9 +305,10 @@ export class PrayerWallService {
     const page = rows.slice(0, query.limit);
     const counts = { PENDING: 0, APPROVED: 0, REJECTED: 0 };
     for (const g of grouped) counts[g.status] = g._count._all;
+    const intercessors = await this.intercessorCounts(page);
     return {
       items: page.map((r) => ({
-        ...this.publicPost(r, undefined, new Set(), lang),
+        ...this.publicPost(r, undefined, new Set(), lang, intercessors),
         status: r.status,
         rejectionReason: r.rejectionReason,
         hidden: r.isHidden,
@@ -292,8 +335,20 @@ export class PrayerWallService {
       where: { id },
       select: { id: true, organizationId: true },
     });
-    if (!post) throw new NotFoundException('Publication introuvable.');
+    // Une publication sans église n'est modérée que par le Super Admin
+    if (!post || !post.organizationId) {
+      throw new NotFoundException('Publication introuvable.');
+    }
     await this.adminOrg(user, post.organizationId);
+    return this.applyModeration(user.id, id, dto, 'prayer_wall');
+  }
+
+  private async applyModeration(
+    actorId: string,
+    id: string,
+    dto: ModerateWallPostDto,
+    auditPrefix: string,
+  ) {
     if (dto.action === 'reject' && !dto.reason) {
       throw new BadRequestException('Indiquez le motif du refus.');
     }
@@ -306,17 +361,74 @@ export class PrayerWallService {
       data: {
         status,
         rejectionReason: dto.action === 'reject' ? dto.reason : null,
-        moderatedById: user.id,
+        moderatedById: actorId,
         moderatedAt: new Date(),
       },
     });
     await this.audit.log({
-      actorId: user.id,
-      action: `prayer_wall.${dto.action}`,
+      actorId,
+      action: `${auditPrefix}.${dto.action}`,
       entityType: 'prayer_wall_post',
       entityId: id,
     });
     return { id, status };
+  }
+
+  // ── Super Admin : publications sans église ──
+
+  /** File du Super Admin : publications sans église à valider, plus anciennes d'abord. */
+  async adminPending(query: PrayerCursorDto) {
+    const where = {
+      organizationId: null,
+      status: PrayerWallStatus.PENDING,
+    } satisfies Prisma.PrayerWallPostWhereInput;
+    const [rows, total] = await Promise.all([
+      this.prisma.prayerWallPost.findMany({
+        where,
+        select: {
+          ...postSelect,
+          user: {
+            select: { firstName: true, country: { select: { name: true } } },
+          },
+          request: {
+            select: {
+              toIntercessors: true,
+              country: { select: { name: true } },
+            },
+          },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: query.limit + 1,
+        ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
+      }),
+      this.prisma.prayerWallPost.count({ where }),
+    ]);
+    const page = rows.slice(0, query.limit);
+    const counts = await this.intercessorCounts(page);
+    return {
+      items: page.map((r) => ({
+        id: r.id,
+        text: r.text,
+        anonymous: r.anonymous,
+        displayName: wallDisplayName(r.user.firstName, r.anonymous),
+        createdAt: r.createdAt,
+        intercessorsCount: r.requestId ? (counts.get(r.requestId) ?? 0) : 0,
+        countryName: r.request?.country?.name ?? r.user.country?.name ?? null,
+      })),
+      nextCursor:
+        rows.length > query.limit ? (page[page.length - 1]?.id ?? null) : null,
+      total,
+    };
+  }
+
+  /** Approuver ou refuser une publication sans église (même réponse que la modération par l'église). */
+  async adminModerate(user: AuthUser, id: string, dto: ModerateWallPostDto) {
+    const post = await this.prisma.prayerWallPost.findFirst({
+      where: { id, organizationId: null },
+      select: { id: true },
+    });
+    if (!post) throw new NotFoundException('Publication introuvable.');
+    return this.applyModeration(user.id, id, dto, 'prayer_wall.admin');
   }
 
   // ── Super Admin : texte public uniquement ──

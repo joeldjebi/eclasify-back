@@ -69,6 +69,10 @@ export class PrayerRetentionService
       where: { status: 'ACTIVE', request: { is: where } },
       data: { status: 'COMPLETED', endedAt: now, endReason: 'EXPIRED' },
     });
+    // Les publications sans église disparaissent avec leur demande (sinon elles resteraient sans lien)
+    await this.prisma.prayerWallPost.deleteMany({
+      where: { organizationId: null, request: { is: where } },
+    });
     const { count } = await this.prisma.prayerRequest.deleteMany({ where });
     // Le témoignage approuvé et public survit à la demande (request_id NULL) ; tout autre
     // témoignage orphelin (privé, en attente, refusé) n'a plus de raison d'être

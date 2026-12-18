@@ -129,6 +129,7 @@ const mineSelect = {
       rejectionReason: true,
       isHidden: true,
       prayCount: true,
+      organization: { select: { id: true, name: true, slug: true } },
     },
   },
 } satisfies Prisma.PrayerRequestSelect;
@@ -224,6 +225,9 @@ export class PrayerRequestsService {
             rejectionReason: r.wallPost.rejectionReason,
             hidden: r.wallPost.isHidden,
             prayCount: r.wallPost.prayCount,
+            organization: r.wallPost.organization,
+            toIntercessors: r.toIntercessors,
+            intercessorsCount: r.toIntercessors ? committed : null,
           }
         : null,
     };
@@ -274,11 +278,6 @@ export class PrayerRequestsService {
     if (toIntercessors && dto.intercessorConsent !== true) {
       throw new BadRequestException(
         'Pour envoyer votre demande aux intercesseurs, acceptez qu’ils en lisent le texte complet.',
-      );
-    }
-    if (!dto.organizationId && dto.shareOnWall) {
-      throw new BadRequestException(
-        'Le mur de prière nécessite de choisir une église.',
       );
     }
     if (!dto.organizationId && dto.contactMe) {
@@ -368,19 +367,19 @@ export class PrayerRequestsService {
         },
         select: { id: true, status: true, createdAt: true },
       });
-      const wallPost =
-        wallText && org
-          ? await tx.prayerWallPost.create({
-              data: {
-                userId: user.id,
-                organizationId: org.id,
-                requestId: id,
-                text: wallText,
-                anonymous: dto.wallAnonymous ?? dto.anonymous,
-              },
-              select: { id: true, status: true },
-            })
-          : null;
+      const wallPost = wallText
+        ? await tx.prayerWallPost.create({
+            data: {
+              userId: user.id,
+              // Sans église : publication validée par le Super Admin
+              organizationId: org?.id ?? null,
+              requestId: id,
+              text: wallText,
+              anonymous: dto.wallAnonymous ?? dto.anonymous,
+            },
+            select: { id: true, status: true },
+          })
+        : null;
       return { request, wallPost };
     });
 

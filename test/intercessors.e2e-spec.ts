@@ -144,6 +144,8 @@ describe('Intercesseurs (e2e)', () => {
       ['f6', 'Fabrice'],
       ['f7', 'Fatou'],
       ['f8', 'Fidèle'],
+      ['f9', 'Noé'],
+      ['f10', 'Nadia'],
       ['a', 'Aaron'],
       ['b', 'Barnabas'],
       ['c', 'Caleb'],
@@ -328,7 +330,12 @@ describe('Intercesseurs (e2e)', () => {
       await send('f1', { toIntercessors: false }).expect(400);
       await send('f1', { intercessorConsent: false }).expect(400);
       await send('f1', { intercessorConsent: undefined }).expect(400);
-      await send('f1', { shareOnWall: true, wallText: 'Prions' }).expect(400);
+      await send('f1', {
+        toIntercessors: false,
+        intercessorConsent: undefined,
+        shareOnWall: true,
+        wallText: 'Prions',
+      }).expect(400);
       await send('f1', { contactMe: true, contactChannel: 'CALL' }).expect(400);
       await send('nocountry', {}).expect(400);
     });
@@ -1293,6 +1300,218 @@ describe('Intercesseurs (e2e)', () => {
         endReason: 'CLOSED',
         slot: null,
       });
+    });
+  });
+
+  describe('Mur de prière : demandes aux intercesseurs sans église', () => {
+    const WALL = `Priez pour la guérison ${tag}`;
+    let postId: string;
+    let reqId: string;
+    let orgPostId: string;
+    const wall = (query: Record<string, string> = {}) =>
+      api()
+        .get('/api/v1/prayer-wall')
+        .query(query)
+        .set(bearer(t('f1')))
+        .expect(200);
+    const ids = (res: { body: { items: { id: string }[] } }) =>
+      res.body.items.map((i) => i.id);
+
+    afterAll(async () => {
+      await prisma.prayerWallReport.deleteMany({
+        where: { postId: { in: [postId, orgPostId].filter(Boolean) } },
+      });
+    });
+
+    it('refuse le mur sans église ni intercesseurs, accepte le mur pour les intercesseurs seuls', async () => {
+      await send('f9', {
+        toIntercessors: false,
+        intercessorConsent: undefined,
+        shareOnWall: true,
+        wallText: WALL,
+      }).expect(400);
+      const res = await send('f9', {
+        shareOnWall: true,
+        wallText: WALL,
+      }).expect(201);
+      reqId = res.body.id as string;
+      postId = res.body.wallPost.id as string;
+      expect(res.body.wallPost.status).toBe('PENDING');
+      const row = await prisma.prayerWallPost.findUniqueOrThrow({
+        where: { id: postId },
+      });
+      expect(row).toMatchObject({ organizationId: null, requestId: reqId });
+      const view = await mineView('f9', reqId);
+      expect(view.body.wallPost).toMatchObject({
+        status: 'PENDING',
+        organization: null,
+        toIntercessors: true,
+        intercessorsCount: 0,
+      });
+      const mine = await api()
+        .get('/api/v1/prayer-wall/mine')
+        .set(bearer(t('f9')))
+        .expect(200);
+      expect(mine.body.items[0]).toMatchObject({
+        organization: null,
+        toIntercessors: true,
+        intercessorsCount: 0,
+      });
+    });
+
+    it('invisible tant qu’il est en attente ; l’église ne peut pas le modérer', async () => {
+      expect(ids(await wall({ scope: 'intercessors' }))).not.toContain(postId);
+      await api()
+        .patch(`/api/v1/prayer-wall/${postId}/moderation`)
+        .set(bearer(t('pastor')))
+        .send({ action: 'approve' })
+        .expect(404);
+    });
+
+    it('le Super Admin voit la file (texte public seulement) et le compteur', async () => {
+      const res = await api()
+        .get('/api/v1/admin/prayer-wall/pending')
+        .set(bearer(superAdmin))
+        .expect(200);
+      const item = res.body.items.find((i: { id: string }) => i.id === postId);
+      expect(item).toMatchObject({
+        text: WALL,
+        anonymous: false,
+        displayName: 'Noé',
+        intercessorsCount: 0,
+      });
+      expect(item).toHaveProperty('countryName');
+      expect(item).toHaveProperty('createdAt');
+      expect(res.body.total).toBeGreaterThanOrEqual(1);
+      expect(res.body).toHaveProperty('nextCursor');
+      expect(JSON.stringify(res.body)).not.toContain('Secret');
+      await api()
+        .get('/api/v1/admin/prayer-wall/pending')
+        .set(bearer(t('f1')))
+        .expect(403);
+      const stats = await api()
+        .get('/api/v1/admin/prayer/stats')
+        .set(bearer(superAdmin))
+        .expect(200);
+      expect(stats.body.wallPendingIntercessors).toBeGreaterThanOrEqual(1);
+    });
+
+    it('la modération par le Super Admin exige un motif de refus, puis publie', async () => {
+      await api()
+        .patch(`/api/v1/admin/prayer-wall/${postId}/moderation`)
+        .set(bearer(t('f1')))
+        .send({ action: 'approve' })
+        .expect(403);
+      await api()
+        .patch(`/api/v1/admin/prayer-wall/${postId}/moderation`)
+        .set(bearer(superAdmin))
+        .send({ action: 'reject' })
+        .expect(400);
+      const ok = await api()
+        .patch(`/api/v1/admin/prayer-wall/${postId}/moderation`)
+        .set(bearer(superAdmin))
+        .send({ action: 'approve' })
+        .expect(200);
+      expect(ok.body).toEqual({ id: postId, status: 'APPROVED' });
+      expect(
+        await prisma.auditLog.count({
+          where: {
+            entityId: postId,
+            action: 'prayer_wall.admin.approve',
+          },
+        }),
+      ).toBe(1);
+    });
+
+    it('apparaît sur le mur avec le nombre d’intercesseurs ; le filtre église l’exclut', async () => {
+      await commit('a', reqId).expect(201);
+      const list = await wall({ scope: 'intercessors' });
+      const item = list.body.items.find((i: { id: string }) => i.id === postId);
+      expect(item).toMatchObject({
+        text: WALL,
+        organization: null,
+        toIntercessors: true,
+        intercessorsCount: 1,
+        displayName: 'Noé',
+      });
+      expect(ids(await wall())).toContain(postId);
+      expect(ids(await wall({ organizationId: org.id }))).not.toContain(postId);
+      await wall({ scope: 'intercessors', organizationId: org.id }).catch(
+        () => undefined,
+      );
+      await api()
+        .get('/api/v1/prayer-wall')
+        .query({ scope: 'intercessors', organizationId: org.id })
+        .set(bearer(t('f1')))
+        .expect(400);
+      await api()
+        .get('/api/v1/prayer-wall')
+        .query({ scope: 'autre' })
+        .set(bearer(t('f1')))
+        .expect(400);
+    });
+
+    it('église + intercesseurs : l’église modère, le Super Admin ne le peut pas', async () => {
+      const res = await send('f10', {
+        organizationId: org.id,
+        shareOnWall: true,
+        wallText: `Merci de prier ${tag}`,
+        wallAnonymous: true,
+      }).expect(201);
+      orgPostId = res.body.wallPost.id as string;
+      await api()
+        .patch(`/api/v1/admin/prayer-wall/${orgPostId}/moderation`)
+        .set(bearer(superAdmin))
+        .send({ action: 'approve' })
+        .expect(404);
+      await api()
+        .patch(`/api/v1/prayer-wall/${orgPostId}/moderation`)
+        .set(bearer(t('pastor')))
+        .send({ action: 'approve' })
+        .expect(200);
+      const item = (await wall({ organizationId: org.id })).body.items.find(
+        (i: { id: string }) => i.id === orgPostId,
+      );
+      expect(item).toMatchObject({
+        organization: { id: org.id },
+        toIntercessors: true,
+        intercessorsCount: 0,
+        displayName: 'Anonyme',
+      });
+      expect(ids(await wall({ scope: 'intercessors' }))).not.toContain(
+        orgPostId,
+      );
+    });
+
+    it('« Je prie », signalements et masquage automatique fonctionnent sans église', async () => {
+      const prayed = await api()
+        .post(`/api/v1/prayer-wall/${postId}/pray`)
+        .set(bearer(t('f1')))
+        .expect((r) => expect([200, 201]).toContain(r.status));
+      expect(prayed.body).toMatchObject({ prayed: true, prayCount: 1 });
+      for (const k of ['f1', 'f2', 'f3']) {
+        await api()
+          .post(`/api/v1/prayer-wall/${postId}/report`)
+          .set(bearer(t(k)))
+          .send({ reason: 'test' })
+          .expect((r) => expect([200, 201]).toContain(r.status));
+      }
+      expect(ids(await wall({ scope: 'intercessors' }))).not.toContain(postId);
+      const row = await prisma.prayerWallPost.findUniqueOrThrow({
+        where: { id: postId },
+      });
+      expect(row.isHidden).toBe(true);
+    });
+
+    it('supprimer la demande supprime la publication sans église', async () => {
+      await api()
+        .delete(`/api/v1/me/prayer-requests/${reqId}`)
+        .query({ confirm: 'true' })
+        .set(bearer(t('f9')))
+        .expect(200);
+      expect(await prisma.prayerWallPost.count({ where: { id: postId } })).toBe(
+        0,
+      );
     });
   });
 });

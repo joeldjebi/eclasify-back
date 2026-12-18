@@ -217,6 +217,8 @@ export const EN_MESSAGES: Record<string, string> = {
     'Approving the prayer wall is reserved for the pastor and administrators.',
 
   // ── Intercesseurs ──
+  'Choisissez une église ou « intercesseurs », pas les deux.':
+    'Choose a church or “intercessors”, not both.',
   'Choisissez l’église ou les intercesseurs qui recevront votre demande.':
     'Choose the church or the intercessors who will receive your request.',
   'Pour envoyer votre demande aux intercesseurs, acceptez qu’ils en lisent le texte complet.':

@@ -145,3 +145,7 @@ Les événements sont éphémères : un client hors ligne les rattrape en relisa
 ## Variable d'environnement
 
 `PRAYER_ENCRYPTION_KEY` : 32 octets en base64 (`openssl rand -base64 32`) ou 64 caractères hexadécimaux. Obligatoire ; à sauvegarder et ne jamais changer (les demandes déjà chiffrées deviendraient illisibles).
+
+## Mur : publications sans église
+
+Voir `docs/intercesseurs.md` (section « Mur de prière pour les demandes aux intercesseurs ») : `organization` peut être `null`, `toIntercessors`, `intercessorsCount`, filtre `scope=intercessors`, validation par le Super Admin.

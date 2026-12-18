@@ -215,6 +215,11 @@ export class WallListQueryDto extends PrayerCursorDto {
   @IsOptional()
   @IsUUID()
   organizationId?: string;
+
+  /** « intercessors » : seulement les publications sans église (demandes aux intercesseurs) */
+  @IsOptional()
+  @IsIn(['intercessors'])
+  scope?: 'intercessors';
 }
 
 export class OrgWallQueryDto extends PrayerCursorDto {
