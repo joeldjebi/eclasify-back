@@ -24,6 +24,7 @@ import {
   WallListQueryDto,
 } from './dto/prayer.dto';
 import { PrayerAccess } from './prayer-access';
+import { IntercessionNotifier } from './intercession/intercession-notifier';
 import { PrayerNotifier } from './prayer-notifier';
 import {
   PRAYER_WALL_AUTO_HIDDEN_REASON,
@@ -71,6 +72,7 @@ export class PrayerWallService {
     private readonly access: PrayerAccess,
     private readonly notifier: PrayerNotifier,
     private readonly audit: AuditService,
+    private readonly intercessionNotifier: IntercessionNotifier,
   ) {}
 
   private async prayedSet(user: AuthUser | undefined, ids: string[]) {
@@ -425,10 +427,22 @@ export class PrayerWallService {
   async adminModerate(user: AuthUser, id: string, dto: ModerateWallPostDto) {
     const post = await this.prisma.prayerWallPost.findFirst({
       where: { id, organizationId: null },
-      select: { id: true },
+      select: { id: true, userId: true, requestId: true },
     });
     if (!post) throw new NotFoundException('Publication introuvable.');
-    return this.applyModeration(user.id, id, dto, 'prayer_wall.admin');
+    const result = await this.applyModeration(
+      user.id,
+      id,
+      dto,
+      'prayer_wall.admin',
+    );
+    // Le fidèle apprend la décision (le motif reste dans « Mes demandes »)
+    void this.intercessionNotifier.wallModerated(
+      post.userId,
+      dto.action,
+      post.requestId,
+    );
+    return result;
   }
 
   // ── Super Admin : texte public uniquement ──

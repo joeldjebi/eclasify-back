@@ -1397,6 +1397,9 @@ describe('Intercesseurs (e2e)', () => {
     });
 
     it('la modération par le Super Admin exige un motif de refus, puis publie', async () => {
+      const spy = jest
+        .spyOn(app.get(PushNotifyService), 'notifyUsers')
+        .mockResolvedValue(undefined);
       await api()
         .patch(`/api/v1/admin/prayer-wall/${postId}/moderation`)
         .set(bearer(t('f1')))
@@ -1421,6 +1424,25 @@ describe('Intercesseurs (e2e)', () => {
           },
         }),
       ).toBe(1);
+      // Le fidèle est notifié de la décision, sans le texte de la publication
+      const post = await prisma.prayerWallPost.findUniqueOrThrow({
+        where: { id: postId },
+        select: { userId: true, requestId: true, text: true },
+      });
+      const calls = spy.mock.calls.filter(
+        ([, p]) => p.title === 'Publiée sur le mur',
+      );
+      expect(calls).toHaveLength(1);
+      expect(calls[0][0]).toEqual([post.userId]);
+      expect(calls[0][1].route).toBe(
+        `eclesify://app/prayer/requests/${post.requestId}`,
+      );
+      expect(JSON.stringify(calls[0][1])).not.toContain(post.text);
+      // Les tentatives refusées (403, 400) n'ont rien envoyé
+      expect(
+        spy.mock.calls.filter(([, p]) => p.title === 'Publication non retenue'),
+      ).toHaveLength(0);
+      spy.mockRestore();
     });
 
     it('apparaît sur le mur avec le nombre d’intercesseurs ; le filtre église l’exclut', async () => {

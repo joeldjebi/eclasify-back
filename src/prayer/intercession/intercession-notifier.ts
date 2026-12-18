@@ -51,6 +51,29 @@ export class IntercessionNotifier {
     });
   }
 
+  /** Au fidèle : le Super Admin a publié ou refusé son résumé sur le mur (jamais le texte, ni le motif). */
+  wallModerated(
+    userId: string,
+    action: 'approve' | 'reject',
+    requestId: string | null,
+  ) {
+    const approved = action === 'approve';
+    return this.push.notifyUsers([userId], {
+      title: approved ? 'Publiée sur le mur' : 'Publication non retenue',
+      body: approved
+        ? 'Votre demande est sur le mur de prière : d’autres fidèles peuvent prier avec vous.'
+        : 'Votre résumé n’a pas été publié sur le mur. Le motif est indiqué dans Mes demandes.',
+      titleEn: approved ? 'Posted on the wall' : 'Post not published',
+      bodyEn: approved
+        ? 'Your request is on the prayer wall: other believers can pray with you.'
+        : 'Your summary was not published on the wall. The reason is shown in My requests.',
+      route: requestId
+        ? `eclesify://app/prayer/requests/${requestId}`
+        : 'eclesify://app/prayers',
+      dataType: 'intercession',
+    });
+  }
+
   /** Aux intercesseurs engagés : le fidèle a supprimé son sujet. */
   requestRemoved(intercessorUserIds: string[]) {
     return this.push.notifyUsers(intercessorUserIds, {
