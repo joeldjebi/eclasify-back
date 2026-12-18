@@ -69,6 +69,12 @@ export class MyPrayerRequestsController {
     return this.requests.listMine(user, query, lang);
   }
 
+  /** `{ blockedUntil, remainingToday }` : désactiver le formulaire à l'avance. */
+  @Get('eligibility')
+  eligibility(@CurrentUser() user: AuthUser) {
+    return this.requests.eligibility(user);
+  }
+
   @Get(':id')
   get(
     @CurrentUser() user: AuthUser,
@@ -100,13 +106,17 @@ export class MyPrayerRequestsController {
     return this.requests.close(user, id, lang);
   }
 
-  /** Supprimer réellement la demande, à tout moment. */
+  /**
+   * Supprimer réellement la demande, à tout moment. Des intercesseurs engagés : 409 sans
+   * `?confirm=true` ; la suppression confirmée entraîne la sanction réglée par pays.
+   */
   @Delete(':id')
   remove(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
+    @Query('confirm') confirm?: string,
   ) {
-    return this.requests.remove(user, id);
+    return this.requests.remove(user, id, confirm === 'true');
   }
 }
 
@@ -304,6 +314,12 @@ export class AdminPrayerController {
     private readonly stats: PrayerAdminService,
     private readonly wall: PrayerWallService,
   ) {}
+
+  /** Sanctions en cours (suppression d'un sujet porté) : `{ items, total, page, limit }`. */
+  @Get('prayer/penalties')
+  penalties(@Query() query: AdminWallQueryDto) {
+    return this.stats.penalties(query.page, query.limit);
+  }
 
   @Get('prayer/stats')
   getStats() {

@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { PrayerStatus, PrayerWallStatus } from '../generated/prisma/client';
+import {
+  IntercessionStatus,
+  PrayerStatus,
+  PrayerWallStatus,
+  VerificationStatus,
+} from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -21,6 +26,12 @@ export class PrayerAdminService {
       wallByStatus,
       wallHidden,
       wallPrayers,
+      toIntercessors,
+      intercessorsByStatus,
+      activeCommitments,
+      checkIns,
+      intercessorReports,
+      activePenalties,
     ] = await Promise.all([
       this.prisma.prayerRequest.groupBy({
         by: ['status'],
@@ -37,14 +48,38 @@ export class PrayerAdminService {
         where: { abuseReportedAt: { not: null } },
       }),
       this.prisma.prayerRequest.count({ where: { contactMe: true } }),
-      this.prisma.prayerRequest.groupBy({ by: ['organizationId'] }),
+      this.prisma.prayerRequest.groupBy({
+        by: ['organizationId'],
+        where: { organizationId: { not: null } },
+      }),
       this.prisma.prayerWallPost.groupBy({
         by: ['status'],
         _count: { _all: true },
       }),
       this.prisma.prayerWallPost.count({ where: { isHidden: true } }),
       this.prisma.prayerWallPrayer.count(),
+      this.prisma.prayerRequest.count({ where: { toIntercessors: true } }),
+      this.prisma.intercessorProfile.groupBy({
+        by: ['status'],
+        _count: { _all: true },
+      }),
+      this.prisma.intercessorCommitment.count({
+        where: { status: IntercessionStatus.ACTIVE },
+      }),
+      this.prisma.intercessorCheckIn.count(),
+      this.prisma.intercessorReport.count(),
+      this.prisma.prayerRequestPenalty.count({
+        where: { until: { gt: new Date() } },
+      }),
     ]);
+    const intercessors: Record<VerificationStatus, number> = {
+      PENDING: 0,
+      VERIFIED: 0,
+      REJECTED: 0,
+      SUSPENDED: 0,
+    };
+    for (const g of intercessorsByStatus)
+      intercessors[g.status] = g._count._all;
     const statuses: Record<PrayerStatus, number> = {
       RECEIVED: 0,
       PRAYED: 0,
@@ -72,6 +107,15 @@ export class PrayerAdminService {
         reportedAsAbusive: reported,
         contactRequested: withContact,
         churchesConcerned: churches.length,
+        sentToIntercessors: toIntercessors,
+        activePenalties,
+      },
+      intercessors: {
+        byStatus: intercessors,
+        total: Object.values(intercessors).reduce((a, b) => a + b, 0),
+        activeCommitments,
+        checkIns,
+        reports: intercessorReports,
       },
       wall: {
         byStatus: wall,
@@ -79,5 +123,29 @@ export class PrayerAdminService {
         prayers: wallPrayers,
       },
     };
+  }
+
+  /** Sanctions en cours : qui ne peut plus envoyer de demande, et jusqu'à quand (jamais de texte). */
+  async penalties(page = 1, limit = 20) {
+    const where = { until: { gt: new Date() } };
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.prayerRequestPenalty.findMany({
+        where,
+        orderBy: { until: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          id: true,
+          reason: true,
+          until: true,
+          createdAt: true,
+          user: {
+            select: { id: true, firstName: true, lastName: true, phone: true },
+          },
+        },
+      }),
+      this.prisma.prayerRequestPenalty.count({ where }),
+    ]);
+    return { items: rows, total, page, limit };
   }
 }

@@ -216,6 +216,30 @@ export class CreateCountryDto {
   @Type(() => HelpLineDto)
   helpLines?: HelpLineDto[] | null;
 
+  /** Intercesseurs actifs au maximum par demande de prière (1 à 100) ; 10 par défaut */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  intercessorsPerRequestMax?: number;
+
+  /** Engagements actifs au maximum par intercesseur (1 à 100) ; 15 par défaut */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  requestsPerIntercessorMax?: number;
+
+  /**
+   * Jours sans nouvelle demande de prière après la suppression d'un sujet porté par des
+   * intercesseurs (0 à 90, 0 = désactivé) ; 7 par défaut
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(90)
+  prayerDeleteCooldownDays?: number;
+
   /** Pays ouvert aux inscriptions et paiements */
   @IsOptional()
   @IsBoolean()

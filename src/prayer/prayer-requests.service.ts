@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -10,12 +12,22 @@ import { AuditService } from '../common/audit/audit.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { AppLanguage, translated } from '../common/i18n/language';
 import {
+  IntercessionEndReason,
+  IntercessionStatus,
   PrayerStatus,
   PrayerVisibility,
   Prisma,
+  VerificationStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { IntercessionService } from './intercession/intercession.service';
 import { CreatePrayerRequestDto, PrayerCursorDto } from './dto/prayer.dto';
+import {
+  attendanceSummary,
+  computeAttendance,
+  DEFAULT_INTERCESSORS_PER_REQUEST,
+} from './intercession/intercession-rules';
+import { IntercessionNotifier } from './intercession/intercession-notifier';
 import { PrayerAccess } from './prayer-access';
 import { PrayerCrypto } from './prayer-crypto';
 import { PrayerNotifier } from './prayer-notifier';
@@ -27,6 +39,10 @@ import {
   PRAYER_WALL_TEXT_MAX,
   presentHelpLines,
 } from './prayer-rules';
+
+/** JJ/MM/AAAA (identique en français et en anglais). */
+const formatDate = (d: Date) =>
+  `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
 
 const mineSelect = {
   id: true,
@@ -41,9 +57,53 @@ const mineSelect = {
   answeredAt: true,
   closedAt: true,
   createdAt: true,
+  toIntercessors: true,
   organization: { select: { id: true, name: true, slug: true } },
   need: {
     select: { slug: true, label: true, labelEn: true },
+  },
+  country: {
+    select: { intercessorsPerRequestMax: true, prayerDeleteCooldownDays: true },
+  },
+  _count: {
+    select: { commitments: { where: { status: IntercessionStatus.ACTIVE } } },
+  },
+  // Les intercesseurs engagés : tout engagement sauf un retrait volontaire (un intercesseur
+  // suspendu reste affiché comme historique, marqué inactif)
+  commitments: {
+    where: {
+      OR: [
+        { endReason: null },
+        { endReason: { not: IntercessionEndReason.WITHDRAWN } },
+      ],
+    },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      mode: true,
+      days: true,
+      times: true,
+      note: true,
+      status: true,
+      endReason: true,
+      startsAt: true,
+      endsAt: true,
+      endedAt: true,
+      createdAt: true,
+      checkIns: {
+        orderBy: { createdAt: 'asc' },
+        select: { localDate: true, time: true, createdAt: true },
+      },
+      intercessor: {
+        select: {
+          id: true,
+          displayName: true,
+          photoUrl: true,
+          status: true,
+          organization: { select: { name: true } },
+          country: { select: { timezone: true } },
+        },
+      },
+    },
   },
   wallPost: {
     select: {
@@ -69,9 +129,12 @@ export class PrayerRequestsService {
     private readonly access: PrayerAccess,
     private readonly notifier: PrayerNotifier,
     private readonly audit: AuditService,
+    private readonly intercession: IntercessionService,
+    private readonly intercessionNotifier: IntercessionNotifier,
   ) {}
 
-  private present(r: MineRow, lang: AppLanguage) {
+  private present(r: MineRow, lang: AppLanguage, withDays = true) {
+    const committed = r._count.commitments;
     return {
       id: r.id,
       organization: r.organization,
@@ -83,6 +146,40 @@ export class PrayerRequestsService {
         : null,
       text: this.crypto.decryptText(r.id, r.textEnc),
       visibility: r.visibility,
+      toIntercessors: r.toIntercessors,
+      committedCount: committed,
+      maxIntercessors:
+        r.country?.intercessorsPerRequestMax ??
+        DEFAULT_INTERCESSORS_PER_REQUEST,
+      // Intercesseurs qui prient encore : à montrer avant une suppression (avertissement)
+      activeCommitments: committed,
+      deletePenaltyDays: r.country?.prayerDeleteCooldownDays ?? 7,
+      intercessors: r.commitments.map((c) => {
+        const attendance = computeAttendance(
+          c,
+          c.checkIns,
+          c.intercessor.country.timezone,
+        );
+        return {
+          id: c.intercessor.id,
+          displayName: c.intercessor.displayName,
+          photoUrl: c.intercessor.photoUrl,
+          organizationName: c.intercessor.organization?.name ?? null,
+          timezone: c.intercessor.country.timezone,
+          mode: c.mode,
+          days: c.days,
+          times: c.times,
+          note: c.note,
+          status: c.status,
+          endReason: c.endReason,
+          inactive: c.intercessor.status !== VerificationStatus.VERIFIED,
+          checkIns: c.checkIns.length,
+          lastCheckInAt: c.checkIns[c.checkIns.length - 1]?.createdAt ?? null,
+          // Assiduité : le fidèle voit qui a réellement prié (le détail par jour seulement sur la fiche)
+          attendance: withDays ? attendance : attendanceSummary(attendance),
+          createdAt: c.createdAt,
+        };
+      }),
       anonymous: r.anonymous,
       contactMe: r.contactMe,
       contactChannel: r.contactChannel,
@@ -124,6 +221,14 @@ export class PrayerRequestsService {
   }
 
   async create(user: AuthUser, dto: CreatePrayerRequestDto, lang: AppLanguage) {
+    const blockedUntil = await this.blockedUntil(user.id);
+    if (blockedUntil) {
+      throw new ForbiddenException({
+        message: `Vous pourrez envoyer une nouvelle demande le ${formatDate(blockedUntil)}.`,
+        code: 'PRAYER_BLOCKED',
+        blockedUntil,
+      });
+    }
     if (dto.contactMe && dto.anonymous) {
       throw new BadRequestException(
         'Pour être recontacté(e), la demande ne peut pas être anonyme.',
@@ -134,17 +239,49 @@ export class PrayerRequestsService {
         'Choisissez comment vous recontacter : appel ou WhatsApp.',
       );
     }
-    const org = await this.access.verifiedOrganization(dto.organizationId);
-    if (!org) throw new NotFoundException('Église introuvable.');
+    const toIntercessors = dto.toIntercessors === true;
+    if (!dto.organizationId && !toIntercessors) {
+      throw new BadRequestException(
+        'Choisissez l’église ou les intercesseurs qui recevront votre demande.',
+      );
+    }
+    if (toIntercessors && dto.intercessorConsent !== true) {
+      throw new BadRequestException(
+        'Pour envoyer votre demande aux intercesseurs, acceptez qu’ils en lisent le texte complet.',
+      );
+    }
+    if (!dto.organizationId && dto.shareOnWall) {
+      throw new BadRequestException(
+        'Le mur de prière nécessite de choisir une église.',
+      );
+    }
+    if (!dto.organizationId && dto.contactMe) {
+      throw new BadRequestException(
+        'Le recontact est proposé par les églises : choisissez une église pour être recontacté(e).',
+      );
+    }
+    const org = dto.organizationId
+      ? await this.access.verifiedOrganization(dto.organizationId)
+      : null;
+    if (dto.organizationId && !org) {
+      throw new NotFoundException('Église introuvable.');
+    }
 
     const author = await this.prisma.user.findUniqueOrThrow({
       where: { id: user.id },
       select: {
         phone: true,
         contactPhone: true,
+        countryId: true,
         country: { select: { iso2: true, helpLines: true } },
       },
     });
+    const countryId = author.countryId ?? org?.countryId ?? null;
+    if (toIntercessors && !countryId) {
+      throw new BadRequestException(
+        'Renseignez votre pays dans votre profil pour envoyer votre demande aux intercesseurs.',
+      );
+    }
     if (dto.contactMe && !author.phone && !author.contactPhone) {
       throw new BadRequestException(
         'Ajoutez un numéro de téléphone à votre profil pour être recontacté(e).',
@@ -192,7 +329,10 @@ export class PrayerRequestsService {
         data: {
           id,
           userId: user.id,
-          organizationId: org.id,
+          organizationId: org?.id ?? null,
+          countryId,
+          toIntercessors,
+          intercessorConsentAt: toIntercessors ? new Date() : null,
           needId,
           textEnc,
           visibility: dto.visibility,
@@ -202,18 +342,19 @@ export class PrayerRequestsService {
         },
         select: { id: true, status: true, createdAt: true },
       });
-      const wallPost = wallText
-        ? await tx.prayerWallPost.create({
-            data: {
-              userId: user.id,
-              organizationId: org.id,
-              requestId: id,
-              text: wallText,
-              anonymous: dto.wallAnonymous ?? dto.anonymous,
-            },
-            select: { id: true, status: true },
-          })
-        : null;
+      const wallPost =
+        wallText && org
+          ? await tx.prayerWallPost.create({
+              data: {
+                userId: user.id,
+                organizationId: org.id,
+                requestId: id,
+                text: wallText,
+                anonymous: dto.wallAnonymous ?? dto.anonymous,
+              },
+              select: { id: true, status: true },
+            })
+          : null;
       return { request, wallPost };
     });
 
@@ -222,13 +363,19 @@ export class PrayerRequestsService {
       action: 'prayer.create',
       entityType: 'prayer_request',
       entityId: id,
-      data: { organizationId: org.id, visibility: dto.visibility },
+      data: {
+        organizationId: org?.id ?? null,
+        toIntercessors,
+        visibility: dto.visibility,
+      },
     });
-    this.notifier.requestReceived(
-      await this.access.readerIds(org.id, dto.visibility),
-      { requestId: id, organizationId: org.id, organizationName: org.name },
-    );
-    if (created.wallPost) {
+    if (org) {
+      this.notifier.requestReceived(
+        await this.access.readerIds(org.id, dto.visibility),
+        { requestId: id, organizationId: org.id, organizationName: org.name },
+      );
+    }
+    if (org && created.wallPost) {
       this.notifier.wallPending(
         await this.access.readerIds(org.id, PrayerVisibility.PASTOR_ONLY),
         {
@@ -240,14 +387,41 @@ export class PrayerRequestsService {
     }
 
     const distress = detectDistress(dto.text);
-    const country = author.country ?? org.country;
+    const country = author.country ?? org?.country ?? null;
     return {
       id,
       status: created.request.status,
       createdAt: created.request.createdAt,
+      toIntercessors,
       wallPost: created.wallPost,
       distress,
-      helpLines: distress ? presentHelpLines(country.helpLines, lang) : [],
+      helpLines:
+        distress && country ? presentHelpLines(country.helpLines, lang) : [],
+    };
+  }
+
+  /** Fin de la sanction en cours (suppression d'un sujet porté), sinon null. */
+  async blockedUntil(userId: string): Promise<Date | null> {
+    const row = await this.prisma.prayerRequestPenalty.findFirst({
+      where: { userId, until: { gt: new Date() } },
+      orderBy: { until: 'desc' },
+      select: { until: true },
+    });
+    return row?.until ?? null;
+  }
+
+  /** Le fidèle peut-il envoyer une demande ? `{ blockedUntil, remainingToday }`. */
+  async eligibility(user: AuthUser) {
+    const since = new Date(Date.now() - PRAYER_DAILY_WINDOW_MS);
+    const [blockedUntil, used] = await Promise.all([
+      this.blockedUntil(user.id),
+      this.prisma.prayerQuotaEvent.count({
+        where: { userId: user.id, createdAt: { gte: since } },
+      }),
+    ]);
+    return {
+      blockedUntil,
+      remainingToday: blockedUntil ? 0 : Math.max(0, PRAYER_DAILY_LIMIT - used),
     };
   }
 
@@ -262,7 +436,8 @@ export class PrayerRequestsService {
     });
     const page = rows.slice(0, query.limit);
     return {
-      items: page.map((r) => this.present(r, lang)),
+      items: page.map((r) => this.present(r, lang, false)),
+      blockedUntil: await this.blockedUntil(user.id),
       nextCursor:
         rows.length > query.limit ? (page[page.length - 1]?.id ?? null) : null,
     };
@@ -299,6 +474,7 @@ export class PrayerRequestsService {
       entityType: 'prayer_request',
       entityId: id,
     });
+    await this.intercession.onRequestEnded(id, 'ANSWERED');
     return this.present(await this.mine(user, id), lang);
   }
 
@@ -320,22 +496,83 @@ export class PrayerRequestsService {
       entityType: 'prayer_request',
       entityId: id,
     });
+    await this.intercession.onRequestEnded(id, 'CLOSED');
     return this.present(await this.mine(user, id), lang);
   }
 
-  /** Vraie suppression, à tout moment (la publication du mur liée est supprimée avec elle). */
-  async remove(user: AuthUser, id: string) {
+  /**
+   * Vraie suppression, à tout moment (la publication du mur liée est supprimée avec elle). Si des
+   * intercesseurs prient encore pour ce sujet : confirmation exigée (`confirm`), ils sont prévenus,
+   * leur historique est conservé, et le fidèle ne peut plus envoyer de demande pendant N jours
+   * (réglage du pays ; 0 = désactivé).
+   */
+  async remove(user: AuthUser, id: string, confirm = false) {
     await this.mine(user, id);
-    await this.prisma.$transaction([
-      this.prisma.prayerWallPost.deleteMany({ where: { requestId: id } }),
-      this.prisma.prayerRequest.delete({ where: { id } }),
-    ]);
+    const meta = await this.prisma.prayerRequest.findUniqueOrThrow({
+      where: { id },
+      select: {
+        country: { select: { prayerDeleteCooldownDays: true } },
+        commitments: {
+          where: { status: IntercessionStatus.ACTIVE },
+          select: { id: true, intercessor: { select: { userId: true } } },
+        },
+      },
+    });
+    const days = meta.country?.prayerDeleteCooldownDays ?? 7;
+    const active = meta.commitments;
+    if (active.length > 0 && !confirm) {
+      throw new ConflictException({
+        message:
+          days > 0
+            ? `Des intercesseurs prient pour ce sujet. Si vous le supprimez, ils seront prévenus et vous ne pourrez plus envoyer de demande pendant ${days} jours.`
+            : 'Des intercesseurs prient pour ce sujet. Si vous le supprimez, ils seront prévenus.',
+        code: 'INTERCESSORS_ACTIVE',
+        activeCommitments: active.length,
+        penaltyDays: days,
+      });
+    }
+    const now = new Date();
+    const until =
+      active.length > 0 && days > 0
+        ? new Date(now.getTime() + days * 24 * 60 * 60_000)
+        : null;
+    await this.prisma.$transaction(async (tx) => {
+      // L'historique des intercesseurs est conservé (request_id passe à NULL à la suppression)
+      if (active.length > 0) {
+        await tx.intercessorCommitment.updateMany({
+          where: { id: { in: active.map((c) => c.id) } },
+          data: {
+            status: IntercessionStatus.COMPLETED,
+            endedAt: now,
+            endReason: IntercessionEndReason.REQUEST_DELETED,
+          },
+        });
+      }
+      await tx.prayerWallPost.deleteMany({ where: { requestId: id } });
+      await tx.prayerRequest.delete({ where: { id } });
+      if (until) {
+        await tx.prayerRequestPenalty.create({
+          data: {
+            userId: user.id,
+            reason: 'REQUEST_DELETED_WITH_INTERCESSORS',
+            until,
+          },
+        });
+      }
+    });
     await this.audit.log({
       actorId: user.id,
       action: 'prayer.delete',
       entityType: 'prayer_request',
       entityId: id,
+      data:
+        active.length > 0 ? { activeCommitments: active.length } : undefined,
     });
-    return { deleted: true };
+    if (active.length > 0) {
+      void this.intercessionNotifier.requestRemoved(
+        active.map((c) => c.intercessor.userId),
+      );
+    }
+    return { deleted: true, blockedUntil: until };
   }
 }

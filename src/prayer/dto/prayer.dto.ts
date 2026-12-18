@@ -57,11 +57,22 @@ export class PrayerCursorDto {
 }
 
 export class CreatePrayerRequestDto {
-  /** Église destinataire (vérifiée) */
+  /** Église destinataire (vérifiée) ; facultative si la demande est envoyée aux intercesseurs */
+  @IsOptional()
   @IsUUID(undefined, {
     message: 'Choisissez l’église qui recevra votre demande.',
   })
-  organizationId!: string;
+  organizationId?: string;
+
+  /** Envoyer aussi (ou seulement) la demande aux intercesseurs validés */
+  @IsOptional()
+  @IsBoolean()
+  toIntercessors: boolean = false;
+
+  /** Consentement explicite à la lecture du texte complet par les intercesseurs (obligatoire si toIntercessors) */
+  @IsOptional()
+  @IsBoolean()
+  intercessorConsent?: boolean;
 
   /** Slug d'un besoin de catalog/needs ; absent, null ou « other » : « Autre » */
   @IsOptional()

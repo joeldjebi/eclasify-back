@@ -58,12 +58,17 @@ export class PrayerRetentionService
 
   /** Supprime les demandes terminées de plus de 6 mois ; renvoie leur nombre. */
   async cleanup(now = new Date()): Promise<number> {
-    const { count } = await this.prisma.prayerRequest.deleteMany({
-      where: {
-        status: { in: PRAYER_RETENTION_STATUSES },
-        lastActivityAt: { lt: retentionCutoff(now) },
-      },
+    const where = {
+      status: { in: PRAYER_RETENTION_STATUSES },
+      lastActivityAt: { lt: retentionCutoff(now) },
+    };
+    // Les engagements encore actifs se terminent (EXPIRED, sans notification) ; leur historique
+    // est conservé quand la demande disparaît
+    await this.prisma.intercessorCommitment.updateMany({
+      where: { status: 'ACTIVE', request: { is: where } },
+      data: { status: 'COMPLETED', endedAt: now, endReason: 'EXPIRED' },
     });
+    const { count } = await this.prisma.prayerRequest.deleteMany({ where });
     // Événements de quota : inutiles au-delà de la fenêtre de 24 h
     await this.prisma.prayerQuotaEvent.deleteMany({
       where: {

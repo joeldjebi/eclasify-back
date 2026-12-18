@@ -408,8 +408,22 @@ export class AccountDeletionService
 
         // Demandes de prière et publications du mur : supprimées avec le compte
         await tx.prayerWallPost.deleteMany({ where: { userId } });
+        // Intercesseurs engagés sur ses demandes : l'historique reste, l'engagement se termine
+        await tx.intercessorCommitment.updateMany({
+          where: { status: 'ACTIVE', request: { is: { userId } } },
+          data: {
+            status: 'COMPLETED',
+            endedAt: new Date(),
+            endReason: 'REQUEST_DELETED',
+          },
+        });
         await tx.prayerRequest.deleteMany({ where: { userId } });
         await tx.prayerQuotaEvent.deleteMany({ where: { userId } });
+        // Profil d'intercesseur (engagements, pointages) et signalements faits par le compte
+        await tx.intercessorReport.deleteMany({
+          where: { reporterId: userId },
+        });
+        await tx.intercessorProfile.deleteMany({ where: { userId } });
 
         // Rôles d'équipe, codes
         await tx.branchRole.deleteMany({ where: { userId } });

@@ -1,5 +1,16 @@
 import { Module } from '@nestjs/common';
 import { LivesModule } from '../lives/lives.module';
+import { PushModule } from '../push/push.module';
+import { AdminIntercessorsService } from './intercession/admin-intercessors.service';
+import {
+  AdminIntercessorsController,
+  IntercessionController,
+  MyIntercessorController,
+} from './intercession/intercession.controller';
+import { IntercessionNotifier } from './intercession/intercession-notifier';
+import { IntercessionReminderService } from './intercession/intercession-reminder.service';
+import { IntercessionService } from './intercession/intercession.service';
+import { IntercessorProfileService } from './intercession/intercessor-profile.service';
 import {
   AdminPrayerController,
   MyPrayerRequestsController,
@@ -17,12 +28,15 @@ import { PrayerWallService } from './prayer-wall.service';
 
 /** Demandes de prière privées (chiffrées) et mur de prière public. */
 @Module({
-  imports: [LivesModule],
+  imports: [LivesModule, PushModule],
   controllers: [
     MyPrayerRequestsController,
     PrayerInboxController,
     PrayerWallController,
     AdminPrayerController,
+    MyIntercessorController,
+    IntercessionController,
+    AdminIntercessorsController,
   ],
   providers: [
     PrayerAccess,
@@ -33,7 +47,12 @@ import { PrayerWallService } from './prayer-wall.service';
     PrayerWallService,
     PrayerAdminService,
     PrayerRetentionService,
+    IntercessorProfileService,
+    IntercessionService,
+    IntercessionNotifier,
+    IntercessionReminderService,
+    AdminIntercessorsService,
   ],
-  exports: [PrayerRetentionService],
+  exports: [PrayerRetentionService, IntercessionReminderService],
 })
 export class PrayerModule {}

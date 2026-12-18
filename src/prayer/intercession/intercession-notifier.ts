@@ -1,0 +1,100 @@
+import { Injectable } from '@nestjs/common';
+import { PushNotifyService } from '../../push/push-notify.service';
+
+/**
+ * Notifications push des intercesseurs (français et anglais : l'appareil choisit selon sa langue).
+ * Jamais de contenu de prière dans un message.
+ */
+@Injectable()
+export class IntercessionNotifier {
+  constructor(private readonly push: PushNotifyService) {}
+
+  /** Au fidèle : un intercesseur s'engage sur son sujet. */
+  committed(authorId: string, displayName: string, requestId: string) {
+    return this.push.notifyUsers([authorId], {
+      title: 'Quelqu’un prie pour vous',
+      body: `${displayName} va prier pour votre sujet.`,
+      titleEn: 'Someone is praying for you',
+      bodyEn: `${displayName} will pray for your request.`,
+      route: `eclesify://app/prayer/requests/${requestId}`,
+      dataType: 'intercession',
+    });
+  }
+
+  /** À l'intercesseur : le fidèle a marqué le sujet comme exaucé ou l'a clos. */
+  requestEnded(intercessorUserIds: string[], outcome: 'ANSWERED' | 'CLOSED') {
+    const answered = outcome === 'ANSWERED';
+    return this.push.notifyUsers(intercessorUserIds, {
+      title: answered ? 'Prière exaucée' : 'Sujet clos',
+      body: answered
+        ? 'Un sujet que vous portiez a été exaucé. Rendez grâce !'
+        : 'Un sujet que vous portiez a été clos par le fidèle. Merci d’avoir prié.',
+      titleEn: answered ? 'Prayer answered' : 'Request closed',
+      bodyEn: answered
+        ? 'A request you were praying for has been answered. Give thanks!'
+        : 'A request you were praying for has been closed by the believer. Thank you for praying.',
+      route: 'eclesify://app/intercession/commitments',
+      dataType: 'intercession',
+    });
+  }
+
+  /** Aux intercesseurs engagés : le fidèle a supprimé son sujet. */
+  requestRemoved(intercessorUserIds: string[]) {
+    return this.push.notifyUsers(intercessorUserIds, {
+      title: 'Sujet retiré',
+      body: 'Le fidèle a retiré son sujet de prière. Merci d’avoir prié.',
+      titleEn: 'Request removed',
+      bodyEn:
+        'The believer has removed their prayer request. Thank you for praying.',
+      route: 'eclesify://app/intercession/commitments',
+      dataType: 'intercession',
+    });
+  }
+
+  /** À l'intercesseur : c'est l'heure d'un créneau. */
+  reminder(userId: string, commitmentId: string) {
+    return this.push.notifyUsers([userId], {
+      title: 'C’est l’heure de prier',
+      body: 'Prenez un moment pour porter votre sujet de prière.',
+      titleEn: 'Time to pray',
+      bodyEn: 'Take a moment to lift up your prayer request.',
+      route: `eclesify://app/intercession/commitments/${commitmentId}`,
+      dataType: 'intercession',
+    });
+  }
+
+  /** À l'intercesseur : décision du Super Admin sur son profil. */
+  profileDecision(
+    userId: string,
+    status: 'VERIFIED' | 'REJECTED' | 'SUSPENDED',
+  ) {
+    const text = {
+      VERIFIED: [
+        'Profil d’intercesseur validé',
+        'Vous pouvez maintenant porter des sujets de prière.',
+        'Intercessor profile approved',
+        'You can now take on prayer requests.',
+      ],
+      REJECTED: [
+        'Profil d’intercesseur non retenu',
+        'Votre candidature n’a pas été retenue. Consultez votre profil.',
+        'Intercessor profile not approved',
+        'Your application was not approved. Check your profile.',
+      ],
+      SUSPENDED: [
+        'Profil d’intercesseur suspendu',
+        'Votre profil est suspendu. Consultez votre profil.',
+        'Intercessor profile suspended',
+        'Your profile is suspended. Check your profile.',
+      ],
+    }[status];
+    return this.push.notifyUsers([userId], {
+      title: text[0],
+      body: text[1],
+      titleEn: text[2],
+      bodyEn: text[3],
+      route: 'eclesify://app/intercession/profile',
+      dataType: 'intercession',
+    });
+  }
+}

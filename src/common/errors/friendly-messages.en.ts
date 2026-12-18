@@ -216,6 +216,62 @@ export const EN_MESSAGES: Record<string, string> = {
   'La validation du mur de prière est réservée au pasteur et aux administrateurs.':
     'Approving the prayer wall is reserved for the pastor and administrators.',
 
+  // ── Intercesseurs ──
+  'Choisissez l’église ou les intercesseurs qui recevront votre demande.':
+    'Choose the church or the intercessors who will receive your request.',
+  'Pour envoyer votre demande aux intercesseurs, acceptez qu’ils en lisent le texte complet.':
+    'To send your request to intercessors, agree that they can read the full text.',
+  'Le mur de prière nécessite de choisir une église.':
+    'The prayer wall requires choosing a church.',
+  'Le recontact est proposé par les églises : choisissez une église pour être recontacté(e).':
+    'Follow-up contact is offered by churches: choose a church to be contacted.',
+  'Renseignez votre pays dans votre profil pour envoyer votre demande aux intercesseurs.':
+    'Add your country to your profile to send your request to intercessors.',
+  'Votre profil d’intercesseur doit être validé pour accéder à cette page.':
+    'Your intercessor profile must be approved to access this page.',
+  'Vous avez déjà un profil d’intercesseur.':
+    'You already have an intercessor profile.',
+  'Renseignez votre pays dans votre profil pour devenir intercesseur.':
+    'Add your country to your profile to become an intercessor.',
+  'Vous n’avez pas encore de profil d’intercesseur.':
+    'You don’t have an intercessor profile yet.',
+  'Intercesseur introuvable.': 'Intercessor not found.',
+  'Vous ne pouvez pas vous signaler vous-même.': 'You can’t report yourself.',
+  'Vous avez déjà signalé cet intercesseur.':
+    'You have already reported this intercessor.',
+  'Vous ne pouvez pas vous engager sur votre propre demande.':
+    'You can’t commit to your own request.',
+  'Cette demande n’accepte plus de nouveaux intercesseurs.':
+    'This request no longer accepts new intercessors.',
+  'Vous priez déjà pour ce sujet.': 'You’re already praying for this request.',
+  'Ce sujet a déjà atteint son nombre maximum d’intercesseurs.':
+    'This request has already reached its maximum number of intercessors.',
+  'Vous portez déjà le nombre maximum de sujets en même temps. Terminez-en un avant d’en prendre un autre.':
+    'You’re already carrying the maximum number of requests at once. Finish one before taking another.',
+  'Engagement introuvable.': 'Commitment not found.',
+  'Cet engagement est terminé.': 'This commitment has ended.',
+  'Ce créneau est déjà pointé.': 'This time slot is already checked in.',
+  'Ce créneau n’est pas encore ouvert : vous pourrez le pointer 30 minutes avant son heure.':
+    'This time slot isn’t open yet: you can check it in 30 minutes before its time.',
+  'Aucun créneau ouvert pour le moment : un créneau se pointe de 30 minutes avant à 3 heures après son heure.':
+    'No time slot is open right now: a slot can be checked in from 30 minutes before to 3 hours after its time.',
+  'Aujourd’hui n’est pas un jour de prière de cet engagement.':
+    'Today isn’t a prayer day for this commitment.',
+  'Cette heure ne fait pas partie des créneaux de cet engagement.':
+    'This time isn’t one of this commitment’s slots.',
+  'Des intercesseurs prient pour ce sujet. Si vous le supprimez, ils seront prévenus.':
+    'Intercessors are praying for this request. If you delete it, they will be notified.',
+  'Ce changement de statut n’est pas possible.':
+    'This status change isn’t possible.',
+  'Indiquez le nom affiché aux fidèles.': 'Enter the name shown to believers.',
+  'Présentez-vous en quelques mots.': 'Introduce yourself in a few words.',
+  'Expliquez brièvement votre signalement.': 'Briefly explain your report.',
+  'Choisissez « une fois » ou « chaque jour ».':
+    'Choose “once” or “every day”.',
+  'Choisissez de 1 à 3 heures de prière.': 'Choose 1 to 3 prayer times.',
+  'Les heures s’écrivent HH:mm, par exemple 06:30.':
+    'Times are written HH:mm, for example 06:30.',
+
   // ── Session, connexion et code SMS ──
   'Pour continuer, connectez-vous en un instant.':
     'To continue, please sign in. It only takes a moment.',
@@ -705,6 +761,23 @@ export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
   [
     /^Votre demande ne peut pas dépasser (\d+) caractères\.$/,
     (_, max) => `Your request can’t be longer than ${max} characters.`,
+  ],
+  [
+    /^Votre présentation ne peut pas dépasser (\d+) caractères\.$/,
+    (_, max) => `Your introduction can’t be longer than ${max} characters.`,
+  ],
+  [
+    /^Vous pourrez envoyer une nouvelle demande le (.+)\.$/,
+    (_, date) => `You’ll be able to send a new request on ${date}.`,
+  ],
+  [
+    /^Des intercesseurs prient pour ce sujet\. Si vous le supprimez, ils seront prévenus et vous ne pourrez plus envoyer de demande pendant (\d+) jours\.$/,
+    (_, days) =>
+      `Intercessors are praying for this request. If you delete it, they will be notified and you won’t be able to send a request for ${days} days.`,
+  ],
+  [
+    /^Votre mot ne peut pas dépasser (\d+) caractères\.$/,
+    (_, max) => `Your note can’t be longer than ${max} characters.`,
   ],
   [
     /^La version publique ne peut pas dépasser (\d+) caractères\.$/,

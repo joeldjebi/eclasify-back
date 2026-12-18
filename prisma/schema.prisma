@@ -16,54 +16,60 @@ datasource db {
 // ─────────────────────────────────────────────
 
 model Country {
-  id                       String             @id @default(uuid()) @db.Uuid
-  iso2                     String             @unique @db.Char(2)
-  iso3                     String             @unique @db.Char(3)
-  name                     String
-  nameEn                   String?            @map("name_en") // nom anglais (repli sur name s'il est vide)
-  phoneCode                String             @map("phone_code") // ex : "+225"
-  phoneLength              Int                @map("phone_length") // nombre de chiffres du numéro national
-  currencyCode             String             @map("currency_code") @db.Char(3) // ex : "XOF"
-  currencySymbol           String             @map("currency_symbol") // ex : "FCFA"
-  currencyDecimals         Int                @default(0) @map("currency_decimals")
-  timezone                 String // ex : "Africa/Abidjan"
-  defaultLocale            String             @default("fr") @map("default_locale")
-  flag                     String?
+  id                        String             @id @default(uuid()) @db.Uuid
+  iso2                      String             @unique @db.Char(2)
+  iso3                      String             @unique @db.Char(3)
+  name                      String
+  nameEn                    String?            @map("name_en") // nom anglais (repli sur name s'il est vide)
+  phoneCode                 String             @map("phone_code") // ex : "+225"
+  phoneLength               Int                @map("phone_length") // nombre de chiffres du numéro national
+  currencyCode              String             @map("currency_code") @db.Char(3) // ex : "XOF"
+  currencySymbol            String             @map("currency_symbol") // ex : "FCFA"
+  currencyDecimals          Int                @default(0) @map("currency_decimals")
+  timezone                  String // ex : "Africa/Abidjan"
+  defaultLocale             String             @default("fr") @map("default_locale")
+  flag                      String?
   // Numéros d'aide affichés en cas de détresse (facultatif, saisi par le Super Admin) :
   // [{ "label": "…", "labelEn": "…", "phone": "…" }]
-  helpLines                Json?              @map("help_lines")
-  suggestedAmounts         Decimal[]          @map("suggested_amounts") @db.Decimal(18, 2)
-  minAmount                Decimal            @map("min_amount") @db.Decimal(18, 2)
-  maxAmount                Decimal            @map("max_amount") @db.Decimal(18, 2)
+  helpLines                 Json?              @map("help_lines")
+  // Intercesseurs : limites réglées par le Super Admin
+  intercessorsPerRequestMax Int                @default(10) @map("intercessors_per_request_max") // intercesseurs actifs par demande
+  prayerDeleteCooldownDays  Int                @default(7) @map("prayer_delete_cooldown_days") // jours sans nouvelle demande après suppression d'un sujet porté (0 = désactivé)
+  requestsPerIntercessorMax Int                @default(15) @map("requests_per_intercessor_max") // engagements actifs par intercesseur
+  suggestedAmounts          Decimal[]          @map("suggested_amounts") @db.Decimal(18, 2)
+  minAmount                 Decimal            @map("min_amount") @db.Decimal(18, 2)
+  maxAmount                 Decimal            @map("max_amount") @db.Decimal(18, 2)
   // OBSOLÈTE : ancienne commission déduite ; plus lue pour calculer un paiement (historique seulement)
-  commissionRate           Decimal?           @map("commission_rate") @db.Decimal(5, 2)
+  commissionRate            Decimal?           @map("commission_rate") @db.Decimal(5, 2)
   // Frais de service (FA) par type de paiement, en % du prix, réglés par le Super Admin pour ce pays
-  seedServiceFeeRate       Decimal            @default(5) @map("seed_service_fee_rate") @db.Decimal(5, 2) // semences
-  shopServiceFeeRate       Decimal            @default(7) @map("shop_service_fee_rate") @db.Decimal(5, 2) // boutique (PURCHASE)
-  ticketServiceFeeRate     Decimal            @default(10) @map("ticket_service_fee_rate") @db.Decimal(5, 2) // billets (TICKET)
+  seedServiceFeeRate        Decimal            @default(5) @map("seed_service_fee_rate") @db.Decimal(5, 2) // semences
+  shopServiceFeeRate        Decimal            @default(7) @map("shop_service_fee_rate") @db.Decimal(5, 2) // boutique (PURCHASE)
+  ticketServiceFeeRate      Decimal            @default(10) @map("ticket_service_fee_rate") @db.Decimal(5, 2) // billets (TICKET)
   // Taux « carte » (agrégateur FINEOPAY_PSP seulement : le canal est choisi avant le paiement). Les taux
   // ci-dessus sont ceux du Mobile Money (et de FINEOPAY_LINK).
-  cardSeedServiceFeeRate   Decimal            @default(5) @map("card_seed_service_fee_rate") @db.Decimal(5, 2)
-  cardShopServiceFeeRate   Decimal            @default(7) @map("card_shop_service_fee_rate") @db.Decimal(5, 2)
-  cardTicketServiceFeeRate Decimal            @default(10) @map("card_ticket_service_fee_rate") @db.Decimal(5, 2)
+  cardSeedServiceFeeRate    Decimal            @default(5) @map("card_seed_service_fee_rate") @db.Decimal(5, 2)
+  cardShopServiceFeeRate    Decimal            @default(7) @map("card_shop_service_fee_rate") @db.Decimal(5, 2)
+  cardTicketServiceFeeRate  Decimal            @default(10) @map("card_ticket_service_fee_rate") @db.Decimal(5, 2)
   // Agrégateur de paiement actif dans ce pays (s'applique aux NOUVEAUX paiements)
-  paymentProvider          PaymentProvider    @default(FINEOPAY_LINK) @map("payment_provider")
+  paymentProvider           PaymentProvider    @default(FINEOPAY_LINK) @map("payment_provider")
   // Frais de retrait, en % du montant retiré (déduits du net versé au ministère)
-  withdrawalFeeRate        Decimal            @default(0) @map("withdrawal_fee_rate") @db.Decimal(5, 2)
+  withdrawalFeeRate         Decimal            @default(0) @map("withdrawal_fee_rate") @db.Decimal(5, 2)
   // Qui paie les frais FineoPay : PAYER (le fidèle, compte actuel) = aucun frais de service Eclesify
-  providerFeesPaidBy       ProviderFeesPaidBy @default(PAYER) @map("provider_fees_paid_by")
+  providerFeesPaidBy        ProviderFeesPaidBy @default(PAYER) @map("provider_fees_paid_by")
   // Taux FineoPay ESTIMÉ en % (suivi seulement : FA = frais FineoPay + commission Eclesify)
-  providerFeeRate          Decimal?           @map("provider_fee_rate") @db.Decimal(5, 2)
+  providerFeeRate           Decimal?           @map("provider_fee_rate") @db.Decimal(5, 2)
   // Montant minimum d'un retrait dans ce pays (devise du pays) ; vide = pas de minimum
-  minWithdrawalAmount      Decimal?           @map("min_withdrawal_amount") @db.Decimal(18, 2)
-  isActive                 Boolean            @default(false) @map("is_active")
-  createdAt                DateTime           @default(now()) @map("created_at")
-  updatedAt                DateTime           @updatedAt @map("updated_at")
+  minWithdrawalAmount       Decimal?           @map("min_withdrawal_amount") @db.Decimal(18, 2)
+  isActive                  Boolean            @default(false) @map("is_active")
+  createdAt                 DateTime           @default(now()) @map("created_at")
+  updatedAt                 DateTime           @updatedAt @map("updated_at")
 
   paymentMethods CountryPaymentMethod[]
   organizations  Organization[]
   users          User[]
   payments       Payment[]
+  prayerRequests PrayerRequest[]
+  intercessors   IntercessorProfile[]
 
   @@map("countries")
 }
@@ -153,13 +159,13 @@ model User {
   createdAt           DateTime   @default(now()) @map("created_at")
   updatedAt           DateTime   @updatedAt @map("updated_at")
 
-  country              Country?           @relation(fields: [countryId], references: [id])
+  country              Country?               @relation(fields: [countryId], references: [id])
   branchRoles          BranchRole[]
-  teachingsPreached    Teaching[]         @relation("TeachingPreacher")
-  teachingsCreated     Teaching[]         @relation("TeachingCreator")
-  teachingsApproved    Teaching[]         @relation("TeachingApprover")
-  follows              Follow[]           @relation("FollowUser")
-  followers            Follow[]           @relation("FollowPreacher") // fidèles qui suivent ce prédicateur
+  teachingsPreached    Teaching[]             @relation("TeachingPreacher")
+  teachingsCreated     Teaching[]             @relation("TeachingCreator")
+  teachingsApproved    Teaching[]             @relation("TeachingApprover")
+  follows              Follow[]               @relation("FollowUser")
+  followers            Follow[]               @relation("FollowPreacher") // fidèles qui suivent ce prédicateur
   listens              Listen[]
   qualifiedListens     QualifiedListen[]
   likes                Like[]
@@ -168,20 +174,20 @@ model User {
   teachingDownloads    TeachingDownload[]
   playbackProgress     PlaybackProgress[]
   payments             Payment[]
-  productsCreated      Product[]          @relation("ProductCreator")
-  productsHidden       Product[]          @relation("ProductHiddenBy")
-  orders               Order[]            @relation("OrderBuyer")
-  ordersPickedUp       Order[]            @relation("OrderPickedUpBy")
-  withdrawalsRequested Withdrawal[]       @relation("WithdrawalRequester")
-  withdrawalsApproved  Withdrawal[]       @relation("WithdrawalApprover")
-  withdrawalsPaid      Withdrawal[]       @relation("WithdrawalPayer")
-  withdrawalsClosed    Withdrawal[]       @relation("WithdrawalCloser")
+  productsCreated      Product[]              @relation("ProductCreator")
+  productsHidden       Product[]              @relation("ProductHiddenBy")
+  orders               Order[]                @relation("OrderBuyer")
+  ordersPickedUp       Order[]                @relation("OrderPickedUpBy")
+  withdrawalsRequested Withdrawal[]           @relation("WithdrawalRequester")
+  withdrawalsApproved  Withdrawal[]           @relation("WithdrawalApprover")
+  withdrawalsPaid      Withdrawal[]           @relation("WithdrawalPayer")
+  withdrawalsClosed    Withdrawal[]           @relation("WithdrawalCloser")
   auditLogs            AuditLog[]
   refreshTokens        RefreshToken[]
-  organizationsCreated Organization[]     @relation("OrganizationCreator")
-  mediaUploaded        MediaFile[]        @relation("MediaUploader")
+  organizationsCreated Organization[]         @relation("OrganizationCreator")
+  mediaUploaded        MediaFile[]            @relation("MediaUploader")
   seriesBatchDrafts    SeriesBatchDraft[]
-  avatar               MediaFile?         @relation("UserAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
+  avatar               MediaFile?             @relation("UserAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
   comments             Comment[]
   commentLikes         CommentLike[]
   commentReports       CommentReport[]
@@ -192,16 +198,19 @@ model User {
   pushCampaigns        PushCampaign[]
   pushOpens            PushCampaignOpen[]
   teachingImpacts      TeachingImpact[]
-  testimonies          Testimony[]        @relation("TestimonyAuthor")
-  testimoniesModerated Testimony[]        @relation("TestimonyModerator")
+  testimonies          Testimony[]            @relation("TestimonyAuthor")
+  testimoniesModerated Testimony[]            @relation("TestimonyModerator")
   testimonyReports     TestimonyReport[]
-  prayerRequests       PrayerRequest[]    @relation("PrayerAuthor")
-  prayerAssigned       PrayerRequest[]    @relation("PrayerAssignee")
+  prayerRequests       PrayerRequest[]        @relation("PrayerAuthor")
+  prayerAssigned       PrayerRequest[]        @relation("PrayerAssignee")
   prayerQuotaEvents    PrayerQuotaEvent[]
-  prayerWallPosts      PrayerWallPost[]   @relation("PrayerWallAuthor")
-  prayerWallModerated  PrayerWallPost[]   @relation("PrayerWallModerator")
+  prayerWallPosts      PrayerWallPost[]       @relation("PrayerWallAuthor")
+  prayerWallModerated  PrayerWallPost[]       @relation("PrayerWallModerator")
   prayerWallPrayers    PrayerWallPrayer[]
   prayerWallReports    PrayerWallReport[]
+  intercessorProfile   IntercessorProfile?    @relation("IntercessorUser")
+  intercessorReports   IntercessorReport[]    @relation("IntercessorReporter")
+  prayerPenalties      PrayerRequestPenalty[]
 
   @@index([deletionScheduledAt])
   @@map("users")
@@ -408,6 +417,7 @@ model Organization {
   lives           LiveStream[]
   prayerRequests  PrayerRequest[]
   prayerWallPosts PrayerWallPost[]
+  intercessors    IntercessorProfile[]
   products        Product[]
   orders          Order[]
 
@@ -1451,38 +1461,44 @@ enum PrayerWallStatus {
 /// Demande de prière privée. Le texte et la note interne sont chiffrés (AES-256-GCM) :
 /// jamais de texte en clair en base, jamais visibles du Super Admin.
 model PrayerRequest {
-  id                String                @id @default(uuid()) @db.Uuid
-  userId            String                @map("user_id") @db.Uuid
-  organizationId    String                @map("organization_id") @db.Uuid
-  needId            String?               @map("need_id") @db.Uuid // null = « Autre »
-  textEnc           String                @map("text_enc") // v1.iv.tag.texte chiffré (base64)
-  visibility        PrayerVisibility      @default(PASTOR_ONLY)
-  anonymous         Boolean               @default(false)
-  contactMe         Boolean               @default(false) @map("contact_me")
-  contactChannel    PrayerContactChannel? @map("contact_channel")
-  status            PrayerStatus          @default(RECEIVED)
-  prayedCount       Int                   @default(0) @map("prayed_count")
-  lastPrayedAt      DateTime?             @map("last_prayed_at")
-  firstViewedAt     DateTime?             @map("first_viewed_at") // null = nouvelle pour l'église
-  noteEnc           String?               @map("note_enc") // note interne chiffrée (jamais montrée au fidèle)
-  assignedToId      String?               @map("assigned_to_id") @db.Uuid
-  abuseReportedAt   DateTime?             @map("abuse_reported_at")
-  abuseReportedById String?               @map("abuse_reported_by_id") @db.Uuid
-  answeredAt        DateTime?             @map("answered_at")
-  closedAt          DateTime?             @map("closed_at")
-  lastActivityAt    DateTime              @default(now()) @map("last_activity_at") // sert à la conservation (6 mois)
-  createdAt         DateTime              @default(now()) @map("created_at")
-  updatedAt         DateTime              @updatedAt @map("updated_at")
+  id                   String                @id @default(uuid()) @db.Uuid
+  userId               String                @map("user_id") @db.Uuid
+  organizationId       String?               @map("organization_id") @db.Uuid // null = demande envoyée aux intercesseurs seulement
+  countryId            String?               @map("country_id") @db.Uuid // pays du fidèle (limites d'intercesseurs) ; null pour l'historique
+  toIntercessors       Boolean               @default(false) @map("to_intercessors")
+  intercessorConsentAt DateTime?             @map("intercessor_consent_at") // consentement à la lecture du texte complet
+  needId               String?               @map("need_id") @db.Uuid // null = « Autre »
+  textEnc              String                @map("text_enc") // v1.iv.tag.texte chiffré (base64)
+  visibility           PrayerVisibility      @default(PASTOR_ONLY)
+  anonymous            Boolean               @default(false)
+  contactMe            Boolean               @default(false) @map("contact_me")
+  contactChannel       PrayerContactChannel? @map("contact_channel")
+  status               PrayerStatus          @default(RECEIVED)
+  prayedCount          Int                   @default(0) @map("prayed_count")
+  lastPrayedAt         DateTime?             @map("last_prayed_at")
+  firstViewedAt        DateTime?             @map("first_viewed_at") // null = nouvelle pour l'église
+  noteEnc              String?               @map("note_enc") // note interne chiffrée (jamais montrée au fidèle)
+  assignedToId         String?               @map("assigned_to_id") @db.Uuid
+  abuseReportedAt      DateTime?             @map("abuse_reported_at")
+  abuseReportedById    String?               @map("abuse_reported_by_id") @db.Uuid
+  answeredAt           DateTime?             @map("answered_at")
+  closedAt             DateTime?             @map("closed_at")
+  lastActivityAt       DateTime              @default(now()) @map("last_activity_at") // sert à la conservation (6 mois)
+  createdAt            DateTime              @default(now()) @map("created_at")
+  updatedAt            DateTime              @updatedAt @map("updated_at")
 
-  user         User            @relation("PrayerAuthor", fields: [userId], references: [id], onDelete: Cascade)
-  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  need         LifeNeed?       @relation(fields: [needId], references: [id], onDelete: SetNull)
-  assignedTo   User?           @relation("PrayerAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  user         User                    @relation("PrayerAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization?           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  country      Country?                @relation(fields: [countryId], references: [id], onDelete: SetNull)
+  need         LifeNeed?               @relation(fields: [needId], references: [id], onDelete: SetNull)
+  assignedTo   User?                   @relation("PrayerAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
   wallPost     PrayerWallPost?
+  commitments  IntercessorCommitment[]
 
   @@index([organizationId, status, createdAt])
   @@index([userId, createdAt])
   @@index([status, lastActivityAt])
+  @@index([toIntercessors, status, createdAt])
   @@map("prayer_requests")
 }
 
@@ -1859,4 +1875,142 @@ model OrderItem {
   @@index([orderId])
   @@index([variantId])
   @@map("order_items")
+}
+
+// ── Intercesseurs ──────────────────────────────────────────────
+
+enum IntercessionMode {
+  ONCE // une seule journée
+  DAILY // chaque jour pendant `days` jours
+}
+
+enum IntercessionEndReason {
+  ANSWERED // le fidèle a marqué le sujet exaucé
+  CLOSED // le fidèle ou l'église a clos le sujet
+  REQUEST_DELETED // le fidèle a supprimé son sujet
+  EXPIRED // période écoulée, ou sujet purgé après 6 mois
+  WITHDRAWN // retrait volontaire de l'intercesseur
+  SUSPENDED // profil suspendu par le Super Admin
+}
+
+enum IntercessionStatus {
+  ACTIVE
+  COMPLETED
+  WITHDRAWN
+}
+
+/// Profil public d'un intercesseur, validé par le Super Admin
+model IntercessorProfile {
+  id               String             @id @default(uuid()) @db.Uuid
+  userId           String             @unique @map("user_id") @db.Uuid
+  displayName      String             @map("display_name") @db.VarChar(80)
+  bio              String             @db.VarChar(500)
+  photoUrl         String?            @map("photo_url")
+  organizationId   String?            @map("organization_id") @db.Uuid // église de rattachement (déclarative)
+  countryId        String             @map("country_id") @db.Uuid
+  status           VerificationStatus @default(PENDING)
+  verificationNote String?            @map("verification_note") @db.VarChar(500)
+  verifiedAt       DateTime?          @map("verified_at")
+  suspendedAt      DateTime?          @map("suspended_at")
+  profileUpdatedAt DateTime?          @map("profile_updated_at") // dernière modification de la bio ou de la photo
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  user         User                    @relation("IntercessorUser", fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization?           @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  country      Country                 @relation(fields: [countryId], references: [id])
+  commitments  IntercessorCommitment[]
+  reports      IntercessorReport[]
+
+  @@index([status, createdAt])
+  @@index([countryId, status])
+  @@map("intercessor_profiles")
+}
+
+/// « Je vais prier » : un intercesseur s'engage sur une demande, avec ses créneaux
+model IntercessorCommitment {
+  id            String                 @id @default(uuid()) @db.Uuid
+  requestId     String?                @map("request_id") @db.Uuid // null = sujet supprimé par le fidèle (historique conservé)
+  intercessorId String                 @map("intercessor_id") @db.Uuid
+  mode          IntercessionMode
+  days          Int                    @default(1)
+  times         String[] // 1 à 3 heures « HH:mm », heure locale du pays de l'intercesseur
+  note          String?                @db.VarChar(280) // visible du fidèle
+  startsAt      DateTime               @map("starts_at")
+  endsAt        DateTime               @map("ends_at")
+  status        IntercessionStatus     @default(ACTIVE)
+  endedAt       DateTime?              @map("ended_at") // retrait ou fin
+  endReason     IntercessionEndReason? @map("end_reason")
+  createdAt     DateTime               @default(now()) @map("created_at")
+  updatedAt     DateTime               @updatedAt @map("updated_at")
+
+  request     PrayerRequest?        @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  intercessor IntercessorProfile    @relation(fields: [intercessorId], references: [id], onDelete: Cascade)
+  checkIns    IntercessorCheckIn[]
+  reminders   IntercessorReminder[]
+
+  @@unique([requestId, intercessorId])
+  @@index([intercessorId, status])
+  @@index([requestId, status])
+  @@index([status, endsAt])
+  @@map("intercessor_commitments")
+}
+
+/// « J'ai prié aujourd'hui » : un pointage par jour local
+model IntercessorCheckIn {
+  id           String   @id @default(uuid()) @db.Uuid
+  commitmentId String   @map("commitment_id") @db.Uuid
+  localDate    String   @map("local_date") @db.VarChar(10) // AAAA-MM-JJ, jour local de l'intercesseur
+  time         String   @db.VarChar(5) // créneau pointé « HH:mm »
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  commitment IntercessorCommitment @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
+
+  @@unique([commitmentId, localDate, time])
+  @@map("intercessor_check_ins")
+}
+
+/// Rappel déjà envoyé pour un créneau : la clé unique garantit qu'il n'est jamais envoyé deux fois
+model IntercessorReminder {
+  id           String   @id @default(uuid()) @db.Uuid
+  commitmentId String   @map("commitment_id") @db.Uuid
+  localDate    String   @map("local_date") @db.VarChar(10)
+  time         String   @db.VarChar(5)
+  sentAt       DateTime @default(now()) @map("sent_at")
+
+  commitment IntercessorCommitment @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
+
+  @@unique([commitmentId, localDate, time])
+  @@map("intercessor_reminders")
+}
+
+/// Signalement d'un intercesseur par un fidèle (un par fidèle et par intercesseur)
+model IntercessorReport {
+  id            String   @id @default(uuid()) @db.Uuid
+  intercessorId String   @map("intercessor_id") @db.Uuid
+  reporterId    String   @map("reporter_id") @db.Uuid
+  reason        String   @db.VarChar(500)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  intercessor IntercessorProfile @relation(fields: [intercessorId], references: [id], onDelete: Cascade)
+  reporter    User               @relation("IntercessorReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@unique([intercessorId, reporterId])
+  @@index([intercessorId, createdAt])
+  @@map("intercessor_reports")
+}
+
+/// Sanction : après la suppression d'un sujet porté par des intercesseurs, plus de nouvelle demande jusqu'à `until`
+model PrayerRequestPenalty {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  reason    String   @db.VarChar(60) // ex : REQUEST_DELETED_WITH_INTERCESSORS
+  until     DateTime
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, until])
+  @@index([until])
+  @@map("prayer_request_penalties")
 }

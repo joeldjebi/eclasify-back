@@ -24,6 +24,7 @@ import {
   PrayerAccess,
   PrayerAccessLevel,
 } from './prayer-access';
+import { IntercessionService } from './intercession/intercession.service';
 import { PrayerCrypto } from './prayer-crypto';
 import { PrayerNotifier } from './prayer-notifier';
 import { prayerDisplayName } from './prayer-rules';
@@ -66,6 +67,7 @@ export class PrayerInboxService {
     private readonly crypto: PrayerCrypto,
     private readonly notifier: PrayerNotifier,
     private readonly audit: AuditService,
+    private readonly intercession: IntercessionService,
   ) {}
 
   /** Informations communes (jamais de nom ni de numéro si anonyme, ni sans contactMe). */
@@ -103,14 +105,18 @@ export class PrayerInboxService {
       where: { id },
       select: inboxSelect,
     });
-    if (!row) throw new NotFoundException('Demande de prière introuvable.');
-    const level = await this.access.assertAccess(user, row.organizationId);
+    // Une demande envoyée aux intercesseurs seulement n'appartient à aucune église
+    if (!row || !row.organizationId) {
+      throw new NotFoundException('Demande de prière introuvable.');
+    }
+    const orgId = row.organizationId;
+    const level = await this.access.assertAccess(user, orgId);
     if (!this.access.canRead(level, row.visibility)) {
       throw new ForbiddenException(
         'Cette demande est réservée au pasteur et aux administrateurs.',
       );
     }
-    return { row, level };
+    return { row: { ...row, organizationId: orgId }, level };
   }
 
   private readable(level: PrayerAccessLevel, organizationId: string) {
@@ -426,6 +432,7 @@ export class PrayerInboxService {
       entityType: 'prayer_request',
       entityId: id,
     });
+    await this.intercession.onRequestEnded(id, 'CLOSED');
     return this.detail(updated, lang);
   }
 }
