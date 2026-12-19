@@ -53,6 +53,11 @@ export class UpdateOrganizationDto {
   @IsBoolean()
   requireContentApproval?: boolean;
 
+  /** Sous-titres générés publiés sans relecture (défaut : oui) ; sinon brouillon jusqu'à publication */
+  @IsOptional()
+  @IsBoolean()
+  subtitlesAutoPublish?: boolean;
+
   /** Répartition de l'argent entre branches (le mode SHARED arrive en V2) */
   @IsOptional()
   @IsIn([FinancialMode.CENTRALIZED, FinancialMode.DECENTRALIZED])

@@ -15,6 +15,15 @@ export async function runLowPriority(
   args: string[],
   options: { timeoutMs?: number } = {},
 ): Promise<{ stdout: string; stderr: string }> {
+  return runLowPriorityCommand(bin, args, options);
+}
+
+/** Même priorité basse pour un autre programme (ex : whisper-cli). */
+export async function runLowPriorityCommand(
+  bin: string,
+  args: string[],
+  options: { timeoutMs?: number } = {},
+): Promise<{ stdout: string; stderr: string }> {
   const prefix = ['-n', '19'];
   const [cmd, cmdArgs] = IONICE
     ? ['nice', [...prefix, IONICE, '-c3', bin, ...args]]

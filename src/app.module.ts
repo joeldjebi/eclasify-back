@@ -27,6 +27,7 @@ import { SmsModule } from './sms/sms.module';
 import { SocialModule } from './social/social.module';
 import { ExternalImageModule } from './common/external-image/external-image.module';
 import { StorageModule } from './storage/storage.module';
+import { SubtitlesModule } from './subtitles/subtitles.module';
 import { TeachingsModule } from './teachings/teachings.module';
 import { TestimoniesModule } from './testimonies/testimonies.module';
 import { ThemesModule } from './themes/themes.module';
@@ -55,6 +56,7 @@ import { UsersModule } from './users/users.module';
     MediaModule,
     HlsModule,
     TeachingsModule,
+    SubtitlesModule,
     PlaybackModule,
     ThemesModule,
     SocialModule,

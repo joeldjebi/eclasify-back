@@ -258,6 +258,8 @@ export const FIELD_LABELS_EN: Record<string, string> = {
   tiktokUsername: 'the TikTok username',
   commentsEnabled: 'the comments setting',
   requireContentApproval: 'the approval setting',
+  subtitlesAutoPublish: 'the subtitles setting',
+  cues: 'the subtitles',
   reviewStatus: 'the review status',
   hidden: 'the visibility',
   mode: 'the mode',

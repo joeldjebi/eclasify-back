@@ -401,6 +401,7 @@ model Organization {
   financialMode          FinancialMode      @default(DECENTRALIZED) @map("financial_mode")
   parentSharePercent     Decimal?           @map("parent_share_percent") @db.Decimal(5, 2) // mode SHARED : part de l'église mère
   requireContentApproval Boolean            @default(false) @map("require_content_approval")
+  subtitlesAutoPublish   Boolean            @default(true) @map("subtitles_auto_publish") // sous-titres générés publiés sans relecture
   // Lives publiés sans validation par l'équipe Eclesify (décision du Super Admin, auditée)
   liveTrusted            Boolean            @default(false) @map("live_trusted")
   // Chaînes de diffusion en direct (facultatives), affichées aux fidèles
@@ -578,6 +579,8 @@ model MediaFile {
   documents        OrganizationDocument[]
   collectionCovers FeaturedCollection[]
   kycSelfies       IntercessorKyc[]       @relation("KycSelfie")
+  subtitleJob      SubtitleJob?
+  subtitleTracks   SubtitleTrack[]
 
   @@index([status])
   @@index([hlsStatus])
@@ -2128,4 +2131,61 @@ model IntercessorKyc {
 
   @@index([status, submittedAt])
   @@map("intercessor_kyc")
+}
+
+// ── Sous-titres automatiques (transcription whisper.cpp sur le serveur, traduction par Claude) ──
+
+enum SubtitleJobStatus {
+  QUEUED
+  TRANSCRIBING
+  TRANSLATING
+  READY
+  FAILED
+}
+
+enum SubtitleSource {
+  TRANSCRIPTION // transcrit de la parole
+  TRANSLATION // traduit de l'autre langue
+  EDITED // relu ou corrigé par l'église
+}
+
+/// File de tâches persistée : une ligne par média, une seule transcription à la fois (reprise après redémarrage)
+model SubtitleJob {
+  id             String            @id @default(uuid()) @db.Uuid
+  mediaId        String            @unique @map("media_id") @db.Uuid
+  sourceLanguage String            @map("source_language") @db.VarChar(2) // langue parlée (fr, en)
+  status         SubtitleJobStatus @default(QUEUED)
+  error          String?           @db.VarChar(500)
+  attempts       Int               @default(0)
+  force          Boolean           @default(false) // écraser aussi les pistes EDITED
+  runAfter       DateTime          @default(now()) @map("run_after") // nouvel essai différé
+  startedAt      DateTime?         @map("started_at")
+  finishedAt     DateTime?         @map("finished_at")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+
+  media MediaFile @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAfter])
+  @@map("subtitle_jobs")
+}
+
+/// Une piste par (média, langue) ; les sous-titres sont des lignes JSON {start,end,text} (secondes),
+/// le VTT est généré à la demande. Le doublage futur aura ses propres pistes par langue (AudioTrack).
+model SubtitleTrack {
+  id         String         @id @default(uuid()) @db.Uuid
+  mediaId    String         @map("media_id") @db.Uuid
+  language   String         @db.VarChar(2)
+  source     SubtitleSource
+  translated Boolean        @default(false) // issue d'une traduction (même après relecture)
+  published  Boolean        @default(false)
+  cues       Json
+  cuesCount  Int            @default(0) @map("cues_count")
+  createdAt  DateTime       @default(now()) @map("created_at")
+  updatedAt  DateTime       @updatedAt @map("updated_at")
+
+  media MediaFile @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([mediaId, language])
+  @@map("subtitle_tracks")
 }

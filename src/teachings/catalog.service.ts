@@ -34,6 +34,7 @@ import {
 import { liveOrganizationIds } from '../lives/live-presenter';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { presentSubtitles } from '../subtitles/subtitle-rules';
 import { preacherSelect, presentPreacher } from '../users/preacher';
 import {
   coverImageSelect,
@@ -145,6 +146,11 @@ export const publicTeachingSelect = {
       videoPath: true,
       ...hlsPlaybackSelect,
       ...videoThumbnailSelect,
+      subtitleTracks: {
+        where: { published: true },
+        orderBy: { language: 'asc' },
+        select: { language: true, source: true, translated: true },
+      },
     },
   },
   cover: { select: coverImageSelect },
@@ -258,6 +264,10 @@ export class CatalogService {
       // HLS adaptatif et fichier léger hors-ligne (null tant que le HLS n'est pas prêt) ;
       // les champs ci-dessus restent le repli pour les clients qui ne lisent pas encore le HLS
       ...(withStream ? await this.hls.present(media) : {}),
+      // Sous-titres publiés (fr, en) : [] s'il n'y en a pas
+      ...(withStream
+        ? { subtitles: presentSubtitles(rest.id, media?.subtitleTracks) }
+        : {}),
     };
   }
 

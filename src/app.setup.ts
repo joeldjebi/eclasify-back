@@ -2,6 +2,7 @@ import { INestApplication, RequestMethod } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { json, NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { validationExceptionFactory } from './common/errors/friendly-validation';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
@@ -33,6 +34,15 @@ export function configureApp(app: INestApplication) {
   }
 
   app.use(requestIdMiddleware);
+
+  // Sous-titres édités par l'église (jusqu'à 5000 lignes) : plus que les 100 Ko par défaut
+  const subtitlesBody = json({ limit: '3mb' });
+  app.use((req: Request, res: Response, next: NextFunction) =>
+    req.method === 'PUT' &&
+    /^\/api\/v1\/teachings\/[^/]+\/subtitles\/[^/]+\/?$/.test(req.path)
+      ? subtitlesBody(req, res, next)
+      : next(),
+  );
 
   // En-têtes de sécurité HTTP
   app.use(

@@ -424,6 +424,42 @@ class EnvironmentVariables {
   @IsString()
   MEDIA_LOCK_PATH?: string;
 
+  // ── Sous-titres automatiques (whisper.cpp sur le serveur + traduction par l'API Claude) ──
+  /** Désactivé par défaut : la fonction est alors simplement indisponible */
+  @IsBoolean()
+  SUBTITLES_ENABLED: boolean = false;
+
+  /** Chemin de whisper-cli (whisper.cpp) */
+  @IsOptional()
+  @IsString()
+  WHISPER_BIN?: string;
+
+  /** Fichier du modèle ggml (ex : ggml-large-v3-turbo-q5_0.bin) */
+  @IsOptional()
+  @IsString()
+  WHISPER_MODEL?: string;
+
+  /** Threads de whisper ; défaut : la moitié des cœurs du serveur */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(64)
+  WHISPER_THREADS?: number;
+
+  /** Clé de l'API Claude (traduction fr ↔ en des sous-titres) */
+  @IsOptional()
+  @IsString()
+  ANTHROPIC_API_KEY?: string;
+
+  /** Modèle Claude de traduction */
+  @IsString()
+  SUBTITLES_TRANSLATION_MODEL: string = 'claude-opus-5-5';
+
+  /** Génération automatique : seulement les médias créés depuis N jours (0 = tous, rattrapage de l'existant) */
+  @IsInt()
+  @Min(0)
+  SUBTITLES_AUTO_MAX_AGE_DAYS: number = 3;
+
   // ── Partages et classements ──
   /** Adresse publique des liens de partage (sans « / » final) ; par défaut PUBLIC_API_URL + « /s » */
   @IsOptional()
@@ -556,6 +592,9 @@ export function validateEnv(config: Record<string, unknown>): Env {
   }
   if (typeof cleaned.PUSH_AUTO_ENABLED === 'string') {
     cleaned.PUSH_AUTO_ENABLED = cleaned.PUSH_AUTO_ENABLED === 'true';
+  }
+  if (typeof cleaned.SUBTITLES_ENABLED === 'string') {
+    cleaned.SUBTITLES_ENABLED = cleaned.SUBTITLES_ENABLED === 'true';
   }
   if (typeof cleaned.HLS_ENABLED === 'string') {
     cleaned.HLS_ENABLED = cleaned.HLS_ENABLED === 'true';

@@ -16,3 +16,8 @@ process.env.MEDIA_LOCK_PATH = join(tmpdir(), 'eclesify-test-conversion.lock');
 // File des campagnes e-mail : arrêtée par défaut (test/communications.e2e-spec.ts l'active),
 // pour qu'une application de test n'envoie pas les campagnes d'une autre
 process.env.MAIL_CAMPAIGN_WORKER = 'false';
+// Sous-titres : jamais de whisper ni d'API Claude réels dans les tests (test/subtitles.e2e-spec.ts injecte des faux moteurs)
+process.env.SUBTITLES_ENABLED = 'false';
+delete process.env.ANTHROPIC_API_KEY;
+delete process.env.WHISPER_BIN;
+delete process.env.WHISPER_MODEL;

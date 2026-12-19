@@ -479,6 +479,55 @@ export const EN_MESSAGES: Record<string, string> = {
   // ── Messages (enseignements) ──
   'Un enseignement archivé ne peut pas être modifié.':
     'An archived message can’t be edited.',
+  // ── Sous-titres automatiques ──
+  'Cette langue de sous-titres n’existe pas.':
+    'This subtitle language doesn’t exist.',
+  'Cet enseignement n’a pas de fichier audio ou vidéo.':
+    'This message has no audio or video file.',
+  'Cette piste de sous-titres n’existe pas.':
+    'This subtitle track doesn’t exist.',
+  'Les sous-titres automatiques ne sont pas disponibles pour le moment.':
+    'Automatic subtitles aren’t available right now.',
+  'Les sous-titres automatiques ne gèrent que le français et l’anglais.':
+    'Automatic subtitles only support French and English.',
+  'Le fichier du message n’est pas encore prêt.':
+    'The message file isn’t ready yet.',
+  'Les sous-titres sont déjà en cours de génération.':
+    'Subtitles are already being generated.',
+  'Ces sous-titres ne sont pas disponibles.':
+    'These subtitles aren’t available.',
+  'Ajoutez au moins un sous-titre.': 'Add at least one subtitle.',
+  'Le message n’est plus disponible.': 'The message is no longer available.',
+  'La langue du message n’est pas prise en charge (français ou anglais).':
+    'The message language isn’t supported (French or English).',
+  'La transcription n’est pas installée sur le serveur.':
+    'Transcription isn’t installed on the server.',
+  'Le son du message n’a pas pu être extrait.':
+    'The audio of the message couldn’t be extracted.',
+  'La transcription a échoué.': 'Transcription failed.',
+  'La transcription n’a produit aucun résultat.':
+    'Transcription produced no result.',
+  'Aucune parole n’a été reconnue.': 'No speech was recognized.',
+  'La traduction n’est pas configurée sur le serveur.':
+    'Translation isn’t configured on the server.',
+  'La traduction est momentanément saturée. Nouvel essai plus tard.':
+    'Translation is temporarily overloaded. It will be retried later.',
+  'Le service de traduction est injoignable.':
+    'The translation service can’t be reached.',
+  'Le service de traduction est momentanément indisponible.':
+    'The translation service is temporarily unavailable.',
+  'La traduction automatique a été refusée par le service (configuration).':
+    'Automatic translation was rejected by the service (configuration).',
+  'La traduction automatique a renvoyé un résultat incohérent.':
+    'Automatic translation returned an inconsistent result.',
+  'Le service de traduction a refusé de traduire ce passage.':
+    'The translation service declined to translate a passage.',
+  'La traduction d’un lot a été tronquée.':
+    'The translation of a batch was cut short.',
+  'La traduction est vide.': 'The translation is empty.',
+  'La traduction n’est pas lisible.': 'The translation isn’t readable.',
+  'Une erreur inattendue est survenue. Réessayez plus tard.':
+    'An unexpected error occurred. Please try again later.',
   'Seul un brouillon ou un enseignement archivé peut être publié.':
     'Only a draft or an archived message can be published.',
   'La date de publication programmée doit être dans le futur.':
@@ -694,6 +743,26 @@ const PERIODS_EN: Record<string, string> = { minute: 'minute', heure: 'hour' };
 
 /** Messages français à valeur variable → anglais. */
 export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
+  [
+    /^Pas plus de (\d+) sous-titres\.$/,
+    (_, max) => `${max} subtitles at most.`,
+  ],
+  [
+    /^Sous-titre (\d+) : la fin doit suivre le début\.$/,
+    (_, n) => `Subtitle ${n}: the end must come after the start.`,
+  ],
+  [
+    /^Sous-titre (\d+) : les temps doivent être croissants\.$/,
+    (_, n) => `Subtitle ${n}: times must be increasing.`,
+  ],
+  [
+    /^Sous-titre (\d+) : dépasse la durée du message\.$/,
+    (_, n) => `Subtitle ${n}: goes past the end of the message.`,
+  ],
+  [
+    /^Sous-titre (\d+) : le texte doit faire de 1 à (\d+) caractères\.$/,
+    (_, n, max) => `Subtitle ${n}: the text must be 1 to ${max} characters.`,
+  ],
   [
     /^Montants suggérés hors limites \((.+)\) : ils doivent être compris entre le minimum et le maximum\.$/,
     (_, amounts) =>
