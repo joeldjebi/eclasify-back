@@ -31,6 +31,10 @@ type PublicProfile = Prisma.IntercessorProfileGetPayload<{
 
 type Counts = { carried: number; answered: number };
 
+/** Bloc « Prière » de l'accueil : visages montrés et témoignages proposés. */
+const HIGHLIGHT_FACES = 4;
+const HIGHLIGHT_TESTIMONIES = 6;
+
 /** Témoignages visibles publiquement : consentis, approuvés, non masqués. */
 const publicTestimony: Prisma.PrayerTestimonyWhereInput = {
   publicConsent: true,
@@ -153,6 +157,50 @@ export class IntercessorPublicService {
       this.testimonies(id, new PublicTestimoniesQueryDto(), lang),
     ]);
     return { ...this.head(p), bio: p.bio, stats, testimonies };
+  }
+
+  /**
+   * Bloc « Prière » de l'accueil de l'app : nombre d'intercesseurs validés, quelques visages
+   * (avec photo d'abord) et les derniers témoignages d'exaucement publics, tous intercesseurs confondus.
+   */
+  async highlights(lang: AppLanguage) {
+    const verified = { status: VerificationStatus.VERIFIED };
+    const [total, faces, rows] = await Promise.all([
+      this.prisma.intercessorProfile.count({ where: verified }),
+      this.prisma.intercessorProfile.findMany({
+        where: verified,
+        select: { id: true, displayName: true, photoUrl: true },
+        orderBy: [
+          { photoUrl: { sort: 'asc', nulls: 'last' } },
+          { verifiedAt: { sort: 'desc', nulls: 'last' } },
+          { id: 'asc' },
+        ],
+        take: HIGHLIGHT_FACES,
+      }),
+      this.prisma.prayerTestimony.findMany({
+        where: publicTestimony,
+        select: {
+          id: true,
+          text: true,
+          anonymous: true,
+          createdAt: true,
+          user: { select: { firstName: true } },
+          _count: { select: { intercessors: true } },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: HIGHLIGHT_TESTIMONIES,
+      }),
+    ]);
+    return {
+      intercessors: { total, items: faces },
+      testimonies: rows.map((t) => ({
+        id: t.id,
+        text: t.text,
+        displayName: prayerDisplayName(t.user.firstName, t.anonymous, lang),
+        createdAt: t.createdAt,
+        intercessorsCount: t._count.intercessors,
+      })),
+    };
   }
 
   /** Annuaire : profils validés, tri par sujets exaucés (défaut) ou plus récents. */

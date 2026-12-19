@@ -97,6 +97,13 @@ export class PublicIntercessorsController {
     return this.publicPages.directory(query);
   }
 
+  /** Bloc « Prière » de l'accueil de l'app (déclaré avant `:id`). */
+  @Public()
+  @Get('highlights')
+  highlights(@Lang() lang: AppLanguage) {
+    return this.publicPages.highlights(lang);
+  }
+
   @Public()
   @Get(':id')
   page(@Param('id', ParseUUIDPipe) id: string, @Lang() lang: AppLanguage) {

@@ -396,6 +396,27 @@ describe('Témoignages d’exaucement (e2e)', () => {
         .get(`/api/v1/intercessors/${profileIds['ia']}/testimonies?limit=1`)
         .expect(200);
       expect(list.body.items).toHaveLength(1);
+      // Bloc « Prière » de l'accueil : témoignage public, tous intercesseurs confondus
+      const home = await api()
+        .get('/api/v1/intercessors/highlights')
+        .expect(200);
+      expect(home.body.intercessors.total).toBeGreaterThanOrEqual(2);
+      expect(home.body.intercessors.items.length).toBeLessThanOrEqual(4);
+      expect(
+        home.body.intercessors.items.map((i: { id: string }) => i.id),
+      ).not.toContain(profileIds['ic']);
+      expect(
+        home.body.testimonies.find(
+          (i: { id: string }) => i.id === testimonyMain,
+        ),
+      ).toEqual({
+        id: testimonyMain,
+        text: `${TEXT} Plus de details.`,
+        displayName: 'Marie',
+        createdAt: expect.any(String),
+        intercessorsCount: 1,
+      });
+      expect(JSON.stringify(home.body)).not.toContain(PLAIN);
       // L'intercesseur retiré n'est pas rattaché
       expect((await publicPage('ib')).body.testimonies.items).toEqual([]);
       await api()
