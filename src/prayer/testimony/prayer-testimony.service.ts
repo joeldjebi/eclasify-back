@@ -213,11 +213,10 @@ export class PrayerTestimonyService {
         intercessor: { select: { userId: true, status: true } },
       },
     });
-    // Public : publié tout de suite si le pays le permet et que le texte passe les filtres ;
-    // une voix ou une vidéo ne se filtre pas automatiquement : le Super Admin l'écoute d'abord
+    // Public : publié tout de suite (texte, note vocale ou vidéo) si le pays le permet et que
+    // le texte éventuel passe les filtres ; sinon en attente de validation du Super Admin
     const autoPublished =
       dto.publicConsent &&
-      !isMedia &&
       canAutoPublish(r.country?.testimonyAutoPublish, dto.text ?? '');
     let created: MineRow;
     try {
@@ -363,7 +362,6 @@ export class PrayerTestimonyService {
     // sinon en attente de validation. Un témoignage refusé par le Super Admin lui revient.
     if (consent) {
       const auto =
-        !isMedia &&
         !(
           current.publicConsent && current.status === TestimonyStatus.REJECTED
         ) &&

@@ -881,7 +881,7 @@ describe('Témoignages d’exaucement (e2e)', () => {
         .expect(404);
     });
 
-    it('voix : jamais publiée automatiquement ; le fidèle, l’intercesseur et le Super Admin l’écoutent ; publiée après approbation', async () => {
+    it('voix : publiée tout de suite (sans validation du Super Admin) ; le fidèle, l’intercesseur et le Super Admin l’écoutent', async () => {
       await prisma.country.update({
         where: { id: countryId },
         data: { testimonyAutoPublish: true },
@@ -900,7 +900,7 @@ describe('Témoignages d’exaucement (e2e)', () => {
         text: string;
       };
       expect(tm).toMatchObject({
-        status: 'PENDING',
+        status: 'APPROVED',
         format: 'VOICE',
         text: '',
       });
@@ -924,19 +924,7 @@ describe('Témoignages d’exaucement (e2e)', () => {
       expect(c.request.testimony).toMatchObject({ format: 'VOICE' });
       expect(c.request.testimony.media.url).toEqual(expect.any(String));
 
-      const admin = await api()
-        .get('/api/v1/admin/prayer-testimonies?status=PENDING&limit=100')
-        .set(bearer(superAdmin))
-        .expect(200);
-      const row = admin.body.items.find((i: { id: string }) => i.id === tm.id);
-      expect(row).toMatchObject({ format: 'VOICE' });
-      expect(row.media.url).toEqual(expect.any(String));
-
-      await api()
-        .patch(`/api/v1/admin/prayer-testimonies/${tm.id}/moderation`)
-        .set(bearer(superAdmin))
-        .send({ status: 'APPROVED' })
-        .expect(200);
+      // Visible à l'accueil sans aucune action du Super Admin
       const home = await api()
         .get('/api/v1/intercessors/highlights')
         .expect(200);
@@ -945,6 +933,41 @@ describe('Témoignages d’exaucement (e2e)', () => {
       );
       expect(item).toMatchObject({ format: 'VOICE', displayName: 'Victor' });
       expect(item.media.url).toEqual(expect.any(String));
+
+      // Le Super Admin le retrouve parmi les publiés et peut toujours l'écouter
+      const admin = await api()
+        .get('/api/v1/admin/prayer-testimonies?status=APPROVED&limit=100')
+        .set(bearer(superAdmin))
+        .expect(200);
+      const row = admin.body.items.find((i: { id: string }) => i.id === tm.id);
+      expect(row).toMatchObject({ format: 'VOICE' });
+      expect(row.media.url).toEqual(expect.any(String));
+    });
+
+    it('voix avec publication automatique désactivée dans le pays : en attente du Super Admin', async () => {
+      await prisma.country.update({
+        where: { id: countryId },
+        data: { testimonyAutoPublish: false },
+      });
+      try {
+        const req = await answered('v2');
+        const mediaId = await upload('v2');
+        const res = await api()
+          .post(`/api/v1/me/prayer-requests/${req}/answered`)
+          .set(bearer(t('v2')))
+          .send({ testimony: voiceBody(mediaId) })
+          .expect(200);
+        expect(res.body.testimony).toMatchObject({
+          status: 'PENDING',
+          format: 'VOICE',
+        });
+        await processor.whenIdle();
+      } finally {
+        await prisma.country.update({
+          where: { id: countryId },
+          data: { testimonyAutoPublish: true },
+        });
+      }
     });
 
     it('un fichier déjà joint ne peut pas l’être à un second témoignage', async () => {
