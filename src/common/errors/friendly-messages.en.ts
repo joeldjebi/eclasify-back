@@ -479,6 +479,42 @@ export const EN_MESSAGES: Record<string, string> = {
   // ── Messages (enseignements) ──
   'Un enseignement archivé ne peut pas être modifié.':
     'An archived message can’t be edited.',
+  // ── Doublage humain ──
+  'Cette langue de doublage n’existe pas.':
+    'This dubbing language doesn’t exist.',
+  'Cette piste doublée n’existe pas.': 'This dubbed track doesn’t exist.',
+  'Le doublage n’est pas disponible pour le moment.':
+    'Dubbing isn’t available right now.',
+  'Le doublage ne gère que les messages en français ou en anglais.':
+    'Dubbing only supports messages in French or English.',
+  'Le doublage doit être dans l’autre langue du message.':
+    'The dubbing must be in the other language of the message.',
+  'Le message est encore en cours d’optimisation : réessayez dans quelques minutes.':
+    'The message is still being optimized: try again in a few minutes.',
+  'Enregistrement introuvable : envoyez d’abord le fichier audio du doublage.':
+    'Recording not found: upload the dubbing audio file first.',
+  'Cet enregistrement est illisible : envoyez un autre fichier audio.':
+    'This recording can’t be read: upload another audio file.',
+  'L’enregistrement est encore en cours de traitement : réessayez dans quelques secondes.':
+    'The recording is still being processed: try again in a few seconds.',
+  'La durée du message est inconnue : le doublage est impossible.':
+    'The message duration is unknown: dubbing isn’t possible.',
+  'Cet enregistrement sert déjà à une autre piste.':
+    'This recording is already used by another track.',
+  'Cette piste est en cours de traitement : réessayez dans quelques minutes.':
+    'This track is being processed: try again in a few minutes.',
+  'L’enregistrement n’est plus disponible : envoyez-le de nouveau.':
+    'The recording is no longer available: upload it again.',
+  'Cette piste n’est pas prête : relancez son traitement avant de la publier.':
+    'This track isn’t ready: reprocess it before publishing.',
+  'Le message n’est plus prêt pour le doublage.':
+    'The message is no longer ready for dubbing.',
+  'L’enregistrement de la voix n’est plus disponible.':
+    'The voice recording is no longer available.',
+  'Le traitement de la piste a échoué. Réessayez plus tard.':
+    'Processing the track failed. Try again later.',
+  'Un enregistrement de doublage doit être un fichier audio.':
+    'A dubbing recording must be an audio file.',
   // ── Sous-titres automatiques ──
   'Cette langue de sous-titres n’existe pas.':
     'This subtitle language doesn’t exist.',
@@ -743,6 +779,11 @@ const PERIODS_EN: Record<string, string> = { minute: 'minute', heure: 'hour' };
 
 /** Messages français à valeur variable → anglais. */
 export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
+  [
+    /^La durée de l’enregistrement \((.+)\) est trop différente de celle du message \((.+)\)\. Écart accepté : (\d+) s\.$/,
+    (_, rec, msg, tol) =>
+      `The recording length (${rec}) is too different from the message length (${msg}). Allowed difference: ${tol} s.`,
+  ],
   [
     /^Pas plus de (\d+) sous-titres\.$/,
     (_, max) => `${max} subtitles at most.`,

@@ -47,6 +47,12 @@ export class MediaController {
       required: ['kind', 'file'],
       properties: {
         kind: { type: 'string', enum: ['AUDIO', 'VIDEO', 'IMAGE', 'DOCUMENT'] },
+        purpose: {
+          type: 'string',
+          enum: ['DUBBING'],
+          description:
+            'DUBBING : enregistrement de doublage (kind=AUDIO), à rattacher avec PUT /teachings/:id/dubs/:lang',
+        },
         file: { type: 'string', format: 'binary' },
       },
     },
@@ -63,7 +69,7 @@ export class MediaController {
     @Body() dto: UploadMediaDto,
     @UploadedFile() file: Express.Multer.File | undefined,
   ) {
-    return this.media.upload(user.id, branchId, dto.kind, file);
+    return this.media.upload(user.id, branchId, dto.kind, file, dto.purpose);
   }
 
   /** Suivre l'état d'un fichier (PROCESSING, READY, FAILED). */

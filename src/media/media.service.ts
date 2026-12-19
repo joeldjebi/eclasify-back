@@ -54,9 +54,15 @@ export class MediaService {
     branchId: string,
     kind: MediaKind,
     file: Express.Multer.File | undefined,
+    purpose?: 'DUBBING',
   ) {
     if (!file) throw new BadRequestException('Fichier manquant.');
     try {
+      if (purpose === 'DUBBING' && kind !== MediaKind.AUDIO) {
+        throw new BadRequestException(
+          'Un enregistrement de doublage doit être un fichier audio.',
+        );
+      }
       await this.access.assertBranchRole(userId, branchId, PUBLISHER_ROLES);
       const rules = MEDIA_RULES[kind];
       if (!rules)
@@ -101,8 +107,9 @@ export class MediaService {
           status: needsProcessing(kind)
             ? MediaStatus.PROCESSING
             : MediaStatus.READY,
+          forDubbing: purpose === 'DUBBING',
           hlsStatus:
-            needsProcessing(kind) && this.processor.hlsEnabled
+            needsProcessing(kind) && this.processor.hlsEnabled && !purpose
               ? HlsStatus.PENDING
               : null,
         },

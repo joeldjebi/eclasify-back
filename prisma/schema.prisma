@@ -564,6 +564,10 @@ model MediaFile {
   downloadSizeBytes  BigInt?    @map("download_size_bytes")
   // Note vocale ou vidéo d'un témoignage envoyée par un fidèle : hors médiathèque de l'église, sans HLS
   forTestimony       Boolean    @default(false) @map("for_testimony")
+  // Enregistrement de doublage envoyé par l'église (purpose=DUBBING) : hors médiathèque, sans HLS
+  forDubbing         Boolean    @default(false) @map("for_dubbing")
+  // Doublage : variantes vidéo sans son (copie du flux image des variantes HLS, créées une seule fois), dossier silent/ du hlsPrefix
+  silentVariants     Json?      @map("silent_variants")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -581,6 +585,8 @@ model MediaFile {
   kycSelfies       IntercessorKyc[]       @relation("KycSelfie")
   subtitleJob      SubtitleJob?
   subtitleTracks   SubtitleTrack[]
+  dubTracks        DubTrack[]             @relation("DubbedMedia")
+  dubSourceOf      DubTrack[]             @relation("DubSource")
 
   @@index([status])
   @@index([hlsStatus])
@@ -2188,4 +2194,45 @@ model SubtitleTrack {
 
   @@unique([mediaId, language])
   @@map("subtitle_tracks")
+}
+
+// ── Doublage humain : piste audio fournie par l'église dans l'autre langue du message ──
+
+enum DubStatus {
+  PROCESSING // en file ou en cours (une seule à la fois, reprise après redémarrage)
+  READY
+  FAILED
+}
+
+/// Une piste doublée par (média, langue). Fichiers : <hlsPrefix>dub/<langue>/v<version>/ (supprimés avec le média).
+model DubTrack {
+  id                String    @id @default(uuid()) @db.Uuid
+  mediaId           String    @map("media_id") @db.Uuid
+  language          String    @db.VarChar(2)
+  source            String    @default("HUMAN") @db.VarChar(10) // HUMAN (un futur « AI » est prévu)
+  sourceMediaId     String?   @map("source_media_id") @db.Uuid // fichier audio envoyé par l'église (forDubbing)
+  status            DubStatus @default(PROCESSING)
+  error             String?   @db.VarChar(500)
+  published         Boolean   @default(false)
+  offsetMs          Int       @default(0) @map("offset_ms")
+  durationSec       Float?    @map("duration_sec") // durée de l'enregistrement fourni
+  version           Int       @default(0) // incrémentée à chaque traitement (URL de fichiers jamais réutilisées : caches)
+  storagePrefix     String?   @map("storage_prefix")
+  variants          Json? // variantes audio (légère, standard) : débits et tailles
+  sizeBytes         BigInt?   @map("size_bytes")
+  downloadPath      String?   @map("download_path") // fichier hors-ligne de cette langue (MP4 360p doublé, ou m4a)
+  downloadSizeBytes BigInt?   @map("download_size_bytes")
+  attempts          Int       @default(0)
+  runAfter          DateTime  @default(now()) @map("run_after")
+  startedAt         DateTime? @map("started_at")
+  finishedAt        DateTime? @map("finished_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  media       MediaFile  @relation("DubbedMedia", fields: [mediaId], references: [id], onDelete: Cascade)
+  sourceMedia MediaFile? @relation("DubSource", fields: [sourceMediaId], references: [id], onDelete: SetNull)
+
+  @@unique([mediaId, language])
+  @@index([status, runAfter])
+  @@map("dub_tracks")
 }

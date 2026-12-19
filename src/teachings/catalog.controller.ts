@@ -124,6 +124,8 @@ export class CatalogController {
    * Signaler un téléchargement hors ligne réussi (avec ou sans compte) : renvoie
    * `{ counted, downloadCount }`. Une personne n'est comptée qu'une fois par enseignement
    * (compte, sinon `deviceId`, sinon adresse IP) ; l'équipe de l'église n'est pas comptée.
+   * Avec `language` (optionnelle), renvoie aussi le fichier hors ligne de cette langue :
+   * `{ language, downloadUrl, downloadSize }` (doublage publié si disponible, sinon l'original).
    */
   @Post('teachings/:id/downloads')
   @HttpCode(200)
@@ -134,10 +136,10 @@ export class CatalogController {
     @CurrentUser() user: AuthUser | undefined,
     @Req() req: Request,
   ) {
-    return this.catalog.recordDownload(id, {
-      userId: user?.id,
-      deviceId: dto.deviceId,
-      ip: req.ip,
-    });
+    return this.catalog.recordDownload(
+      id,
+      { userId: user?.id, deviceId: dto.deviceId, ip: req.ip },
+      dto.language,
+    );
   }
 }

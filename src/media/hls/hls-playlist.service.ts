@@ -7,10 +7,19 @@ import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { Env } from '../../config/env.validation';
-import { HlsStatus, MediaKind } from '../../generated/prisma/client';
+import { DubStatus, HlsStatus, MediaKind } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../../storage/storage.service';
+import {
+  buildDubVideoMaster,
+  SILENT_PREFIX,
+  DUB_LABELS,
+  DubAudioVariant,
+  dubAudioMeasured,
+  SilentVariant,
+} from '../../dubbing/dubbing-rules';
 import type { StoredVariant } from './hls-encoder';
+import { buildMasterPlaylist } from './hls-plan';
 
 /** Champs d'un MediaFile utiles pour présenter la lecture HLS (à ajouter aux `select`). */
 export const hlsPlaybackSelect = {
@@ -36,6 +45,17 @@ export interface HlsPlaybackMedia {
 }
 
 export type HlsSet = 'audio' | 'video';
+
+interface DubbedMedia {
+  hlsPrefix: string;
+  silentVariants: unknown;
+  dubTracks?: Array<{
+    status: DubStatus;
+    published: boolean;
+    storagePrefix: string | null;
+    variants: unknown;
+  }>;
+}
 
 /** Réponse d'une playlist : texte, et sa version gzip (les playlists d'un message de 3 h pèsent plusieurs centaines de Ko). */
 export interface PlaylistBody {
@@ -89,16 +109,26 @@ export class HlsPlaylistService {
       .digest('base64url');
   }
 
-  /** Jeton lié au média ; stable pendant une fenêtre pour que l'URL de la playlist reste cacheable. */
-  issueToken(mediaId: string, now = Date.now()): string {
+  /**
+   * Jeton lié au média ; stable pendant une fenêtre pour que l'URL de la playlist reste cacheable.
+   * Un jeton « aperçu » (délivré à l'église authentifiée) ouvre aussi les pistes doublées non publiées.
+   */
+  issueToken(mediaId: string, now = Date.now(), preview = false): string {
     const window = Math.min(URL_WINDOW_SECONDS, Math.floor(this.tokenTtl / 6));
     const start = Math.floor(now / 1000 / window) * window;
-    const payload = `${mediaId}.${start + this.tokenTtl}`;
+    const payload = `${mediaId}.${start + this.tokenTtl}${preview ? '.p' : ''}`;
     return `${Buffer.from(payload).toString('base64url')}.${this.sign(payload)}`;
   }
 
   /** Identifiant du média si le jeton est authentique et non expiré. */
   verifyToken(token: string, now = Date.now()): string | null {
+    return this.parseToken(token, now)?.mediaId ?? null;
+  }
+
+  parseToken(
+    token: string,
+    now = Date.now(),
+  ): { mediaId: string; preview: boolean } | null {
     const [body, signature] = token.split('.');
     if (!body || !signature) return null;
     const payload = Buffer.from(body, 'base64url').toString();
@@ -110,9 +140,9 @@ export class HlsPlaylistService {
     ) {
       return null;
     }
-    const [mediaId, expires] = payload.split('.');
+    const [mediaId, expires, flag] = payload.split('.');
     if (!mediaId || !(Number(expires) > now / 1000)) return null;
-    return mediaId;
+    return { mediaId, preview: flag === 'p' };
   }
 
   // ── Contrat envoyé aux clients ──
@@ -159,6 +189,76 @@ export class HlsPlaylistService {
     };
   }
 
+  /**
+   * Versions audio d'un message (contrat « audioTracks ») : l'original d'abord, avec exactement
+   * les URL des champs existants, puis les pistes doublées publiées et prêtes.
+   * `[]` si le message n'a pas de média lisible.
+   */
+  async audioTracks(
+    media: (HlsPlaybackMedia & { silentVariants?: unknown }) | null | undefined,
+    playback: Awaited<ReturnType<HlsPlaylistService['present']>>,
+    originalLanguage: string,
+    hasPlayableMedia: boolean,
+    dubs: Array<{
+      language: string;
+      downloadPath: string | null;
+      downloadSizeBytes: bigint | null;
+    }>,
+  ) {
+    if (!media || !hasPlayableMedia) return [];
+    const isVideo = media.kind === MediaKind.VIDEO;
+    const language = originalLanguage.toLowerCase().slice(0, 2);
+    const label = (l: string) =>
+      DUB_LABELS[l as 'fr' | 'en'] ?? l.toUpperCase();
+    const tracks = [
+      {
+        language,
+        label: label(language),
+        original: true,
+        dubbed: false,
+        hlsUrl: playback.hlsUrl,
+        audioHlsUrl: playback.audioHlsUrl,
+        downloadUrl: playback.downloadUrl,
+        downloadSize: playback.downloadSize,
+      },
+    ];
+    if (media.hlsStatus !== HlsStatus.READY) return tracks;
+    for (const dub of dubs) {
+      tracks.push({
+        language: dub.language,
+        label: label(dub.language),
+        original: false,
+        dubbed: true,
+        hlsUrl: this.dubUrl(
+          media.id,
+          dub.language,
+          isVideo ? 'video' : 'audio',
+        ),
+        // Comme l'original : le master audio seul n'est proposé qu'avec une vidéo
+        audioHlsUrl: isVideo
+          ? this.dubUrl(media.id, dub.language, 'audio')
+          : null,
+        downloadUrl: dub.downloadPath
+          ? await this.storage.signedUrl(dub.downloadPath)
+          : null,
+        downloadSize:
+          dub.downloadSizeBytes !== null ? Number(dub.downloadSizeBytes) : null,
+      });
+    }
+    return tracks;
+  }
+
+  /** Master HLS d'une langue doublée : `video` (image sans son + voix) ou `audio` (voix seule). */
+  dubUrl(
+    mediaId: string,
+    language: string,
+    set: HlsSet,
+    preview = false,
+  ): string {
+    const token = this.issueToken(mediaId, Date.now(), preview);
+    return `${this.apiUrl}/api/v1/hls/${token}/${language}-${set}/master.m3u8`;
+  }
+
   // ── Playlists servies ──
 
   private remember(key: string, body: PlaylistBody) {
@@ -186,22 +286,38 @@ export class HlsPlaylistService {
     set: string,
     file: string,
   ): Promise<PlaylistBody> {
-    const mediaId = this.verifyToken(token);
-    if (!mediaId) throw new ForbiddenException('Lien invalide ou expiré.');
-    if (
-      (set !== 'audio' && set !== 'video') ||
-      !/^[a-z0-9]+\.m3u8$/.test(file)
-    ) {
+    const parsedToken = this.parseToken(token);
+    if (!parsedToken) throw new ForbiddenException('Lien invalide ou expiré.');
+    const { mediaId, preview } = parsedToken;
+    const setMatch = /^(?:(fr|en)-)?(audio|video)$/.exec(set);
+    if (!setMatch || !/^[a-z0-9-]+\.m3u8$/.test(file)) {
       throw new NotFoundException();
     }
+    const dubLanguage = setMatch[1];
+    const kind = setMatch[2] as HlsSet;
     const media = await this.prisma.mediaFile.findUnique({
       where: { id: mediaId },
-      select: { hlsStatus: true, hlsPrefix: true, hlsVariants: true },
+      select: {
+        hlsStatus: true,
+        hlsPrefix: true,
+        hlsVariants: true,
+        silentVariants: true,
+        dubTracks: dubLanguage ? { where: { language: dubLanguage } } : false,
+      },
     });
     if (!media || media.hlsStatus !== HlsStatus.READY || !media.hlsPrefix) {
       throw new NotFoundException();
     }
     const name = file.replace(/\.m3u8$/, '');
+    if (dubLanguage) {
+      return this.dubPlaylist(
+        media as DubbedMedia,
+        dubLanguage,
+        kind,
+        name,
+        preview,
+      );
+    }
     const variants = (media.hlsVariants as StoredVariant[] | null) ?? [];
     if (
       name !== 'master' &&
@@ -229,6 +345,87 @@ export class HlsPlaylistService {
         ? raw
         : await this.signUris(raw, `${media.hlsPrefix}${set}/`),
     );
+    this.remember(cacheKey, body);
+    return body;
+  }
+
+  /**
+   * Playlists d'une langue doublée (`fr-video`, `en-audio`…), générées à la demande :
+   *  - master vidéo : variantes d'image sans son + un seul groupe audio (la langue) ;
+   *  - master audio : variantes légère et standard de la voix ;
+   *  - variantes : segments signés, comme pour l'original.
+   * Piste non publiée : seulement avec un jeton d'aperçu (église).
+   */
+  private async dubPlaylist(
+    media: DubbedMedia,
+    language: string,
+    kind: HlsSet,
+    name: string,
+    preview: boolean,
+  ): Promise<PlaylistBody> {
+    const track = media.dubTracks?.[0];
+    if (
+      !track ||
+      track.status !== DubStatus.READY ||
+      !track.storagePrefix ||
+      (!track.published && !preview)
+    ) {
+      throw new NotFoundException();
+    }
+    const audio = (track.variants as DubAudioVariant[] | null) ?? [];
+    const silent = (media.silentVariants as SilentVariant[] | null) ?? [];
+    const standard = audio.find((v) => v.id === 'standard');
+    if (name === 'master') {
+      if (kind === 'audio') {
+        if (audio.length === 0) throw new NotFoundException();
+        return this.pack(buildMasterPlaylist(dubAudioMeasured(audio)));
+      }
+      if (!standard || silent.length === 0) throw new NotFoundException();
+      return this.pack(
+        buildDubVideoMaster(language as 'fr' | 'en', silent, standard),
+      );
+    }
+    // `{lang}-video/{id}.m3u8` (id d'une variante) : master à UNE variante, image + voix
+    if (kind === 'video' && name !== 'audio') {
+      const rung = silent.find((v) => v.id === name);
+      if (rung && standard) {
+        return this.pack(
+          buildDubVideoMaster(language as 'fr' | 'en', [rung], standard),
+        );
+      }
+    }
+    let key: string;
+    let dirKey: string;
+    if (kind === 'audio' && audio.some((v) => v.id === name)) {
+      key = `${track.storagePrefix}${name}.m3u8`;
+      dirKey = track.storagePrefix;
+    } else if (kind === 'video' && name === 'audio' && standard) {
+      key = `${track.storagePrefix}standard.m3u8`;
+      dirKey = track.storagePrefix;
+    } else if (
+      kind === 'video' &&
+      name.startsWith(SILENT_PREFIX) &&
+      silent.some((v) => v.id === name.slice(SILENT_PREFIX.length))
+    ) {
+      dirKey = `${media.hlsPrefix}silent/`;
+      key = `${dirKey}${name.slice(SILENT_PREFIX.length)}.m3u8`;
+    } else {
+      throw new NotFoundException();
+    }
+    const windowId = Math.floor(Date.now() / 1000 / URL_WINDOW_SECONDS);
+    const cacheKey = `${key}@${windowId}`;
+    const cached = this.cache.get(cacheKey);
+    if (cached) {
+      this.remember(cacheKey, cached);
+      return cached;
+    }
+    let raw: string;
+    try {
+      raw = await this.storage.readText(key);
+    } catch {
+      throw new NotFoundException();
+    }
+    const body = this.pack(await this.signUris(raw, dirKey));
     this.remember(cacheKey, body);
     return body;
   }

@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
+import { deleteDubSourceMedia } from '../dubbing/dub-cleanup';
 import { AccessService } from '../access/access.service';
 import { AuditService } from '../common/audit/audit.service';
 import { paginate } from '../common/dto/pagination-query.dto';
@@ -152,7 +153,12 @@ export class MediaLibraryService {
     const scope = await this.publisherScope(userId, organizationId);
     const base: Prisma.MediaFileWhereInput = {
       AND: [
-        { organizationId, kind: query.kind ?? { in: LIBRARY_KINDS } },
+        {
+          organizationId,
+          kind: query.kind ?? { in: LIBRARY_KINDS },
+          // Enregistrements de doublage : gérés depuis le message, pas dans la médiathèque
+          forDubbing: false,
+        },
         this.visibleWhere(userId, scope),
         ...searchWords(query.search).map((w) => ({
           originalName: { contains: w, mode: 'insensitive' as const },
@@ -220,6 +226,7 @@ export class MediaLibraryService {
         ...librarySelect,
         organizationId: true,
         uploadedById: true,
+        forDubbing: true,
         originalPath: true,
         streamPath: true,
         videoPath: true,
@@ -231,7 +238,11 @@ export class MediaLibraryService {
         documents: { select: { id: true } },
       },
     });
-    if (!media.organizationId || !LIBRARY_KINDS.includes(media.kind)) {
+    if (
+      !media.organizationId ||
+      !LIBRARY_KINDS.includes(media.kind) ||
+      media.forDubbing
+    ) {
       throw new ForbiddenException("Vous n'avez pas accès à ce fichier.");
     }
     const scope = await this.publisherScope(userId, media.organizationId);
@@ -291,7 +302,22 @@ export class MediaLibraryService {
         `Ce fichier est utilisé par ${[...new Set(usedBy)].slice(0, 3).join(', ')}${usedBy.length > 3 ? '…' : ''} : retirez-le d'abord.`,
       );
     }
+    // Doublages du message : enregistrements fournis par l'église (les pistes partent avec le média,
+    // et leurs fichiers avec le dossier hls/)
+    const dubSources = await this.prisma.dubTrack.findMany({
+      where: { mediaId, sourceMediaId: { not: null } },
+      select: { sourceMediaId: true },
+    });
     await this.prisma.mediaFile.delete({ where: { id: mediaId } });
+    await deleteDubSourceMedia(
+      this.prisma,
+      this.storage,
+      dubSources.map((d) => d.sourceMediaId!),
+    ).catch((error: unknown) =>
+      this.logger.warn(
+        `Enregistrements de doublage non supprimés : ${error instanceof Error ? error.message : String(error)}`,
+      ),
+    );
     const keys = [
       media.originalPath,
       media.streamPath,

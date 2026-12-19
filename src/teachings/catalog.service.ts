@@ -21,6 +21,7 @@ import {
   TeachingCountersService,
 } from '../engagement/teaching-counters.service';
 import {
+  DubStatus,
   MediaKind,
   MediaStatus,
   Prisma,
@@ -146,6 +147,11 @@ export const publicTeachingSelect = {
       videoPath: true,
       ...hlsPlaybackSelect,
       ...videoThumbnailSelect,
+      dubTracks: {
+        where: { status: DubStatus.READY, published: true },
+        orderBy: { language: 'asc' },
+        select: { language: true, downloadPath: true, downloadSizeBytes: true },
+      },
       subtitleTracks: {
         where: { published: true },
         orderBy: { language: 'asc' },
@@ -155,6 +161,13 @@ export const publicTeachingSelect = {
   },
   cover: { select: coverImageSelect },
 } satisfies Prisma.TeachingSelect;
+
+export interface DownloadFile {
+  /** Langue du fichier renvoyé (celle demandée si un doublage publié existe, sinon l'original) */
+  language: string | null;
+  downloadUrl: string | null;
+  downloadSize: number | null;
+}
 
 export type PublicTeachingRow = Prisma.TeachingGetPayload<{
   select: typeof publicTeachingSelect;
@@ -228,6 +241,7 @@ export class CatalogService {
         }
       : null;
     const lang = currentLanguage();
+    const playback = withStream ? await this.hls.present(media) : null;
     return {
       ...rest,
       preacher: await presentPreacher(this.storage, preacher),
@@ -263,7 +277,21 @@ export class CatalogService {
         : {}),
       // HLS adaptatif et fichier léger hors-ligne (null tant que le HLS n'est pas prêt) ;
       // les champs ci-dessus restent le repli pour les clients qui ne lisent pas encore le HLS
-      ...(withStream ? await this.hls.present(media) : {}),
+      ...(withStream ? playback : {}),
+      // Versions audio : l'original (mêmes URL que ci-dessus) puis les doublages publiés
+      ...(withStream && playback
+        ? {
+            audioTracks: await this.hls.audioTracks(
+              media,
+              playback,
+              rest.language,
+              Boolean(
+                media?.streamPath || media?.videoPath || media?.hlsMasterPath,
+              ),
+              media?.dubTracks ?? [],
+            ),
+          }
+        : {}),
       // Sous-titres publiés (fr, en) : [] s'il n'y en a pas
       ...(withStream
         ? { subtitles: presentSubtitles(rest.id, media?.subtitleTracks) }
@@ -639,9 +667,64 @@ export class CatalogService {
   async recordDownload(
     teachingId: string,
     who: ListenerIdentity,
-  ): Promise<DownloadResult> {
+    language?: string,
+  ): Promise<DownloadResult & Partial<DownloadFile>> {
     await this.visibleDuration(teachingId);
-    return this.counters.recordDownload(teachingId, who);
+    const counted = await this.counters.recordDownload(teachingId, who);
+    // Sans `language`, la réponse reste celle d'avant (anciennes apps) ; avec, elle indique le fichier de cette langue
+    if (!language) return counted;
+    return { ...counted, ...(await this.downloadFile(teachingId, language)) };
+  }
+
+  /**
+   * Fichier hors ligne de la langue demandée : la version doublée publiée si elle existe, sinon
+   * l'original (`language` indique ce qui est renvoyé). Les statistiques restent celles du message.
+   */
+  private async downloadFile(
+    teachingId: string,
+    language?: string,
+  ): Promise<DownloadFile> {
+    const teaching = await this.prisma.teaching.findUnique({
+      where: { id: teachingId },
+      select: {
+        language: true,
+        media: {
+          select: {
+            downloadPath: true,
+            downloadSizeBytes: true,
+            dubTracks: {
+              where: {
+                status: DubStatus.READY,
+                published: true,
+                downloadPath: { not: null },
+                ...(language ? { language } : {}),
+              },
+              take: 1,
+              select: {
+                language: true,
+                downloadPath: true,
+                downloadSizeBytes: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    const media = teaching?.media;
+    const dub = language ? media?.dubTracks[0] : undefined;
+    const chosen = dub ?? media;
+    return {
+      language: dub
+        ? dub.language
+        : (teaching?.language ?? '').toLowerCase().slice(0, 2) || null,
+      downloadUrl: chosen?.downloadPath
+        ? await this.storage.signedUrl(chosen.downloadPath)
+        : null,
+      downloadSize:
+        chosen?.downloadSizeBytes != null
+          ? Number(chosen.downloadSizeBytes)
+          : null,
+    };
   }
 
   /** Écoute qualifiée seule (sans écoute brute) : ≥ 25 % ou ≥ 10 min, une par jour. */

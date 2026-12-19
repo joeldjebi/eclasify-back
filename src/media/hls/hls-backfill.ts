@@ -47,6 +47,7 @@ export async function backfillHls(
         kind: { in: [MediaKind.AUDIO, MediaKind.VIDEO] },
         status: MediaStatus.READY,
         forTestimony: false, // les témoignages restent en MP4 / m4a
+        forDubbing: false, // enregistrements de doublage : jamais de HLS
         OR: todo,
         id: {
           notIn: seen,

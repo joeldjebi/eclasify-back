@@ -301,7 +301,7 @@ export class MediaProcessorService implements OnApplicationBootstrap {
           ...(thumbnails ?? {}),
           error: null,
           // Lisible en MP4 / m4a dès maintenant ; le HLS suit (« Optimisation en cours »)
-          ...(this.hlsEnabled && !media.forTestimony
+          ...(this.hlsEnabled && !media.forTestimony && !media.forDubbing
             ? { hlsStatus: HlsStatus.PENDING, hlsError: null }
             : {}),
         },
@@ -310,7 +310,7 @@ export class MediaProcessorService implements OnApplicationBootstrap {
         `${isVideo ? 'Vidéo' : 'Audio'} prêt : ${mediaId} (${Math.round(duration)} s)`,
       );
       // HLS avec la même source (pas de nouveau téléchargement) ; un échec n'affecte pas le média
-      if (this.hlsEnabled && !media.forTestimony)
+      if (this.hlsEnabled && !media.forTestimony && !media.forDubbing)
         await this.hls
           .convert(mediaId, { inputPath: input, force: true })
           .catch((error: unknown) =>

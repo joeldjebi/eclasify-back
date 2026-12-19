@@ -234,6 +234,11 @@ export class DownloadDto {
   /** Identifiant d'appareil (fidèle anonyme) : un téléchargement compté par appareil */
   @DeviceIdField()
   deviceId?: string;
+
+  /** Langue audio du fichier voulu (fr, en) : la version doublée si elle existe, sinon l'original */
+  @IsOptional()
+  @IsIn(['fr', 'en'])
+  language?: 'fr' | 'en';
 }
 
 /** Écoute qualifiée (≥ 25 % de la durée ou ≥ 10 min), sans écoute brute. */

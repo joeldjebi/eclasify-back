@@ -67,7 +67,7 @@ function failureMessage(error: unknown): string {
   return (stderr || message || 'Erreur inconnue').slice(-500);
 }
 
-const IMMUTABLE = 'public, max-age=31536000, immutable';
+export const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 interface Probe {
   duration: number;
@@ -123,7 +123,7 @@ async function probeSource(path: string): Promise<Probe> {
   };
 }
 
-async function probeSize(
+export async function probeSize(
   path: string,
 ): Promise<{ width: number; height: number; fps: number }> {
   const { stdout } = await runLowPriority('ffprobe', [
@@ -151,7 +151,7 @@ async function probeSize(
  * l'encodeur AAC natif et `-profile:a aac_he` « réussit » en produisant un fichier invalide
  * (0 canal, 96 kHz) : on ne publie jamais une variante dans cet état.
  */
-async function assertAudioReadable(playlist: string, id: string) {
+export async function assertAudioReadable(playlist: string, id: string) {
   const { stdout } = await runLowPriority('ffprobe', [
     '-v',
     'error',
@@ -176,7 +176,7 @@ async function assertAudioReadable(playlist: string, id: string) {
 }
 
 /** Exécute `fn` sur chaque élément, `limit` à la fois (envois vers le stockage). */
-async function mapLimit<T>(
+export async function mapLimit<T>(
   items: T[],
   limit: number,
   fn: (item: T) => Promise<void>,

@@ -460,6 +460,11 @@ class EnvironmentVariables {
   @Min(0)
   SUBTITLES_AUTO_MAX_AGE_DAYS: number = 3;
 
+  // ── Doublage humain (piste audio fournie par l'église, voir docs/doublage.md) ──
+  /** Actif par défaut ; la fonction reste indisponible (enabled=false) si ffmpeg est absent */
+  @IsBoolean()
+  DUBBING_ENABLED: boolean = true;
+
   // ── Partages et classements ──
   /** Adresse publique des liens de partage (sans « / » final) ; par défaut PUBLIC_API_URL + « /s » */
   @IsOptional()
@@ -595,6 +600,9 @@ export function validateEnv(config: Record<string, unknown>): Env {
   }
   if (typeof cleaned.SUBTITLES_ENABLED === 'string') {
     cleaned.SUBTITLES_ENABLED = cleaned.SUBTITLES_ENABLED === 'true';
+  }
+  if (typeof cleaned.DUBBING_ENABLED === 'string') {
+    cleaned.DUBBING_ENABLED = cleaned.DUBBING_ENABLED === 'true';
   }
   if (typeof cleaned.HLS_ENABLED === 'string') {
     cleaned.HLS_ENABLED = cleaned.HLS_ENABLED === 'true';
