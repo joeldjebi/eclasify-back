@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AuditService } from '../../common/audit/audit.service';
+import { canAutoPublish } from '../../common/utils/auto-moderation';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import {
   IntercessionEndReason,
@@ -87,7 +88,10 @@ export class PrayerTestimonyService {
         id: true,
         status: true,
         user: { select: { firstName: true } },
-        testimony: { select: { id: true, status: true, publicConsent: true } },
+        country: { select: { testimonyAutoPublish: true } },
+        testimony: {
+          select: { id: true, status: true, publicConsent: true, text: true },
+        },
       },
     });
     if (!r) throw new NotFoundException('Demande de prière introuvable.');
@@ -132,6 +136,10 @@ export class PrayerTestimonyService {
         intercessor: { select: { userId: true, status: true } },
       },
     });
+    // Public : publié tout de suite si le pays le permet et que le texte passe les filtres
+    const autoPublished =
+      dto.publicConsent &&
+      canAutoPublish(r.country?.testimonyAutoPublish, dto.text);
     let created: MineRow;
     try {
       created = await this.prisma.prayerTestimony.create({
@@ -142,6 +150,9 @@ export class PrayerTestimonyService {
           anonymous: dto.anonymous,
           thanksNote: dto.thanksNote?.trim() || null,
           publicConsent: dto.publicConsent,
+          ...(autoPublished
+            ? { status: TestimonyStatus.APPROVED, moderatedAt: new Date() }
+            : {}),
           intercessors: {
             create: [...new Set(commitments.map((c) => c.intercessorId))].map(
               (intercessorId) => ({ intercessorId }),
@@ -166,7 +177,7 @@ export class PrayerTestimonyService {
       action: 'prayer_testimony.create',
       entityType: 'prayer_testimony',
       entityId: created.id,
-      data: { publicConsent: dto.publicConsent },
+      data: { publicConsent: dto.publicConsent, autoPublished },
     });
     // Un push par intercesseur actif : la route ouvre son propre engagement
     for (const c of commitments) {
@@ -193,7 +204,9 @@ export class PrayerTestimonyService {
     requestId: string,
     dto: UpdatePrayerTestimonyDto,
   ) {
-    const current = await this.mineOrFail(user.id, requestId);
+    const r = await this.ownAnswered(user.id, requestId);
+    if (!r.testimony) throw new NotFoundException('Témoignage introuvable.');
+    const current = r.testimony;
     if (current.publicConsent && current.status === TestimonyStatus.APPROVED) {
       throw new ConflictException(
         'Ce témoignage est publié : il ne peut plus être modifié. Vous pouvez le supprimer.',
@@ -216,11 +229,20 @@ export class PrayerTestimonyService {
     if (dto.thanksNote !== undefined)
       data.thanksNote = dto.thanksNote?.trim() || null;
     if (dto.publicConsent !== undefined) data.publicConsent = dto.publicConsent;
-    // Nouveau texte ou nouveau consentement : retour en attente de validation
+    // Nouveau texte ou nouveau consentement : publié tout de suite s'il passe les filtres,
+    // sinon en attente de validation. Un témoignage refusé par le Super Admin lui revient.
     if (consent) {
-      data.status = TestimonyStatus.PENDING;
+      const auto =
+        !(
+          current.publicConsent && current.status === TestimonyStatus.REJECTED
+        ) &&
+        canAutoPublish(
+          r.country?.testimonyAutoPublish,
+          dto.text ?? current.text,
+        );
+      data.status = auto ? TestimonyStatus.APPROVED : TestimonyStatus.PENDING;
       data.rejectionReason = null;
-      data.moderatedAt = null;
+      data.moderatedAt = auto ? new Date() : null;
       data.moderatedBy = { disconnect: true };
     }
     const updated = await this.prisma.prayerTestimony.update({

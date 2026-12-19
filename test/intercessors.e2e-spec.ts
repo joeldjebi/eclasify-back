@@ -30,6 +30,7 @@ describe('Intercesseurs (e2e)', () => {
     intercessorsPerRequestMax: number;
     requestsPerIntercessorMax: number;
     prayerDeleteCooldownDays: number;
+    wallAutoPublish: boolean;
   };
   let org: { id: string };
   const users: Record<string, { id: string; token: string; phone: string }> =
@@ -131,8 +132,15 @@ describe('Intercesseurs (e2e)', () => {
       intercessorsPerRequestMax: country.intercessorsPerRequestMax,
       requestsPerIntercessorMax: country.requestsPerIntercessorMax,
       prayerDeleteCooldownDays: country.prayerDeleteCooldownDays,
+      wallAutoPublish: country.wallAutoPublish,
     };
     await setLimits(10, 15);
+    // Mur sans église : validation manuelle du Super Admin pour les parcours de modération ;
+    // la publication automatique est testée à part (fin du groupe « Mur de prière »)
+    await prisma.country.update({
+      where: { id: countryId },
+      data: { wallAutoPublish: false },
+    });
 
     for (const [k, n] of [
       ['pastor', 'Paul'],
@@ -153,6 +161,8 @@ describe('Intercesseurs (e2e)', () => {
       ['e', 'Esther'],
       ['g', 'Gad'],
       ['pending', 'Pierre'],
+      ['w1', 'Wilfried'],
+      ['w2', 'Wendy'],
     ])
       await makeUser(k, n);
     await makeUser('nocountry', 'Nina', false);
@@ -1534,6 +1544,45 @@ describe('Intercesseurs (e2e)', () => {
       expect(await prisma.prayerWallPost.count({ where: { id: postId } })).toBe(
         0,
       );
+    });
+
+    describe('publication automatique (réglage du pays par le Super Admin)', () => {
+      const setAuto = (value: boolean) =>
+        prisma.country.update({
+          where: { id: countryId },
+          data: { wallAutoPublish: value },
+        });
+      afterAll(() => setAuto(false));
+
+      it('activée : un résumé sans lien ni numéro est publié tout de suite', async () => {
+        await setAuto(true);
+        const res = await send('w1', {
+          shareOnWall: true,
+          wallText: 'Priez pour la guérison de ma mère',
+        }).expect(201);
+        expect(res.body.wallPost.status).toBe('APPROVED');
+        expect(
+          ids(await wall({ scope: 'intercessors', limit: '50' })),
+        ).toContain(res.body.wallPost.id);
+      });
+
+      it('activée, mais un lien : en attente du Super Admin', async () => {
+        await setAuto(true);
+        const res = await send('w2', {
+          shareOnWall: true,
+          wallText: 'Priez pour moi, voir www.gagner.biz',
+        }).expect(201);
+        expect(res.body.wallPost.status).toBe('PENDING');
+      });
+
+      it('désactivée : en attente, même sans filtre déclenché', async () => {
+        await setAuto(false);
+        const res = await send('w2', {
+          shareOnWall: true,
+          wallText: 'Priez pour la guérison de mon père',
+        }).expect(201);
+        expect(res.body.wallPost.status).toBe('PENDING');
+      });
     });
   });
 });

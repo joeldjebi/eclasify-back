@@ -35,6 +35,9 @@ model Country {
   // Intercesseurs : limites réglées par le Super Admin
   intercessorsPerRequestMax  Int                @default(10) @map("intercessors_per_request_max") // intercesseurs actifs par demande
   prayerDeleteCooldownDays   Int                @default(7) @map("prayer_delete_cooldown_days") // jours sans nouvelle demande après suppression d'un sujet porté (0 = désactivé)
+  // Publication automatique (filtres : liens, téléphone, e-mail, mots blessants) ; false = validation manuelle du Super Admin
+  testimonyAutoPublish       Boolean            @default(true) @map("testimony_auto_publish") // témoignages d'exaucement publics
+  wallAutoPublish            Boolean            @default(true) @map("wall_auto_publish") // publications du mur sans église
   requestsPerIntercessorMax  Int                @default(15) @map("requests_per_intercessor_max") // engagements actifs par intercesseur
   suggestedAmounts           Decimal[]          @map("suggested_amounts") @db.Decimal(18, 2)
   minAmount                  Decimal            @map("min_amount") @db.Decimal(18, 2)

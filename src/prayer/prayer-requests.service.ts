@@ -11,11 +11,13 @@ import { randomUUID } from 'node:crypto';
 import { AuditService } from '../common/audit/audit.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { AppLanguage, translated } from '../common/i18n/language';
+import { canAutoPublish } from '../common/utils/auto-moderation';
 import {
   IntercessionEndReason,
   IntercessionStatus,
   PrayerStatus,
   PrayerVisibility,
+  PrayerWallStatus,
   Prisma,
   VerificationStatus,
 } from '../generated/prisma/client';
@@ -333,6 +335,23 @@ export class PrayerRequestsService {
       }
     }
 
+    // Mur sans église : publié tout de suite si le pays le permet et que le résumé passe les
+    // filtres ; sinon en attente du Super Admin. Avec une église, c'est elle qui valide.
+    const wallAutoPublished =
+      !!wallText &&
+      !org &&
+      canAutoPublish(
+        countryId
+          ? (
+              await this.prisma.country.findUnique({
+                where: { id: countryId },
+                select: { wallAutoPublish: true },
+              })
+            )?.wallAutoPublish
+          : undefined,
+        wallText,
+      );
+
     const id = randomUUID();
     const textEnc = this.crypto.encryptText(id, dto.text);
     const since = new Date(Date.now() - PRAYER_DAILY_WINDOW_MS);
@@ -376,6 +395,12 @@ export class PrayerRequestsService {
               requestId: id,
               text: wallText,
               anonymous: dto.wallAnonymous ?? dto.anonymous,
+              ...(wallAutoPublished
+                ? {
+                    status: PrayerWallStatus.APPROVED,
+                    moderatedAt: new Date(),
+                  }
+                : {}),
             },
             select: { id: true, status: true },
           })
@@ -392,6 +417,7 @@ export class PrayerRequestsService {
         organizationId: org?.id ?? null,
         toIntercessors,
         visibility: dto.visibility,
+        ...(created.wallPost ? { wallAutoPublished } : {}),
       },
     });
     if (org) {

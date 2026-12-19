@@ -254,6 +254,19 @@ export class CreateCountryDto {
   @Max(90)
   prayerDeleteCooldownDays?: number;
 
+  /**
+   * Témoignages d'exaucement publics publiés tout de suite s'ils passent les filtres (liens,
+   * téléphone, e-mail, mots blessants) ; false = validation du Super Admin. true par défaut
+   */
+  @IsOptional()
+  @IsBoolean()
+  testimonyAutoPublish?: boolean;
+
+  /** Publications du mur sans église publiées tout de suite (mêmes filtres) ; true par défaut */
+  @IsOptional()
+  @IsBoolean()
+  wallAutoPublish?: boolean;
+
   /** Pays ouvert aux inscriptions et paiements */
   @IsOptional()
   @IsBoolean()

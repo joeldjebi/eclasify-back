@@ -25,7 +25,10 @@ describe('Témoignages d’exaucement (e2e)', () => {
 
   let superAdmin: string;
   let countryId: string;
-  let originalLimits: { intercessorsPerRequestMax: number };
+  let originalLimits: {
+    intercessorsPerRequestMax: number;
+    testimonyAutoPublish: boolean;
+  };
   const users: Record<string, { id: string; token: string }> = {};
   const createdUserIds: string[] = [];
   const profileIds: Record<string, string> = {};
@@ -118,16 +121,22 @@ describe('Témoignages d’exaucement (e2e)', () => {
     countryId = country.id;
     originalLimits = {
       intercessorsPerRequestMax: country.intercessorsPerRequestMax,
+      testimonyAutoPublish: country.testimonyAutoPublish,
     };
+    // Validation manuelle du Super Admin pour les parcours de modération ci-dessous ;
+    // la publication automatique a son propre groupe en fin de fichier
     await prisma.country.update({
       where: { id: countryId },
-      data: { intercessorsPerRequestMax: 10 },
+      data: { intercessorsPerRequestMax: 10, testimonyAutoPublish: false },
     });
     for (const [k, n] of [
       ['o1', 'Marie'],
       ['o2', 'Nadia'],
       ['o3', 'Olive'],
       ['o4', 'Pauline'],
+      ['o5', 'Sarah'],
+      ['o6', 'Tina'],
+      ['o7', 'Ursule'],
       ['ia', 'Abel'],
       ['ib', 'Boaz'],
       ['ic', 'Cyrus'],
@@ -712,6 +721,67 @@ describe('Témoignages d’exaucement (e2e)', () => {
       expect(
         res.body.prayerTestimonies.byStatus.APPROVED,
       ).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  describe('Publication automatique (réglage du pays par le Super Admin)', () => {
+    const CLEAN = 'Dieu a gueri ma mere, merci a tous les intercesseurs.';
+    const setAuto = (value: boolean) =>
+      prisma.country.update({
+        where: { id: countryId },
+        data: { testimonyAutoPublish: value },
+      });
+    const answer = async (key: string, text: string) => {
+      const req = await sendRequest(key);
+      await commit('ia', req);
+      const res = await api()
+        .post(`/api/v1/me/prayer-requests/${req}/answered`)
+        .set(bearer(t(key)))
+        .send({ testimony: testimonyBody({ text }) })
+        .expect(200);
+      return res.body.testimony as { id: string; status: string };
+    };
+    afterAll(() => setAuto(false));
+
+    it('activée : un témoignage sans lien, numéro ni mot blessant est publié tout de suite', async () => {
+      await setAuto(true);
+      const tm = await answer('o5', CLEAN);
+      expect(tm.status).toBe('APPROVED');
+      const home = await api()
+        .get('/api/v1/intercessors/highlights')
+        .expect(200);
+      expect(home.body.testimonies.map((i: { id: string }) => i.id)).toContain(
+        tm.id,
+      );
+      const log = await prisma.auditLog.findFirst({
+        where: { action: 'prayer_testimony.create', entityId: tm.id },
+      });
+      expect(log?.data).toMatchObject({ autoPublished: true });
+    });
+
+    it('activée, mais un numéro de téléphone : en attente du Super Admin', async () => {
+      await setAuto(true);
+      const tm = await answer(
+        'o6',
+        'Dieu a repondu ! Appelez-moi au 07 07 12 34 56 pour en parler.',
+      );
+      expect(tm.status).toBe('PENDING');
+      const home = await api()
+        .get('/api/v1/intercessors/highlights')
+        .expect(200);
+      expect(
+        home.body.testimonies.map((i: { id: string }) => i.id),
+      ).not.toContain(tm.id);
+    });
+
+    it('désactivée par le Super Admin : en attente, même sans filtre déclenché', async () => {
+      await api()
+        .patch(`/api/v1/admin/countries/${countryId}`)
+        .set(bearer(superAdmin))
+        .send({ testimonyAutoPublish: false })
+        .expect(200);
+      const tm = await answer('o7', CLEAN);
+      expect(tm.status).toBe('PENDING');
     });
   });
 });
