@@ -15,7 +15,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
-import { TestimonyStatus } from '../../generated/prisma/client';
+import {
+  TestimonyFormat,
+  TestimonyStatus,
+} from '../../generated/prisma/client';
 import { cleanPrayerText } from '../prayer-rules';
 import {
   PT_REASON_MAX,
@@ -37,7 +40,15 @@ const trimmed = () =>
     typeof value === 'string' ? value.trim() : value,
   );
 
+/** Le texte est obligatoire à l'écrit ; avec une note vocale ou une vidéo, il est facultatif. */
+const textRequired = (o: { format?: TestimonyFormat; text?: unknown }) =>
+  !isMediaFormat(o.format) || (typeof o.text === 'string' && o.text !== '');
+
+export const isMediaFormat = (f: TestimonyFormat | undefined) =>
+  f === TestimonyFormat.VOICE || f === TestimonyFormat.VIDEO;
+
 export class CreatePrayerTestimonyDto {
+  @ValidateIf(textRequired)
   @cleaned()
   @IsString()
   @MinLength(PT_TEXT_MIN, {
@@ -46,7 +57,7 @@ export class CreatePrayerTestimonyDto {
   @MaxLength(PT_TEXT_MAX, {
     message: `Votre témoignage ne peut pas dépasser ${PT_TEXT_MAX} caractères.`,
   })
-  text!: string;
+  text?: string;
 
   @IsBoolean()
   anonymous!: boolean;
@@ -64,10 +75,30 @@ export class CreatePrayerTestimonyDto {
   /** Accepte que le témoignage apparaisse sur la page publique des intercesseurs qui ont prié */
   @IsBoolean()
   publicConsent!: boolean;
+
+  /**
+   * TEXT (par défaut), VOICE (note vocale) ou VIDEO. Avec VOICE ou VIDEO : `mediaId` (envoyé par
+   * POST /testimonies/media), `consentMedia: true`, pas d'anonymat ; le texte devient facultatif.
+   */
+  @IsOptional()
+  @upper()
+  @IsEnum(TestimonyFormat)
+  format?: TestimonyFormat;
+
+  /** Fichier envoyé par POST /testimonies/media (voix et vidéo) */
+  @IsOptional()
+  @IsUUID()
+  mediaId?: string;
+
+  /** « Ma voix / mon visage pourra être entendu(e) / vu(e) par les intercesseurs, et par les fidèles si le témoignage est publié » */
+  @IsOptional()
+  @IsBoolean()
+  consentMedia?: boolean;
 }
 
 export class UpdatePrayerTestimonyDto {
   @IsOptional()
+  @ValidateIf(textRequired)
   @cleaned()
   @IsString()
   @MinLength(PT_TEXT_MIN, {
@@ -94,6 +125,25 @@ export class UpdatePrayerTestimonyDto {
   @IsOptional()
   @IsBoolean()
   publicConsent?: boolean;
+
+  /**
+   * TEXT (par défaut), VOICE (note vocale) ou VIDEO. Avec VOICE ou VIDEO : `mediaId` (envoyé par
+   * POST /testimonies/media), `consentMedia: true`, pas d'anonymat ; le texte devient facultatif.
+   */
+  @IsOptional()
+  @upper()
+  @IsEnum(TestimonyFormat)
+  format?: TestimonyFormat;
+
+  /** Fichier envoyé par POST /testimonies/media (voix et vidéo) */
+  @IsOptional()
+  @IsUUID()
+  mediaId?: string;
+
+  /** « Ma voix / mon visage pourra être entendu(e) / vu(e) par les intercesseurs, et par les fidèles si le témoignage est publié » */
+  @IsOptional()
+  @IsBoolean()
+  consentMedia?: boolean;
 }
 
 /** Corps facultatif de POST /me/prayer-requests/:id/answered */

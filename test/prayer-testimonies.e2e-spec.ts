@@ -1,10 +1,15 @@
 import { INestApplication } from '@nestjs/common';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { TokenService } from '../src/auth/token.service';
+import { MediaProcessorService } from '../src/media/media-processor.service';
 import { PrayerRetentionService } from '../src/prayer/prayer-retention.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { PushNotifyService } from '../src/push/push-notify.service';
@@ -137,6 +142,8 @@ describe('Témoignages d’exaucement (e2e)', () => {
       ['o5', 'Sarah'],
       ['o6', 'Tina'],
       ['o7', 'Ursule'],
+      ['v1', 'Vanessa'],
+      ['v2', 'Victor'],
       ['ia', 'Abel'],
       ['ib', 'Boaz'],
       ['ic', 'Cyrus'],
@@ -170,6 +177,9 @@ describe('Témoignages d’exaucement (e2e)', () => {
       });
       await prisma.refreshToken.deleteMany({
         where: { userId: { in: createdUserIds } },
+      });
+      await prisma.mediaFile.deleteMany({
+        where: { uploadedById: { in: createdUserIds } },
       });
       await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
     } catch (error) {
@@ -396,6 +406,8 @@ describe('Témoignages d’exaucement (e2e)', () => {
       expect(res.body.testimonies.items[0]).toEqual({
         id: testimonyMain,
         text: `${TEXT} Plus de details.`,
+        format: 'TEXT',
+        media: null,
         displayName: 'Marie',
         createdAt: expect.any(String),
       });
@@ -421,6 +433,8 @@ describe('Témoignages d’exaucement (e2e)', () => {
       ).toEqual({
         id: testimonyMain,
         text: `${TEXT} Plus de details.`,
+        format: 'TEXT',
+        media: null,
         displayName: 'Marie',
         createdAt: expect.any(String),
         intercessorsCount: 1,
@@ -782,6 +796,220 @@ describe('Témoignages d’exaucement (e2e)', () => {
         .expect(200);
       const tm = await answer('o7', CLEAN);
       expect(tm.status).toBe('PENDING');
+    });
+  });
+  describe('Note vocale et vidéo', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'eclesify-ptm-'));
+    const voiceFile = join(dir, 'voix.m4a');
+    let processor: MediaProcessorService;
+
+    const upload = (key: string, format = 'VOICE') =>
+      api()
+        .post('/api/v1/testimonies/media')
+        .set(bearer(t(key)))
+        .field('format', format)
+        .attach('file', readFileSync(voiceFile), {
+          filename: 'voix.m4a',
+          contentType: 'audio/mp4',
+        })
+        .expect(201)
+        .then((r) => r.body.id as string);
+
+    const answered = async (key: string) => {
+      const req = await sendRequest(key);
+      await commit('ia', req);
+      return req;
+    };
+
+    const voiceBody = (mediaId: string, over: Record<string, unknown> = {}) =>
+      testimonyBody({
+        text: undefined,
+        format: 'VOICE',
+        mediaId,
+        consentMedia: true,
+        ...over,
+      });
+
+    beforeAll(() => {
+      processor = app.get(MediaProcessorService);
+      execFileSync('ffmpeg', [
+        '-y',
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=3',
+        '-c:a',
+        'aac',
+        voiceFile,
+      ]);
+    });
+    afterAll(async () => {
+      await processor.whenIdle();
+      rmSync(dir, { recursive: true, force: true });
+      await prisma.country.update({
+        where: { id: countryId },
+        data: { testimonyAutoPublish: false },
+      });
+    });
+
+    it('refuse sans fichier, sans consentement, en anonyme, ou un fichier joint à l’écrit', async () => {
+      const req = await answered('v1');
+      const mediaId = await upload('v1');
+      const post = (body: object) =>
+        api()
+          .post(`/api/v1/me/prayer-requests/${req}/answered`)
+          .set(bearer(t('v1')))
+          .send({ testimony: body })
+          .expect(400);
+      await post(voiceBody(mediaId, { mediaId: undefined }));
+      await post(voiceBody(mediaId, { consentMedia: false }));
+      await post(voiceBody(mediaId, { anonymous: true }));
+      await post(testimonyBody({ mediaId }));
+      // Rien n'a changé : la demande n'est pas marquée exaucée
+      const detail = await api()
+        .get(`/api/v1/me/prayer-requests/${req}`)
+        .set(bearer(t('v1')))
+        .expect(200);
+      expect(detail.body.status).not.toBe('ANSWERED');
+      // Le fichier d'un autre fidèle est introuvable
+      await api()
+        .post(`/api/v1/me/prayer-requests/${req}/answered`)
+        .set(bearer(t('v2')))
+        .send({ testimony: voiceBody(mediaId) })
+        .expect(404);
+    });
+
+    it('voix : jamais publiée automatiquement ; le fidèle, l’intercesseur et le Super Admin l’écoutent ; publiée après approbation', async () => {
+      await prisma.country.update({
+        where: { id: countryId },
+        data: { testimonyAutoPublish: true },
+      });
+      const req = await answered('v2');
+      const mediaId = await upload('v2');
+      const res = await api()
+        .post(`/api/v1/me/prayer-requests/${req}/answered`)
+        .set(bearer(t('v2')))
+        .send({ testimony: voiceBody(mediaId) })
+        .expect(200);
+      const tm = res.body.testimony as {
+        id: string;
+        status: string;
+        format: string;
+        text: string;
+      };
+      expect(tm).toMatchObject({
+        status: 'PENDING',
+        format: 'VOICE',
+        text: '',
+      });
+      await processor.whenIdle();
+
+      const mine = await api()
+        .get(`/api/v1/me/prayer-requests/${req}`)
+        .set(bearer(t('v2')))
+        .expect(200);
+      expect(mine.body.testimony.media).toMatchObject({
+        id: mediaId,
+        format: 'VOICE',
+        status: 'READY',
+      });
+      expect(mine.body.testimony.media.url).toEqual(expect.any(String));
+
+      const commitments = await myCommitments('ia');
+      const c = commitments.body.items.find(
+        (i: { request: { id: string } | null }) => i.request?.id === req,
+      );
+      expect(c.request.testimony).toMatchObject({ format: 'VOICE' });
+      expect(c.request.testimony.media.url).toEqual(expect.any(String));
+
+      const admin = await api()
+        .get('/api/v1/admin/prayer-testimonies?status=PENDING&limit=100')
+        .set(bearer(superAdmin))
+        .expect(200);
+      const row = admin.body.items.find((i: { id: string }) => i.id === tm.id);
+      expect(row).toMatchObject({ format: 'VOICE' });
+      expect(row.media.url).toEqual(expect.any(String));
+
+      await api()
+        .patch(`/api/v1/admin/prayer-testimonies/${tm.id}/moderation`)
+        .set(bearer(superAdmin))
+        .send({ status: 'APPROVED' })
+        .expect(200);
+      const home = await api()
+        .get('/api/v1/intercessors/highlights')
+        .expect(200);
+      const item = home.body.testimonies.find(
+        (i: { id: string }) => i.id === tm.id,
+      );
+      expect(item).toMatchObject({ format: 'VOICE', displayName: 'Victor' });
+      expect(item.media.url).toEqual(expect.any(String));
+    });
+
+    it('un fichier déjà joint ne peut pas l’être à un second témoignage', async () => {
+      const used = await prisma.prayerTestimony.findFirstOrThrow({
+        where: { userId: users.v2.id, mediaId: { not: null } },
+        select: { mediaId: true },
+      });
+      const req = await answered('v2');
+      await api()
+        .post(`/api/v1/me/prayer-requests/${req}/answered`)
+        .set(bearer(t('v2')))
+        .send({ testimony: voiceBody(used.mediaId!) })
+        .expect(400);
+    });
+
+    it('retour à l’écrit : texte exigé, le fichier est supprimé ; supprimer le témoignage supprime sa voix', async () => {
+      const req = await answered('v1');
+      const first = await upload('v1');
+      await api()
+        .post(`/api/v1/me/prayer-requests/${req}/answered`)
+        .set(bearer(t('v1')))
+        .send({ testimony: voiceBody(first, { publicConsent: false }) })
+        .expect(200);
+      // Nouvel enregistrement : l'ancien fichier part
+      const second = await upload('v1');
+      await api()
+        .patch(`/api/v1/me/prayer-requests/${req}/testimony`)
+        .set(bearer(t('v1')))
+        .send({ format: 'VOICE', mediaId: second, consentMedia: true })
+        .expect(200);
+      expect(
+        await prisma.mediaFile.findUnique({ where: { id: first } }),
+      ).toBeNull();
+      await api()
+        .patch(`/api/v1/me/prayer-requests/${req}/testimony`)
+        .set(bearer(t('v1')))
+        .send({ format: 'TEXT' })
+        .expect(400);
+      const text = await api()
+        .patch(`/api/v1/me/prayer-requests/${req}/testimony`)
+        .set(bearer(t('v1')))
+        .send({ format: 'TEXT', text: TEXT })
+        .expect(200);
+      expect(text.body).toMatchObject({
+        format: 'TEXT',
+        media: null,
+        text: TEXT,
+      });
+      expect(
+        await prisma.mediaFile.findUnique({ where: { id: second } }),
+      ).toBeNull();
+
+      const third = await upload('v1');
+      await api()
+        .patch(`/api/v1/me/prayer-requests/${req}/testimony`)
+        .set(bearer(t('v1')))
+        .send({ format: 'VOICE', mediaId: third, consentMedia: true })
+        .expect(200);
+      await api()
+        .delete(`/api/v1/me/prayer-requests/${req}/testimony`)
+        .set(bearer(t('v1')))
+        .expect(200);
+      expect(
+        await prisma.mediaFile.findUnique({ where: { id: third } }),
+      ).toBeNull();
     });
   });
 });

@@ -7,6 +7,10 @@ import { AuditService } from '../../common/audit/audit.service';
 import { paginate } from '../../common/dto/pagination-query.dto';
 import { Prisma, TestimonyStatus } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  TestimonyMediaService,
+  testimonyMediaSelect,
+} from '../../testimonies/testimony-media.service';
 import { prayerDisplayName } from '../prayer-rules';
 import {
   AdminPrayerTestimoniesQueryDto,
@@ -18,6 +22,8 @@ const adminSelect = {
   id: true,
   text: true, // le texte du TÉMOIGNAGE (destiné à être public) ; jamais celui de la demande
   anonymous: true,
+  format: true,
+  media: { select: testimonyMediaSelect },
   status: true,
   rejectionReason: true,
   isHidden: true,
@@ -40,9 +46,15 @@ type AdminRow = Prisma.PrayerTestimonyGetPayload<{
   select: typeof adminSelect;
 }>;
 
-const present = (t: AdminRow) => ({
+const present = (
+  t: AdminRow,
+  media: Awaited<ReturnType<TestimonyMediaService['presentMedia']>>,
+) => ({
   id: t.id,
   text: t.text,
+  // Voix ou vidéo : le Super Admin l'écoute / la regarde avant de publier
+  format: t.format,
+  media,
   anonymous: t.anonymous,
   displayName: prayerDisplayName(t.user.firstName, t.anonymous),
   status: t.status,
@@ -64,7 +76,12 @@ export class PrayerTestimonyAdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly media: TestimonyMediaService,
   ) {}
+
+  private async view(t: AdminRow) {
+    return present(t, await this.media.presentMedia(t.media));
+  }
 
   async list(query: AdminPrayerTestimoniesQueryDto) {
     // Sans consentement, un témoignage n'est jamais public : il n'est pas modéré
@@ -85,7 +102,7 @@ export class PrayerTestimonyAdminService {
       this.prisma.prayerTestimony.count({ where }),
     ]);
     return {
-      items: rows.map(present),
+      items: await Promise.all(rows.map((t) => this.view(t))),
       total,
       page: query.page,
       limit: query.limit,
@@ -123,7 +140,7 @@ export class PrayerTestimonyAdminService {
       entityId: id,
       data: dto.reason ? { reason: dto.reason } : undefined,
     });
-    return present(updated);
+    return this.view(updated);
   }
 
   /** Masquer (motif obligatoire) ou rétablir un témoignage approuvé. */
@@ -166,6 +183,6 @@ export class PrayerTestimonyAdminService {
       entityId: id,
       data: dto.reason ? { reason: dto.reason } : undefined,
     });
-    return present(updated);
+    return this.view(updated);
   }
 }

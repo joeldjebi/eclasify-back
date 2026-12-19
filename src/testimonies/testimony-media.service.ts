@@ -170,6 +170,49 @@ export class TestimonyMediaService {
     };
   }
 
+  /**
+   * Contrôle le fichier joint à un témoignage (prédication ou exaucement) : envoyé par ce fidèle,
+   * du bon type, pas en échec, pas déjà joint à un autre témoignage. [owner] : le témoignage
+   * en cours de modification (son propre fichier reste accepté).
+   */
+  async assertAttachable(
+    userId: string,
+    format: TestimonyMediaFormat,
+    mediaId: string,
+    owner: { testimonyId?: string; prayerTestimonyId?: string } = {},
+  ) {
+    const media = await this.prisma.mediaFile.findFirst({
+      where: { id: mediaId, uploadedById: userId, forTestimony: true },
+      select: {
+        id: true,
+        kind: true,
+        status: true,
+        testimonies: { select: { id: true } },
+        prayerTestimony: { select: { id: true } },
+      },
+    });
+    if (!media) throw new NotFoundException('Fichier introuvable.');
+    if (media.kind !== kindOf(format)) {
+      throw new BadRequestException(
+        'Le fichier envoyé ne correspond pas au format choisi.',
+      );
+    }
+    if (media.status === MediaStatus.FAILED) {
+      throw new BadRequestException(
+        'Ce fichier n’a pas pu être traité. Enregistrez-le de nouveau puis réessayez.',
+      );
+    }
+    const elsewhere =
+      media.testimonies.some((t) => t.id !== owner.testimonyId) ||
+      (media.prayerTestimony !== null &&
+        media.prayerTestimony.id !== owner.prayerTestimonyId);
+    if (elsewhere) {
+      throw new BadRequestException(
+        'Ce fichier est déjà joint à un autre témoignage.',
+      );
+    }
+  }
+
   /** État du traitement d'un de ses fichiers (PROCESSING, READY, FAILED). */
   async status(user: AuthUser, id: string) {
     const media = await this.prisma.mediaFile.findFirst({

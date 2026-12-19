@@ -2,11 +2,17 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { searchWords } from '../../common/dto/sort-query';
 import { AppLanguage } from '../../common/i18n/language';
 import {
+  MediaStatus,
   Prisma,
+  TestimonyFormat,
   TestimonyStatus,
   VerificationStatus,
 } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  TestimonyMediaService,
+  testimonyMediaSelect,
+} from '../../testimonies/testimony-media.service';
 import { IntercessorProfileService } from '../intercession/intercessor-profile.service';
 import { prayerDisplayName } from '../prayer-rules';
 import {
@@ -40,6 +46,11 @@ const publicTestimony: Prisma.PrayerTestimonyWhereInput = {
   publicConsent: true,
   status: TestimonyStatus.APPROVED,
   isHidden: false,
+  // Voix ou vidéo : seulement une fois prête (sinon une carte vide)
+  OR: [
+    { format: TestimonyFormat.TEXT },
+    { media: { status: MediaStatus.READY } },
+  ],
 };
 
 /** Page publique et annuaire des intercesseurs validés (aucune donnée de demande). */
@@ -48,6 +59,7 @@ export class IntercessorPublicService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly profiles: IntercessorProfileService,
+    private readonly media: TestimonyMediaService,
   ) {}
 
   /**
@@ -120,6 +132,8 @@ export class IntercessorPublicService {
         id: true,
         text: true,
         anonymous: true,
+        format: true,
+        media: { select: testimonyMediaSelect },
         createdAt: true,
         user: { select: { firstName: true } },
       },
@@ -129,12 +143,16 @@ export class IntercessorPublicService {
     });
     const page = rows.slice(0, query.limit);
     return {
-      items: page.map((t) => ({
-        id: t.id,
-        text: t.text,
-        displayName: prayerDisplayName(t.user.firstName, t.anonymous, lang),
-        createdAt: t.createdAt,
-      })),
+      items: await Promise.all(
+        page.map(async (t) => ({
+          id: t.id,
+          text: t.text,
+          format: t.format,
+          media: await this.media.presentMedia(t.media),
+          displayName: prayerDisplayName(t.user.firstName, t.anonymous, lang),
+          createdAt: t.createdAt,
+        })),
+      ),
       nextCursor:
         rows.length > query.limit ? (page[page.length - 1]?.id ?? null) : null,
     };
@@ -183,6 +201,8 @@ export class IntercessorPublicService {
           id: true,
           text: true,
           anonymous: true,
+          format: true,
+          media: { select: testimonyMediaSelect },
           createdAt: true,
           user: { select: { firstName: true } },
           _count: { select: { intercessors: true } },
@@ -193,13 +213,17 @@ export class IntercessorPublicService {
     ]);
     return {
       intercessors: { total, items: faces },
-      testimonies: rows.map((t) => ({
-        id: t.id,
-        text: t.text,
-        displayName: prayerDisplayName(t.user.firstName, t.anonymous, lang),
-        createdAt: t.createdAt,
-        intercessorsCount: t._count.intercessors,
-      })),
+      testimonies: await Promise.all(
+        rows.map(async (t) => ({
+          id: t.id,
+          text: t.text,
+          format: t.format,
+          media: await this.media.presentMedia(t.media),
+          displayName: prayerDisplayName(t.user.firstName, t.anonymous, lang),
+          createdAt: t.createdAt,
+          intercessorsCount: t._count.intercessors,
+        })),
+      ),
     };
   }
 

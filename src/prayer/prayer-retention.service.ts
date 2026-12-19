@@ -6,8 +6,9 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Env, NodeEnv } from '../config/env.validation';
-import { TestimonyStatus } from '../generated/prisma/client';
+import { Prisma, TestimonyStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { TestimonyMediaService } from '../testimonies/testimony-media.service';
 import {
   PRAYER_CLEANUP_INTERVAL_MS,
   PRAYER_DAILY_WINDOW_MS,
@@ -32,6 +33,7 @@ export class PrayerRetentionService
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService<Env, true>,
+    private readonly media: TestimonyMediaService,
   ) {}
 
   onApplicationBootstrap() {
@@ -76,12 +78,17 @@ export class PrayerRetentionService
     const { count } = await this.prisma.prayerRequest.deleteMany({ where });
     // Le témoignage approuvé et public survit à la demande (request_id NULL) ; tout autre
     // témoignage orphelin (privé, en attente, refusé) n'a plus de raison d'être
-    await this.prisma.prayerTestimony.deleteMany({
-      where: {
-        requestId: null,
-        NOT: { publicConsent: true, status: TestimonyStatus.APPROVED },
-      },
+    const orphans: Prisma.PrayerTestimonyWhereInput = {
+      requestId: null,
+      NOT: { publicConsent: true, status: TestimonyStatus.APPROVED },
+    };
+    const orphanMedia = await this.prisma.prayerTestimony.findMany({
+      where: { ...orphans, mediaId: { not: null } },
+      select: { mediaId: true },
     });
+    await this.prisma.prayerTestimony.deleteMany({ where: orphans });
+    // Leurs notes vocales et vidéos partent aussi (ligne et stockage)
+    for (const t of orphanMedia) await this.media.discard(t.mediaId);
     // Événements de quota : inutiles au-delà de la fenêtre de 24 h
     await this.prisma.prayerQuotaEvent.deleteMany({
       where: {

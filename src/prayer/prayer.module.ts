@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { LivesModule } from '../lives/lives.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { PushModule } from '../push/push.module';
+import { TestimoniesModule } from '../testimonies/testimonies.module';
 import { AdminIntercessorsService } from './intercession/admin-intercessors.service';
 import {
   AdminIntercessorsController,
@@ -47,7 +48,7 @@ import { PrayerWallService } from './prayer-wall.service';
 
 /** Demandes de prière privées (chiffrées) et mur de prière public. */
 @Module({
-  imports: [LivesModule, PushModule, PaymentsModule],
+  imports: [LivesModule, PushModule, PaymentsModule, TestimoniesModule],
   controllers: [
     MyPrayerRequestsController,
     PrayerInboxController,

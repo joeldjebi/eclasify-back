@@ -32,5 +32,7 @@ import { TestimonyModerationService } from './testimony-moderation.service';
     TestimonyModerationService,
     NeedsAdminService,
   ],
+  // Notes vocales et vidéos : aussi jointes aux témoignages d'exaucement (module Prière)
+  exports: [TestimonyMediaService],
 })
 export class TestimoniesModule {}

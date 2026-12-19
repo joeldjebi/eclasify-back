@@ -15,6 +15,10 @@ import {
   Prisma,
 } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  TestimonyMediaService,
+  testimonyMediaSelect,
+} from '../../testimonies/testimony-media.service';
 import { PrayerCrypto } from '../prayer-crypto';
 import { prayerDisplayName } from '../prayer-rules';
 import {
@@ -57,7 +61,14 @@ const requestSelect = {
   need: { select: { slug: true, label: true, labelEn: true } },
   user: { select: { firstName: true } },
   testimony: {
-    select: { text: true, anonymous: true, thanksNote: true, createdAt: true },
+    select: {
+      text: true,
+      anonymous: true,
+      thanksNote: true,
+      format: true,
+      media: { select: testimonyMediaSelect },
+      createdAt: true,
+    },
   },
   country: { select: { intercessorsPerRequestMax: true } },
   _count: {
@@ -104,6 +115,7 @@ export class IntercessionService {
     private readonly profiles: IntercessorProfileService,
     private readonly notifier: IntercessionNotifier,
     private readonly audit: AuditService,
+    private readonly media: TestimonyMediaService,
   ) {}
 
   private presentRequest(
@@ -134,7 +146,8 @@ export class IntercessionService {
     };
   }
 
-  private presentCommitment(
+  /** Engagement présenté, avec l'URL temporaire de la voix ou de la vidéo du témoignage. */
+  private async presentCommitment(
     c: CommitmentRow,
     p: VerifiedIntercessor,
     lang: AppLanguage,
@@ -187,6 +200,10 @@ export class IntercessionService {
               c.endReason !== IntercessionEndReason.WITHDRAWN
                 ? {
                     text: c.request.testimony.text,
+                    format: c.request.testimony.format,
+                    media: await this.media.presentMedia(
+                      c.request.testimony.media,
+                    ),
                     anonymous: c.request.testimony.anonymous,
                     displayName: prayerDisplayName(
                       c.request.user.firstName,
@@ -266,7 +283,7 @@ export class IntercessionService {
     });
     return {
       ...this.presentRequest(row, lang, DEFAULT_INTERCESSORS_PER_REQUEST),
-      myCommitment: mine ? this.presentCommitment(mine, me, lang) : null,
+      myCommitment: mine ? await this.presentCommitment(mine, me, lang) : null,
     };
   }
 
@@ -599,8 +616,8 @@ export class IntercessionService {
       }),
     ]);
     return {
-      items: [...active, ...ended].map((c) =>
-        this.presentCommitment(c, me, lang),
+      items: await Promise.all(
+        [...active, ...ended].map((c) => this.presentCommitment(c, me, lang)),
       ),
     };
   }

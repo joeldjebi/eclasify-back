@@ -11,13 +11,19 @@ import {
   IntercessionEndReason,
   PrayerStatus,
   Prisma,
+  TestimonyFormat,
   TestimonyStatus,
   VerificationStatus,
 } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  TestimonyMediaService,
+  testimonyMediaSelect,
+} from '../../testimonies/testimony-media.service';
 import { IntercessionNotifier } from '../intercession/intercession-notifier';
 import {
   CreatePrayerTestimonyDto,
+  isMediaFormat,
   ReportPrayerTestimonyDto,
   UpdatePrayerTestimonyDto,
 } from './prayer-testimony.dto';
@@ -40,6 +46,8 @@ const mineSelect = {
   anonymous: true,
   thanksNote: true,
   publicConsent: true,
+  format: true,
+  media: { select: testimonyMediaSelect },
   status: true,
   rejectionReason: true,
   isHidden: true,
@@ -49,12 +57,24 @@ const mineSelect = {
 
 type MineRow = Prisma.PrayerTestimonyGetPayload<{ select: typeof mineSelect }>;
 
-/** Vue du fidèle sur son témoignage (statut de publication seulement s'il a consenti). */
-export const presentMyTestimony = (t: MineRow | null) =>
+type PresentedMedia = Awaited<
+  ReturnType<TestimonyMediaService['presentMedia']>
+>;
+
+/**
+ * Vue du fidèle sur son témoignage (statut de publication seulement s'il a consenti).
+ * [media] : le fichier déjà présenté (URL temporaire), voir PrayerTestimonyService.presentMine.
+ */
+export const presentMyTestimony = (
+  t: MineRow | null,
+  media: PresentedMedia = null,
+) =>
   t
     ? {
         id: t.id,
         text: t.text,
+        format: t.format,
+        media,
         anonymous: t.anonymous,
         thanksNote: t.thanksNote,
         publicConsent: t.publicConsent,
@@ -71,6 +91,17 @@ export const presentMyTestimony = (t: MineRow | null) =>
 
 export const myTestimonySelect = mineSelect;
 
+const MEDIA_ANONYMOUS =
+  'Une note vocale ou une vidéo ne peut pas être anonyme : votre voix ou votre visage sera reconnaissable.';
+const MEDIA_MISSING =
+  'Envoyez d’abord votre note vocale ou votre vidéo, puis joignez-la à votre témoignage.';
+const MEDIA_CONSENT =
+  'Pour partager votre voix ou votre visage, cochez la case de consentement.';
+const MEDIA_WRONG_FORMAT =
+  'Choisissez la note vocale ou la vidéo pour joindre ce fichier.';
+const TEXT_MISSING =
+  'Écrivez votre témoignage, ou joignez une note vocale ou une vidéo.';
+
 /** Témoignage d'exaucement côté fidèle : écrire, modifier, supprimer ; signalement public. */
 @Injectable()
 export class PrayerTestimonyService {
@@ -78,7 +109,35 @@ export class PrayerTestimonyService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly notifier: IntercessionNotifier,
+    private readonly media: TestimonyMediaService,
   ) {}
+
+  /** Supprime une note vocale ou une vidéo qui n'est plus jointe à rien (ligne et stockage). */
+  discardMedia(mediaId: string | null | undefined) {
+    return this.media.discard(mediaId);
+  }
+
+  /** Vue du fidèle, avec l'URL temporaire de sa note vocale ou de sa vidéo. */
+  async presentMine(t: MineRow | null) {
+    return presentMyTestimony(t, await this.media.presentMedia(t?.media));
+  }
+
+  /**
+   * Contrôles d'un nouveau témoignage avant tout changement d'état : voix ou vidéo jointe,
+   * consentement, pas d'anonymat ; texte obligatoire à l'écrit.
+   */
+  private async checkNew(userId: string, dto: CreatePrayerTestimonyDto) {
+    const format = dto.format ?? TestimonyFormat.TEXT;
+    if (!isMediaFormat(format)) {
+      if (dto.mediaId) throw new BadRequestException(MEDIA_WRONG_FORMAT);
+      if (!dto.text) throw new BadRequestException(TEXT_MISSING);
+      return;
+    }
+    if (dto.anonymous) throw new BadRequestException(MEDIA_ANONYMOUS);
+    if (!dto.mediaId) throw new BadRequestException(MEDIA_MISSING);
+    if (dto.consentMedia !== true) throw new BadRequestException(MEDIA_CONSENT);
+    await this.media.assertAttachable(userId, format, dto.mediaId);
+  }
 
   /** Vérifie que la demande est au fidèle et exaucée ; renvoie son témoignage éventuel. */
   private async ownAnswered(userId: string, requestId: string) {
@@ -90,7 +149,14 @@ export class PrayerTestimonyService {
         user: { select: { firstName: true } },
         country: { select: { testimonyAutoPublish: true } },
         testimony: {
-          select: { id: true, status: true, publicConsent: true, text: true },
+          select: {
+            id: true,
+            status: true,
+            publicConsent: true,
+            text: true,
+            format: true,
+            mediaId: true,
+          },
         },
       },
     });
@@ -98,14 +164,22 @@ export class PrayerTestimonyService {
     return r;
   }
 
-  /** Refuse si la demande a déjà un témoignage (contrôle avant de changer le statut). */
-  async assertCanCreate(userId: string, requestId: string) {
+  /**
+   * Refuse si la demande a déjà un témoignage ou si le témoignage n'est pas complet (contrôle
+   * avant de changer le statut).
+   */
+  async assertCanCreate(
+    userId: string,
+    requestId: string,
+    dto: CreatePrayerTestimonyDto,
+  ) {
     const r = await this.ownAnswered(userId, requestId);
     if (r.testimony) {
       throw new ConflictException(
         'Vous avez déjà écrit un témoignage pour cette demande.',
       );
     }
+    await this.checkNew(userId, dto);
   }
 
   /**
@@ -128,6 +202,9 @@ export class PrayerTestimonyService {
         'Vous avez déjà écrit un témoignage pour cette demande.',
       );
     }
+    await this.checkNew(user.id, dto);
+    const format = dto.format ?? TestimonyFormat.TEXT;
+    const isMedia = isMediaFormat(format);
     const commitments = await this.prisma.intercessorCommitment.findMany({
       where: { requestId, ...notVoluntaryWithdrawal },
       select: {
@@ -136,20 +213,25 @@ export class PrayerTestimonyService {
         intercessor: { select: { userId: true, status: true } },
       },
     });
-    // Public : publié tout de suite si le pays le permet et que le texte passe les filtres
+    // Public : publié tout de suite si le pays le permet et que le texte passe les filtres ;
+    // une voix ou une vidéo ne se filtre pas automatiquement : le Super Admin l'écoute d'abord
     const autoPublished =
       dto.publicConsent &&
-      canAutoPublish(r.country?.testimonyAutoPublish, dto.text);
+      !isMedia &&
+      canAutoPublish(r.country?.testimonyAutoPublish, dto.text ?? '');
     let created: MineRow;
     try {
       created = await this.prisma.prayerTestimony.create({
         data: {
           requestId,
           userId: user.id,
-          text: dto.text,
-          anonymous: dto.anonymous,
+          text: dto.text ?? '',
+          anonymous: isMedia ? false : dto.anonymous,
           thanksNote: dto.thanksNote?.trim() || null,
           publicConsent: dto.publicConsent,
+          format,
+          mediaId: isMedia ? dto.mediaId : null,
+          mediaConsentAt: isMedia ? new Date() : null,
           ...(autoPublished
             ? { status: TestimonyStatus.APPROVED, moderatedAt: new Date() }
             : {}),
@@ -177,7 +259,7 @@ export class PrayerTestimonyService {
       action: 'prayer_testimony.create',
       entityType: 'prayer_testimony',
       entityId: created.id,
-      data: { publicConsent: dto.publicConsent, autoPublished },
+      data: { publicConsent: dto.publicConsent, autoPublished, format },
     });
     // Un push par intercesseur actif : la route ouvre son propre engagement
     for (const c of commitments) {
@@ -186,10 +268,10 @@ export class PrayerTestimonyService {
         c.intercessor.userId,
         c.id,
         r.user.firstName,
-        dto.anonymous,
+        isMedia ? false : dto.anonymous,
       );
     }
-    return presentMyTestimony(created);
+    return this.presentMine(created);
   }
 
   private async mineOrFail(userId: string, requestId: string) {
@@ -216,16 +298,64 @@ export class PrayerTestimonyService {
       dto.text === undefined &&
       dto.anonymous === undefined &&
       dto.thanksNote === undefined &&
-      dto.publicConsent === undefined
+      dto.publicConsent === undefined &&
+      dto.format === undefined &&
+      dto.mediaId === undefined
     ) {
       throw new BadRequestException('Aucune modification à enregistrer.');
+    }
+    // Format : celui demandé, sinon celui du témoignage ; un nouveau fichier remplace l'ancien
+    const format = dto.format ?? current.format;
+    const isMedia = isMediaFormat(format);
+    const newMediaId =
+      isMedia && dto.mediaId && dto.mediaId !== current.mediaId
+        ? dto.mediaId
+        : undefined;
+    if (!isMedia && dto.mediaId) {
+      throw new BadRequestException(MEDIA_WRONG_FORMAT);
+    }
+    if (isMedia) {
+      if (dto.anonymous === true) {
+        throw new BadRequestException(MEDIA_ANONYMOUS);
+      }
+      if (!newMediaId && format !== current.format) {
+        throw new BadRequestException(MEDIA_MISSING);
+      }
+      if (newMediaId) {
+        if (dto.consentMedia !== true) {
+          throw new BadRequestException(MEDIA_CONSENT);
+        }
+        await this.media.assertAttachable(user.id, format, newMediaId, {
+          prayerTestimonyId: current.id,
+        });
+      }
+    } else if (
+      current.format !== TestimonyFormat.TEXT &&
+      !(dto.text ?? '').trim()
+    ) {
+      // Retour à l'écrit : un texte est nécessaire
+      throw new BadRequestException(TEXT_MISSING);
     }
     const consent = dto.publicConsent ?? current.publicConsent;
     const data: Prisma.PrayerTestimonyUpdateInput = {
       submittedAt: new Date(),
     };
     if (dto.text !== undefined) data.text = dto.text;
-    if (dto.anonymous !== undefined) data.anonymous = dto.anonymous;
+    else if (format !== current.format) data.text = '';
+    if (isMedia) data.anonymous = false;
+    else if (dto.anonymous !== undefined) data.anonymous = dto.anonymous;
+    // Fichier retiré (retour à l'écrit) ou remplacé : l'ancien est supprimé après l'enregistrement
+    let discardMediaId: string | null = null;
+    if (format !== current.format) data.format = format;
+    if (newMediaId) {
+      data.media = { connect: { id: newMediaId } };
+      data.mediaConsentAt = new Date();
+      discardMediaId = current.mediaId;
+    } else if (!isMedia && current.mediaId) {
+      data.media = { disconnect: true };
+      data.mediaConsentAt = null;
+      discardMediaId = current.mediaId;
+    }
     if (dto.thanksNote !== undefined)
       data.thanksNote = dto.thanksNote?.trim() || null;
     if (dto.publicConsent !== undefined) data.publicConsent = dto.publicConsent;
@@ -233,6 +363,7 @@ export class PrayerTestimonyService {
     // sinon en attente de validation. Un témoignage refusé par le Super Admin lui revient.
     if (consent) {
       const auto =
+        !isMedia &&
         !(
           current.publicConsent && current.status === TestimonyStatus.REJECTED
         ) &&
@@ -256,13 +387,15 @@ export class PrayerTestimonyService {
       entityType: 'prayer_testimony',
       entityId: current.id,
     });
-    return presentMyTestimony(updated);
+    if (discardMediaId) await this.media.discard(discardMediaId);
+    return this.presentMine(updated);
   }
 
   /** Supprimer son témoignage (à tout moment, même publié). */
   async remove(user: AuthUser, requestId: string) {
     const current = await this.mineOrFail(user.id, requestId);
     await this.prisma.prayerTestimony.delete({ where: { id: current.id } });
+    await this.media.discard(current.mediaId);
     await this.audit.log({
       actorId: user.id,
       action: 'prayer_testimony.delete',

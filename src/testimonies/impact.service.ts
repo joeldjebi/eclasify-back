@@ -4,15 +4,12 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
-  NotFoundException,
 } from '@nestjs/common';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { TeachingCountersService } from '../engagement/teaching-counters.service';
 import { notStaffOf } from '../engagement/staff-sql';
 import {
   ImpactReason,
-  MediaKind,
-  MediaStatus,
   Prisma,
   TestimonyFormat,
   TestimonyStatus,
@@ -85,45 +82,6 @@ export class ImpactService {
   }
 
   /**
-   * Contrôle le fichier d'un témoignage en voix ou en vidéo : envoyé par ce fidèle, du bon type,
-   * pas en échec, pas déjà joint à un autre témoignage.
-   */
-  private async checkMedia(
-    userId: string,
-    format: 'VOICE' | 'VIDEO',
-    mediaId: string,
-    currentTestimonyId: string | undefined,
-  ) {
-    const media = await this.prisma.mediaFile.findFirst({
-      where: { id: mediaId, uploadedById: userId, forTestimony: true },
-      select: {
-        id: true,
-        kind: true,
-        status: true,
-        testimonies: { select: { id: true } },
-      },
-    });
-    if (!media) throw new NotFoundException('Fichier introuvable.');
-    if (
-      media.kind !== (format === 'VOICE' ? MediaKind.AUDIO : MediaKind.VIDEO)
-    ) {
-      throw new BadRequestException(
-        'Le fichier envoyé ne correspond pas au format choisi.',
-      );
-    }
-    if (media.status === MediaStatus.FAILED) {
-      throw new BadRequestException(
-        'Ce fichier n’a pas pu être traité. Enregistrez-le de nouveau puis réessayez.',
-      );
-    }
-    if (media.testimonies.some((t) => t.id !== currentTestimonyId)) {
-      throw new BadRequestException(
-        'Ce fichier est déjà joint à un autre témoignage.',
-      );
-    }
-  }
-
-  /**
    * Dire qu'un message a aidé (une réaction par personne, mise à jour si renvoyée), avec
    * un témoignage facultatif : écrit, note vocale ou vidéo. Un nouveau témoignage exige 80 %
    * du message réellement écoutés (ou « présent au culte »). `seriesId` : témoignage de série,
@@ -185,7 +143,9 @@ export class ImpactService {
       );
     }
     if (mediaFormat && newMediaId) {
-      await this.checkMedia(user.id, mediaFormat, newMediaId, current0?.id);
+      await this.media.assertAttachable(user.id, mediaFormat, newMediaId, {
+        testimonyId: current0?.id,
+      });
     }
 
     const submitting = text !== undefined || newMediaId !== undefined;

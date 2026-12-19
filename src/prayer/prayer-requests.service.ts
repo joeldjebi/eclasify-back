@@ -153,7 +153,18 @@ export class PrayerRequestsService {
     private readonly offers: OfferingEligibilityService,
   ) {}
 
-  private present(r: MineRow, lang: AppLanguage, withDays = true) {
+  /**
+   * [testimony] : le témoignage déjà présenté (avec l'URL de sa note vocale ou de sa vidéo),
+   * voir `presentAll`.
+   */
+  private present(
+    r: MineRow,
+    lang: AppLanguage,
+    withDays = true,
+    testimony: ReturnType<typeof presentMyTestimony> = presentMyTestimony(
+      r.testimony,
+    ),
+  ) {
     const committed = r._count.commitments;
     return {
       id: r.id,
@@ -217,7 +228,7 @@ export class PrayerRequestsService {
       answeredAt: r.answeredAt,
       closedAt: r.closedAt,
       createdAt: r.createdAt,
-      testimony: presentMyTestimony(r.testimony),
+      testimony,
       wallPost: r.wallPost
         ? {
             id: r.wallPost.id,
@@ -488,7 +499,7 @@ export class PrayerRequestsService {
     const page = rows.slice(0, query.limit);
     return {
       items: await this.offers.decorate(
-        page.map((r) => this.present(r, lang, false)),
+        await this.presentAll(page, lang, false),
       ),
       blockedUntil: await this.blockedUntil(user.id),
       nextCursor:
@@ -498,8 +509,22 @@ export class PrayerRequestsService {
 
   /** Vue de la demande avec, pour chaque intercesseur, `canOffer` et `offeredTotal` (offrandes). */
   private async presentWithOffers(r: MineRow, lang: AppLanguage) {
-    const [view] = await this.offers.decorate([this.present(r, lang)]);
+    const [view] = await this.offers.decorate(await this.presentAll([r], lang));
     return view;
+  }
+
+  /** Vues des demandes, témoignages compris (URL temporaire de leur voix ou vidéo). */
+  private presentAll(rows: MineRow[], lang: AppLanguage, withDays = true) {
+    return Promise.all(
+      rows.map(async (r) =>
+        this.present(
+          r,
+          lang,
+          withDays,
+          await this.testimonies.presentMine(r.testimony),
+        ),
+      ),
+    );
   }
 
   /** Historique des prières : engagements, prières pointées et fins, du plus récent au plus ancien. */
@@ -630,7 +655,9 @@ export class PrayerRequestsService {
   ) {
     await this.mine(user, id);
     // Un témoignage déjà écrit : refus avant tout changement d'état
-    if (testimony) await this.testimonies.assertCanCreate(user.id, id);
+    if (testimony) {
+      await this.testimonies.assertCanCreate(user.id, id, testimony);
+    }
     const now = new Date();
     await this.prisma.prayerRequest.update({
       where: { id },
@@ -680,7 +707,7 @@ export class PrayerRequestsService {
    * (réglage du pays ; 0 = désactivé).
    */
   async remove(user: AuthUser, id: string, confirm = false) {
-    await this.mine(user, id);
+    const own = await this.mine(user, id);
     const meta = await this.prisma.prayerRequest.findUniqueOrThrow({
       where: { id },
       select: {
@@ -735,6 +762,8 @@ export class PrayerRequestsService {
         });
       }
     });
+    // Note vocale ou vidéo du témoignage supprimé avec la demande
+    await this.testimonies.discardMedia(own.testimony?.media?.id);
     await this.audit.log({
       actorId: user.id,
       action: 'prayer.delete',

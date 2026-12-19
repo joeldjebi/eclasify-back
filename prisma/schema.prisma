@@ -576,6 +576,7 @@ model MediaFile {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   testimonies      Testimony[]            @relation("TestimonyMedia")
+  prayerTestimony  PrayerTestimony?       @relation("PrayerTestimonyMedia")
   organization     Organization?          @relation("OrganizationMedia", fields: [organizationId], references: [id])
   logoOf           Organization?          @relation("OrganizationLogo")
   avatarOf         User?                  @relation("UserAvatar")
@@ -2063,6 +2064,9 @@ model PrayerTestimony {
   text            String          @db.VarChar(1000)
   anonymous       Boolean         @default(false)
   thanksNote      String?         @map("thanks_note") @db.VarChar(280) // mot de remerciement aux intercesseurs
+  format          TestimonyFormat @default(TEXT)
+  mediaId         String?         @unique @map("media_id") @db.Uuid // note vocale ou vidéo (MediaFile.forTestimony)
+  mediaConsentAt  DateTime?       @map("media_consent_at") // consentement à faire entendre sa voix / voir son visage
   publicConsent   Boolean         @default(false) @map("public_consent")
   status          TestimonyStatus @default(PENDING) // significatif seulement si publicConsent
   rejectionReason String?         @map("rejection_reason") @db.VarChar(500)
@@ -2079,6 +2083,7 @@ model PrayerTestimony {
   request      PrayerRequest?               @relation(fields: [requestId], references: [id], onDelete: SetNull)
   user         User                         @relation("PrayerTestimonyAuthor", fields: [userId], references: [id], onDelete: Cascade)
   moderatedBy  User?                        @relation("PrayerTestimonyModerator", fields: [moderatedById], references: [id], onDelete: SetNull)
+  media        MediaFile?                   @relation("PrayerTestimonyMedia", fields: [mediaId], references: [id], onDelete: SetNull)
   intercessors PrayerTestimonyIntercessor[]
   reports      PrayerTestimonyReport[]
 
