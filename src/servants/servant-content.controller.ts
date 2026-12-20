@@ -25,6 +25,8 @@ import { MAX_UPLOAD_BYTES } from '../media/media-rules';
 import {
   CreateServantSeriesDto,
   CreateServantTeachingDto,
+  PublishServantSeriesDto,
+  ReorderServantEpisodesDto,
   ServantSeriesQueryDto,
   ServantTeachingsQueryDto,
   UpdateServantSeriesDto,
@@ -171,6 +173,27 @@ export class MyServantContentController {
     @Body() dto: UpdateServantSeriesDto,
   ) {
     return this.content.updateSeries(user.id, id, dto);
+  }
+
+  /** Nouvel ordre des épisodes (tous les enseignements de la série, du 1er au dernier). */
+  @Patch('series/:id/episodes')
+  reorderEpisodes(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReorderServantEpisodesDto,
+  ) {
+    return this.content.reorderEpisodes(user.id, id, dto);
+  }
+
+  /** Publier d'un coup les brouillons de la série (tous, ou ceux de `teachingIds`). */
+  @Post('series/:id/publish')
+  @HttpCode(200)
+  publishSeries(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PublishServantSeriesDto,
+  ) {
+    return this.content.publishSeries(user.id, id, dto);
   }
 
   /** Série ou podcast sans aucun enseignement seulement. */

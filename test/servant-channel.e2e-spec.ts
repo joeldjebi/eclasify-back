@@ -879,6 +879,109 @@ describe('Chaîne du serviteur (e2e)', () => {
         publish: undefined,
       }).expect(400);
     });
+
+    it('assistant série : épisodes en brouillon, nouvel ordre, puis tout publier d’un coup', async () => {
+      const created = await api()
+        .post('/api/v1/me/servant/series')
+        .set(bearer(t('jean')))
+        .send({
+          type: 'SERIES',
+          title: `Lot ${tag}`,
+          description: 'Trois épisodes',
+        })
+        .expect(201);
+      const sid = created.body.id as string;
+      const ids: string[] = [];
+      const mediaIds: string[] = [];
+      for (const n of [1, 2, 3]) {
+        const mediaId = await uploadReady('jean', 'AUDIO', f('short.mp3'));
+        mediaIds.push(mediaId);
+        const res = await createTeaching('jean', {
+          mediaId,
+          title: `Épisode ${n} ${tag}`,
+          description: `Description ${n}`,
+          seriesId: sid,
+          publish: false,
+        }).expect(201);
+        ids.push(res.body.id as string);
+      }
+      const url = `/api/v1/me/servant/series/${sid}`;
+      // Liste incomplète ou étrangère : refusée
+      await api()
+        .patch(`${url}/episodes`)
+        .set(bearer(t('jean')))
+        .send({ teachingIds: ids.slice(0, 2) })
+        .expect(400);
+      await api()
+        .patch(`${url}/episodes`)
+        .set(bearer(t('jean')))
+        .send({ teachingIds: [ids[0], ids[1], t1] })
+        .expect(400);
+      await api()
+        .patch(
+          '/api/v1/me/servant/series/00000000-0000-4000-8000-000000000000/episodes',
+        )
+        .set(bearer(t('jean')))
+        .send({ teachingIds: ids })
+        .expect(404);
+      const reversed = [...ids].reverse();
+      await api()
+        .patch(`${url}/episodes`)
+        .set(bearer(t('jean')))
+        .send({ teachingIds: reversed })
+        .expect(200);
+      const rows = await prisma.teaching.findMany({
+        where: { seriesId: sid },
+        select: { id: true, episodeNumber: true },
+      });
+      for (const r of rows) {
+        expect(r.episodeNumber).toBe(reversed.indexOf(r.id) + 1);
+      }
+      // Un épisode publié hors série ne peut pas passer par cette route
+      await api()
+        .post(`${url}/publish`)
+        .set(bearer(t('jean')))
+        .send({ teachingIds: [t1] })
+        .expect(400);
+      // Un fichier en échec bloque la publication de toute la série
+      await prisma.mediaFile.update({
+        where: { id: mediaIds[1] },
+        data: { status: 'FAILED' },
+      });
+      await api()
+        .post(`${url}/publish`)
+        .set(bearer(t('jean')))
+        .send({})
+        .expect(400);
+      await prisma.mediaFile.update({
+        where: { id: mediaIds[1] },
+        data: { status: 'READY' },
+      });
+      // Publier seulement le premier, puis tous les autres
+      const one = await api()
+        .post(`${url}/publish`)
+        .set(bearer(t('jean')))
+        .send({ teachingIds: [ids[0]] })
+        .expect(200);
+      expect(one.body).toMatchObject({ published: 1 });
+      const all = await api()
+        .post(`${url}/publish`)
+        .set(bearer(t('jean')))
+        .send({})
+        .expect(200);
+      expect(all.body).toMatchObject({ seriesId: sid, published: 2 });
+      await publicTeaching(ids[2]).expect(200);
+      // Plus aucun brouillon : 400
+      await api()
+        .post(`${url}/publish`)
+        .set(bearer(t('jean')))
+        .send({})
+        .expect(400);
+      // Nettoyage : les tests suivants comptent les messages de la chaîne
+      await prisma.teaching.deleteMany({ where: { seriesId: sid } });
+      await prisma.series.delete({ where: { id: sid } });
+      await prisma.mediaFile.deleteMany({ where: { id: { in: mediaIds } } });
+    });
   });
 
   describe('Présentation côté fidèles', () => {

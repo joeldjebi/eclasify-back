@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
@@ -233,4 +234,24 @@ export class ServantSeriesQueryDto {
   @IsOptional()
   @IsEnum(SeriesType)
   type?: SeriesType;
+}
+
+/** Nouvel ordre des épisodes : identifiants des enseignements de la série, du 1er au dernier. */
+export class ReorderServantEpisodesDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  teachingIds!: string[];
+}
+
+/** Publier les brouillons d'une série ; sans liste : tous ses brouillons. */
+export class PublishServantSeriesDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  teachingIds?: string[];
 }

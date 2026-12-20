@@ -38,6 +38,8 @@ import { MAX_THEMES_PER_TEACHING } from '../themes/default-themes';
 import {
   CreateServantSeriesDto,
   CreateServantTeachingDto,
+  PublishServantSeriesDto,
+  ReorderServantEpisodesDto,
   ServantSeriesQueryDto,
   ServantTeachingsQueryDto,
   UpdateServantSeriesDto,
@@ -650,6 +652,108 @@ export class ServantContentService {
       data: { fields: Object.keys(dto) },
     });
     return (await this.presentSeries([row]))[0];
+  }
+
+  /**
+   * Nouvel ordre des épisodes (assistant « Série ou podcast ») : la liste doit contenir exactement
+   * les enseignements de la série, archivés compris ; les numéros deviennent 1, 2, 3…
+   */
+  async reorderEpisodes(
+    userId: string,
+    seriesId: string,
+    dto: ReorderServantEpisodesDto,
+  ) {
+    const profile = await this.profileOf(userId);
+    this.assertCanPublish(profile);
+    await this.ownSeries(profile, seriesId);
+    const rows = await this.prisma.teaching.findMany({
+      where: { seriesId },
+      select: { id: true },
+    });
+    const current = new Set(rows.map((t) => t.id));
+    if (
+      dto.teachingIds.length !== current.size ||
+      dto.teachingIds.some((id) => !current.has(id))
+    ) {
+      throw new BadRequestException(
+        'La liste doit contenir exactement les épisodes de la série.',
+      );
+    }
+    await this.prisma.$transaction(
+      dto.teachingIds.map((id, i) =>
+        this.prisma.teaching.update({
+          where: { id },
+          data: { episodeNumber: i + 1 },
+        }),
+      ),
+    );
+    await this.audit.log({
+      actorId: userId,
+      action: 'servant.series_reorder',
+      entityType: 'series',
+      entityId: seriesId,
+      data: { count: dto.teachingIds.length },
+    });
+    return { seriesId, teachingIds: dto.teachingIds };
+  }
+
+  /**
+   * Publier d'un coup les brouillons d'une série (tous, ou ceux de [dto.teachingIds]). Un fichier
+   * encore en traitement est accepté, comme pour un message seul ; un fichier en échec bloque tout,
+   * pour que le serviteur le remplace ou le retire avant de publier.
+   */
+  async publishSeries(
+    userId: string,
+    seriesId: string,
+    dto: PublishServantSeriesDto,
+  ) {
+    const profile = await this.profileOf(userId);
+    this.assertCanPublish(profile);
+    await this.ownSeries(profile, seriesId);
+    const drafts = await this.prisma.teaching.findMany({
+      where: {
+        seriesId,
+        status: TeachingStatus.DRAFT,
+        ...(dto.teachingIds ? { id: { in: dto.teachingIds } } : {}),
+      },
+      select: {
+        id: true,
+        title: true,
+        mediaId: true,
+        media: { select: { status: true } },
+      },
+    });
+    if (dto.teachingIds && drafts.length !== dto.teachingIds.length) {
+      throw new BadRequestException(
+        'Certains épisodes ne sont pas des brouillons de cette série.',
+      );
+    }
+    if (drafts.length === 0) {
+      throw new BadRequestException(
+        'Aucun brouillon à publier dans cette série.',
+      );
+    }
+    const blocked = drafts.find(
+      (t) => !t.mediaId || t.media?.status === MediaStatus.FAILED,
+    );
+    if (blocked) {
+      throw new BadRequestException(
+        `Le fichier de « ${blocked.title} » n'a pas pu être traité : remplacez-le ou retirez cet épisode.`,
+      );
+    }
+    const ids = drafts.map((t) => t.id);
+    await this.prisma.teaching.updateMany({
+      where: { id: { in: ids }, status: TeachingStatus.DRAFT },
+      data: { status: TeachingStatus.PUBLISHED, publishedAt: new Date() },
+    });
+    await this.audit.log({
+      actorId: userId,
+      action: 'servant.series_publish',
+      entityType: 'series',
+      entityId: seriesId,
+      data: { count: ids.length },
+    });
+    return { seriesId, published: ids.length, teachingIds: ids };
   }
 
   async removeSeries(userId: string, seriesId: string) {
