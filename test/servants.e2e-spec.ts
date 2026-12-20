@@ -733,4 +733,73 @@ describe('Serviteurs (e2e)', () => {
       expect(res.body.message).toMatch(/désactivez-le/);
     });
   });
+
+  describe('Photo du profil = selfie du compte', () => {
+    it('serviteur et intercesseur affichent le selfie du fidèle ; un lien envoyé est ignoré', async () => {
+      await makeUser('photo', 'Anne', `Selfie${tag}`);
+      const link = 'https://exemple.com/photo.png';
+
+      // Pas encore de selfie : pas de photo, même si une ancienne version de l'app envoie un lien
+      const applied = await apply('photo', { photoUrl: link }).expect(201);
+      expect(applied.body.photoUrl).toBeNull();
+      profiles.photo = applied.body.id as string;
+      const inter = await api()
+        .post('/api/v1/me/intercessor')
+        .set(bearer(t('photo')))
+        .send({ displayName: `Anne ${tag}`, bio: 'Je prie.', photoUrl: link })
+        .expect(201);
+      expect(inter.body.photoUrl).toBeNull();
+
+      // Selfie du compte : il devient la photo des deux profils
+      await api()
+        .post('/api/v1/auth/me/avatar')
+        .set(bearer(t('photo')))
+        .attach('file', selfie, { contentType: 'image/jpeg' })
+        .expect(200);
+      const own = await api()
+        .get('/api/v1/me/servant')
+        .set(bearer(t('photo')))
+        .expect(200);
+      expect(own.body.photoUrl).toContain('/api/v1/files/');
+      const myInter = await api()
+        .get('/api/v1/me/intercessor')
+        .set(bearer(t('photo')))
+        .expect(200);
+      expect(myInter.body.photoUrl).toContain('/api/v1/files/');
+
+      // Modifier le profil avec un lien : ignoré, le selfie reste
+      const edited = await api()
+        .patch('/api/v1/me/servant')
+        .set(bearer(t('photo')))
+        .send({ bio: 'Ministère de prière.', photoUrl: link })
+        .expect(200);
+      expect(edited.body.photoUrl).toContain('/api/v1/files/');
+
+      // Page publique et console : le selfie aussi
+      await submitKyc('photo').expect(200);
+      await setStatus(profiles.photo, { status: 'VERIFIED' }).expect(200);
+      const page = await api()
+        .get(`/api/v1/servants/${own.body.slug as string}`)
+        .expect(200);
+      expect(page.body.photoUrl).toContain('/api/v1/files/');
+      expect(page.body.user).toBeUndefined();
+      const admin = await api()
+        .get(`/api/v1/admin/servants/${profiles.photo}`)
+        .set(bearer(superAdmin))
+        .expect(200);
+      expect(admin.body.photoUrl).toContain('/api/v1/files/');
+      expect(admin.body.user.avatar).toBeUndefined();
+
+      // Selfie retiré : plus de photo
+      await api()
+        .delete('/api/v1/auth/me/avatar')
+        .set(bearer(t('photo')))
+        .expect(200);
+      const after = await api()
+        .get('/api/v1/me/servant')
+        .set(bearer(t('photo')))
+        .expect(200);
+      expect(after.body.photoUrl).toBeNull();
+    });
+  });
 });

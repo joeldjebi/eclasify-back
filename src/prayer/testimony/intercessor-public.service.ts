@@ -10,10 +10,12 @@ import {
   VerificationStatus,
 } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { StorageService } from '../../storage/storage.service';
 import {
   TestimonyMediaService,
   testimonyMediaSelect,
 } from '../../testimonies/testimony-media.service';
+import { profilePhotoSelect, profilePhotoUrl } from '../../users/user-avatar';
 import { IntercessorProfileService } from '../intercession/intercessor-profile.service';
 import { prayerDisplayName } from '../prayer-rules';
 import {
@@ -25,7 +27,7 @@ import {
 const profileSelect = {
   id: true,
   displayName: true,
-  photoUrl: true,
+  ...profilePhotoSelect,
   bio: true,
   verifiedAt: true,
   createdAt: true,
@@ -79,6 +81,7 @@ export class IntercessorPublicService {
     private readonly prisma: PrismaService,
     private readonly profiles: IntercessorProfileService,
     private readonly media: TestimonyMediaService,
+    private readonly storage: StorageService,
   ) {}
 
   /**
@@ -117,11 +120,11 @@ export class IntercessorPublicService {
     };
   }
 
-  private head(p: PublicProfile) {
+  private async head(p: PublicProfile) {
     return {
       id: p.id,
       displayName: p.displayName,
-      photoUrl: p.photoUrl,
+      photoUrl: await profilePhotoUrl(this.storage, p),
       organization: p.organization,
       country: { iso2: p.country.iso2, name: p.country.name },
       since: p.verifiedAt ?? p.createdAt,
@@ -195,7 +198,7 @@ export class IntercessorPublicService {
       this.stats(p),
       this.testimonies(id, new PublicTestimoniesQueryDto(), lang),
     ]);
-    return { ...this.head(p), bio: p.bio, stats, testimonies };
+    return { ...(await this.head(p)), bio: p.bio, stats, testimonies };
   }
 
   /**
@@ -208,9 +211,10 @@ export class IntercessorPublicService {
       this.prisma.intercessorProfile.count({ where: verified }),
       this.prisma.intercessorProfile.findMany({
         where: verified,
-        select: { id: true, displayName: true, photoUrl: true },
+        select: { id: true, displayName: true, ...profilePhotoSelect },
+        // Avec selfie d'abord
         orderBy: [
-          { photoUrl: { sort: 'asc', nulls: 'last' } },
+          { user: { avatarMediaId: { sort: 'asc', nulls: 'last' } } },
           { verifiedAt: { sort: 'desc', nulls: 'last' } },
           { id: 'asc' },
         ],
@@ -224,7 +228,15 @@ export class IntercessorPublicService {
       }),
     ]);
     return {
-      intercessors: { total, items: faces },
+      intercessors: {
+        total,
+        items: await Promise.all(
+          faces.map(async ({ user, ...f }) => ({
+            ...f,
+            photoUrl: await profilePhotoUrl(this.storage, { user }),
+          })),
+        ),
+      },
       testimonies: await Promise.all(
         rows.map((t) => this.presentHighlight(t, lang)),
       ),
@@ -307,11 +319,13 @@ export class IntercessorPublicService {
         const p = byId.get(id);
         return p
           ? [
-              this.stats(p, counts.get(id)).then((stats) => ({
-                ...this.head(p),
-                bio: p.bio,
-                stats,
-              })),
+              Promise.all([this.stats(p, counts.get(id)), this.head(p)]).then(
+                ([stats, head]) => ({
+                  ...head,
+                  bio: p.bio,
+                  stats,
+                }),
+              ),
             ]
           : [];
       }),

@@ -4,6 +4,8 @@ import { searchWords } from '../common/dto/sort-query';
 import { AppLanguage } from '../common/i18n/language';
 import { Prisma, VerificationStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../storage/storage.service';
+import { profilePhotoSelect, profilePhotoUrl } from '../users/user-avatar';
 import { ServantDirectoryQueryDto } from './dto/servant.dto';
 import { ServantLinks } from './servant-rules';
 import { presentType, servantTypeSelect } from './servant-types.service';
@@ -12,7 +14,7 @@ const cardSelect = {
   id: true,
   slug: true,
   displayName: true,
-  photoUrl: true,
+  ...profilePhotoSelect,
   city: true,
   verifiedAt: true,
   type: { select: servantTypeSelect },
@@ -25,7 +27,10 @@ type CardRow = Prisma.ServantProfileGetPayload<{ select: typeof cardSelect }>;
 /** Annuaire et page publique des serviteurs validés. */
 @Injectable()
 export class ServantPublicService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+  ) {}
 
   async directory(q: ServantDirectoryQueryDto, lang: AppLanguage) {
     const where: Prisma.ServantProfileWhereInput = {
@@ -54,7 +59,7 @@ export class ServantPublicService {
       this.prisma.servantProfile.count({ where }),
     ]);
     return {
-      items: rows.map((r) => this.card(r, lang)),
+      items: await Promise.all(rows.map((r) => this.card(r, lang))),
       total,
       page: q.page,
       limit: q.limit,
@@ -78,7 +83,7 @@ export class ServantPublicService {
         })) > 0
       : false;
     return {
-      ...this.card(p, lang),
+      ...(await this.card(p, lang)),
       bio: p.bio,
       links: (p.links as ServantLinks | null) ?? {},
       following,
@@ -86,12 +91,12 @@ export class ServantPublicService {
     };
   }
 
-  private card(r: CardRow, lang: AppLanguage) {
+  private async card(r: CardRow, lang: AppLanguage) {
     return {
       id: r.id,
       slug: r.slug,
       displayName: r.displayName,
-      photoUrl: r.photoUrl,
+      photoUrl: await profilePhotoUrl(this.storage, r),
       city: r.city,
       country: {
         iso2: r.country.iso2,

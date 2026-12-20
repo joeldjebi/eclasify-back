@@ -243,15 +243,6 @@ describe('Intercesseurs (e2e)', () => {
       await api()
         .post('/api/v1/me/intercessor')
         .set(bearer(t('g')))
-        .send({
-          displayName: 'Gad',
-          bio: 'x',
-          photoUrl: 'http://exemple.com/a.png',
-        })
-        .expect(400);
-      await api()
-        .post('/api/v1/me/intercessor')
-        .set(bearer(t('g')))
         .send({ displayName: 'Gad', bio: 'x'.repeat(501) })
         .expect(400);
     });

@@ -64,7 +64,10 @@ export class ApplyServantDto {
   })
   bio!: string;
 
-  /** Lien https d'une photo (facultatif) */
+  /**
+   * Ignoré : la photo du profil est le selfie du compte (2026-12-20). Encore accepté pour
+   * les versions de l'app déjà installées, qui l'envoient.
+   */
   @IsOptional()
   @ValidateIf((_o, v) => v !== null)
   @IsString()
@@ -114,6 +117,7 @@ export class UpdateServantDto {
   })
   bio?: string;
 
+  /** Ignoré (selfie du compte) ; accepté pour les versions de l'app déjà installées. */
   @IsOptional()
   @ValidateIf((_o, v) => v !== null)
   @IsString()

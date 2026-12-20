@@ -21,6 +21,12 @@ import {
   Prisma,
   VerificationStatus,
 } from '../generated/prisma/client';
+import { StorageService } from '../storage/storage.service';
+import {
+  profilePhotoSelect,
+  profilePhotoUrl,
+  WithProfilePhoto,
+} from '../users/user-avatar';
 import { PrismaService } from '../prisma/prisma.service';
 import { IntercessionService } from './intercession/intercession.service';
 import {
@@ -113,7 +119,7 @@ const mineSelect = {
         select: {
           id: true,
           displayName: true,
-          photoUrl: true,
+          ...profilePhotoSelect,
           status: true,
           organization: { select: { name: true } },
           country: { select: { timezone: true } },
@@ -151,13 +157,14 @@ export class PrayerRequestsService {
     private readonly intercessionNotifier: IntercessionNotifier,
     private readonly testimonies: PrayerTestimonyService,
     private readonly offers: OfferingEligibilityService,
+    private readonly storage: StorageService,
   ) {}
 
   /**
    * [testimony] : le témoignage déjà présenté (avec l'URL de sa note vocale ou de sa vidéo),
    * voir `presentAll`.
    */
-  private present(
+  private async present(
     r: MineRow,
     lang: AppLanguage,
     withDays = true,
@@ -186,39 +193,43 @@ export class PrayerRequestsService {
       // Intercesseurs qui prient encore : à montrer avant une suppression (avertissement)
       activeCommitments: committed,
       deletePenaltyDays: r.country?.prayerDeleteCooldownDays ?? 7,
-      intercessors: r.commitments.map((c) => {
-        const attendance = computeAttendance(
-          c,
-          c.checkIns,
-          c.intercessor.country.timezone,
-        );
-        return {
-          id: c.intercessor.id,
-          displayName: c.intercessor.displayName,
-          photoUrl: c.intercessor.photoUrl,
-          organizationName: c.intercessor.organization?.name ?? null,
-          timezone: c.intercessor.country.timezone,
-          mode: c.mode,
-          days: c.days,
-          times: c.times,
-          note: c.note,
-          status: c.status,
-          endReason: c.endReason,
-          inactive: c.intercessor.status !== VerificationStatus.VERIFIED,
-          checkIns: c.checkIns.length,
-          lastCheckInAt: c.checkIns[c.checkIns.length - 1]?.createdAt ?? null,
-          // Assiduité : le fidèle voit qui a réellement prié (le détail par jour seulement sur la fiche)
-          attendance: withDays ? attendance : attendanceSummary(attendance),
-          // Prochain créneau à venir (UTC) ; null si terminé, sujet exaucé/clos ou plus rien à venir
-          nextSlotAt:
-            r.status === PrayerStatus.ANSWERED ||
-            r.status === PrayerStatus.CLOSED
-              ? null
-              : (nextSlotAt(c, c.intercessor.country.timezone)?.toISOString() ??
-                null),
-          createdAt: c.createdAt,
-        };
-      }),
+      intercessors: await Promise.all(
+        r.commitments.map(async (c) => {
+          const attendance = computeAttendance(
+            c,
+            c.checkIns,
+            c.intercessor.country.timezone,
+          );
+          return {
+            id: c.intercessor.id,
+            displayName: c.intercessor.displayName,
+            photoUrl: await profilePhotoUrl(this.storage, c.intercessor),
+            organizationName: c.intercessor.organization?.name ?? null,
+            timezone: c.intercessor.country.timezone,
+            mode: c.mode,
+            days: c.days,
+            times: c.times,
+            note: c.note,
+            status: c.status,
+            endReason: c.endReason,
+            inactive: c.intercessor.status !== VerificationStatus.VERIFIED,
+            checkIns: c.checkIns.length,
+            lastCheckInAt: c.checkIns[c.checkIns.length - 1]?.createdAt ?? null,
+            // Assiduité : le fidèle voit qui a réellement prié (le détail par jour seulement sur la fiche)
+            attendance: withDays ? attendance : attendanceSummary(attendance),
+            // Prochain créneau à venir (UTC) ; null si terminé, sujet exaucé/clos ou plus rien à venir
+            nextSlotAt:
+              r.status === PrayerStatus.ANSWERED ||
+              r.status === PrayerStatus.CLOSED
+                ? null
+                : (nextSlotAt(
+                    c,
+                    c.intercessor.country.timezone,
+                  )?.toISOString() ?? null),
+            createdAt: c.createdAt,
+          };
+        }),
+      ),
       anonymous: r.anonymous,
       contactMe: r.contactMe,
       contactChannel: r.contactChannel,
@@ -533,7 +544,9 @@ export class PrayerRequestsService {
     await this.mine(user, id);
     const before = query.before ? new Date(query.before) : null;
     const lt = before ? { lt: before } : {};
-    const person = { select: { id: true, displayName: true, photoUrl: true } };
+    const person = {
+      select: { id: true, displayName: true, ...profilePhotoSelect },
+    };
     const take = query.limit + 1;
     const [committed, ended, prayed] = await Promise.all([
       this.prisma.intercessorCommitment.findMany({
@@ -573,7 +586,7 @@ export class PrayerRequestsService {
       id: string;
       type: 'COMMITTED' | 'PRAYED' | 'ENDED';
       at: Date;
-      intercessor: { id: string; displayName: string; photoUrl: string | null };
+      intercessor: { id: string; displayName: string } & WithProfilePhoto;
       slot: { localDate: string; time: string } | null;
       endReason: string | null;
     };
@@ -611,7 +624,16 @@ export class PrayerRequestsService {
     ].sort((a, b) => b.at.getTime() - a.at.getTime() || (a.id < b.id ? 1 : -1));
     const page = all.slice(0, query.limit);
     return {
-      items: page.map((i) => ({ ...i, at: i.at.toISOString() })),
+      items: await Promise.all(
+        page.map(async ({ intercessor: { user, ...who }, ...i }) => ({
+          ...i,
+          intercessor: {
+            ...who,
+            photoUrl: await profilePhotoUrl(this.storage, { user }),
+          },
+          at: i.at.toISOString(),
+        })),
+      ),
       nextBefore:
         all.length > query.limit
           ? page[page.length - 1].at.toISOString()

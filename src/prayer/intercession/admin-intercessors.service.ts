@@ -12,6 +12,8 @@ import {
   Prisma,
   VerificationStatus,
 } from '../../generated/prisma/client';
+import { StorageService } from '../../storage/storage.service';
+import { profilePhotoUrl } from '../../users/user-avatar';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   AdminIntercessorsQueryDto,
@@ -29,6 +31,11 @@ const userSelect = {
   email: true,
 } satisfies Prisma.UserSelect;
 
+/** Chemin du selfie du compte (photo de l'intercesseur). */
+const avatarPath = {
+  avatar: { select: { originalPath: true } },
+} satisfies Prisma.UserSelect;
+
 /**
  * Super Admin : validation des intercesseurs, signalements. Jamais le texte des demandes
  * (les engagements ne sont comptés que par statut).
@@ -41,7 +48,20 @@ export class AdminIntercessorsService {
     private readonly notifier: IntercessionNotifier,
     private readonly profiles: IntercessorProfileService,
     private readonly wallet: IntercessorWalletService,
+    private readonly storage: StorageService,
   ) {}
+
+  /** Photo affichée : le selfie du compte (champ `avatar` retiré de la fiche du compte). */
+  private async withPhoto<
+    T extends { user: { avatar: { originalPath: string } | null } },
+  >(r: T) {
+    const { avatar, ...user } = r.user;
+    return {
+      ...r,
+      user,
+      photoUrl: await profilePhotoUrl(this.storage, { user: { avatar } }),
+    };
+  }
 
   async list(query: AdminIntercessorsQueryDto) {
     const words = searchWords(query.q);
@@ -69,14 +89,13 @@ export class AdminIntercessorsService {
         select: {
           id: true,
           displayName: true,
-          photoUrl: true,
           status: true,
           verificationNote: true,
           verifiedAt: true,
           suspendedAt: true,
           profileUpdatedAt: true,
           createdAt: true,
-          user: { select: userSelect },
+          user: { select: { ...userSelect, ...avatarPath } },
           country: { select: { iso2: true, name: true } },
           organization: { select: { id: true, name: true } },
           _count: {
@@ -92,11 +111,13 @@ export class AdminIntercessorsService {
       this.prisma.intercessorProfile.count({ where }),
     ]);
     return {
-      items: rows.map(({ _count, ...r }) => ({
-        ...r,
-        reportsCount: _count.reports,
-        activeCommitments: _count.commitments,
-      })),
+      items: await Promise.all(
+        rows.map(async ({ _count, ...r }) => ({
+          ...(await this.withPhoto(r)),
+          reportsCount: _count.reports,
+          activeCommitments: _count.commitments,
+        })),
+      ),
       total,
       page: query.page,
       limit: query.limit,
@@ -110,14 +131,13 @@ export class AdminIntercessorsService {
         id: true,
         displayName: true,
         bio: true,
-        photoUrl: true,
         status: true,
         verificationNote: true,
         verifiedAt: true,
         suspendedAt: true,
         profileUpdatedAt: true,
         createdAt: true,
-        user: { select: userSelect },
+        user: { select: { ...userSelect, ...avatarPath } },
         country: {
           select: {
             iso2: true,
@@ -162,7 +182,7 @@ export class AdminIntercessorsService {
     const attendance = await this.profiles.attendanceOf(id, p.country.timezone);
     const { country, ...rest } = p;
     return {
-      ...rest,
+      ...(await this.withPhoto(rest)),
       country: {
         iso2: country.iso2,
         name: country.name,

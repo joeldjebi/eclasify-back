@@ -31,3 +31,25 @@ export async function presentUserAvatar<T extends WithAvatar>(
       : rest.avatarUrl,
   };
 }
+
+/**
+ * Photo publique d'un profil d'intercesseur ou de serviteur : c'est le selfie du compte
+ * (décision du 2026-12-20 : un seul selfie par personne, pris dans l'app). L'ancienne colonne
+ * `photo_url` des profils (lien collé à la main) n'est plus lue ni écrite.
+ */
+export const profilePhotoSelect = {
+  user: { select: { avatar: { select: { originalPath: true } } } },
+} as const;
+
+export type WithProfilePhoto = {
+  user: { avatar: { originalPath: string } | null } | null;
+};
+
+/** Lien de lecture temporaire du selfie du compte ; null sans photo. */
+export async function profilePhotoUrl(
+  storage: StorageService,
+  p: WithProfilePhoto,
+): Promise<string | null> {
+  const path = p.user?.avatar?.originalPath;
+  return path ? storage.signedUrl(path) : null;
+}

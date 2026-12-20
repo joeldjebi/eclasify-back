@@ -7,13 +7,14 @@ import {
 } from '@nestjs/common';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { ExternalImageService } from '../../common/external-image/external-image.service';
 import {
   IntercessionStatus,
   Prisma,
   VerificationStatus,
 } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { StorageService } from '../../storage/storage.service';
+import { profilePhotoSelect, profilePhotoUrl } from '../../users/user-avatar';
 import { IntercessorWalletService } from '../offerings/intercessor-wallet.service';
 import {
   attendanceRate,
@@ -32,7 +33,7 @@ const profileSelect = {
   userId: true,
   displayName: true,
   bio: true,
-  photoUrl: true,
+  ...profilePhotoSelect,
   status: true,
   verificationNote: true,
   verifiedAt: true,
@@ -63,7 +64,7 @@ export class IntercessorProfileService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly images: ExternalImageService,
+    private readonly storage: StorageService,
     private readonly wallet: IntercessorWalletService,
   ) {}
 
@@ -134,7 +135,7 @@ export class IntercessorProfileService {
       id: p.id,
       displayName: p.displayName,
       bio: p.bio,
-      photoUrl: p.photoUrl,
+      photoUrl: await profilePhotoUrl(this.storage, p),
       organization: p.organization,
       country: { iso2: p.country.iso2, name: p.country.name },
       timezone: p.country.timezone,
@@ -182,15 +183,12 @@ export class IntercessorProfileService {
       );
     }
     if (dto.organizationId) await this.assertChurch(dto.organizationId);
-    const photoUrl = dto.photoUrl
-      ? await this.images.assertUsable(dto.photoUrl)
-      : null;
+    // La photo est le selfie du compte : `dto.photoUrl` (anciennes versions de l'app) est ignoré
     const created = await this.prisma.intercessorProfile.create({
       data: {
         userId: user.id,
         displayName: dto.displayName,
         bio: dto.bio,
-        photoUrl,
         organizationId: dto.organizationId ?? null,
         countryId: author.countryId,
       },
@@ -247,11 +245,7 @@ export class IntercessorProfileService {
       profileUpdatedAt: new Date(),
     };
     if (dto.bio !== undefined) data.bio = dto.bio;
-    if (dto.photoUrl !== undefined) {
-      data.photoUrl = dto.photoUrl
-        ? await this.images.assertUsable(dto.photoUrl)
-        : null;
-    }
+    // Photo : selfie du compte (`dto.photoUrl` des anciennes versions de l'app est ignoré)
     if (current.status === VerificationStatus.REJECTED) {
       data.status = VerificationStatus.PENDING;
       data.verificationNote = null;
@@ -266,7 +260,7 @@ export class IntercessorProfileService {
       action: 'intercessor.update',
       entityType: 'intercessor_profile',
       entityId: current.id,
-      data: { bio: dto.bio !== undefined, photo: dto.photoUrl !== undefined },
+      data: { bio: dto.bio !== undefined },
     });
     return this.present(updated);
   }

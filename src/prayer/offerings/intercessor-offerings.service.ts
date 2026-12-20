@@ -25,6 +25,8 @@ import { ChannelType } from '../../payments/providers/payment-provider';
 import { PaymentProviderRegistry } from '../../payments/providers/payment-provider.registry';
 import { formatMoney, newReference } from '../../payments/seed-rules';
 import { ServiceFeeService } from '../../payments/service-fee.service';
+import { StorageService } from '../../storage/storage.service';
+import { profilePhotoSelect, profilePhotoUrl } from '../../users/user-avatar';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   CreateOfferingDto,
@@ -35,15 +37,23 @@ import { OFFERING_BLOCK_MESSAGES, offeringBlock } from './offering-rules';
 
 const OFFERING_INCLUDE = {
   country: { select: { currencySymbol: true } },
-  intercessor: { select: { id: true, displayName: true, photoUrl: true } },
+  intercessor: {
+    select: { id: true, displayName: true, ...profilePhotoSelect },
+  },
 } satisfies Prisma.PaymentInclude;
 
 type OfferingRow = Prisma.PaymentGetPayload<{
   include: typeof OFFERING_INCLUDE;
 }>;
 
-/** Vue d'une offrande pour le fidèle (aucune donnée du prestataire de paiement). */
-export function presentOffering(p: OfferingRow) {
+/**
+ * Vue d'une offrande pour le fidèle (aucune donnée du prestataire de paiement).
+ * [photoUrl] : selfie de l'intercesseur, lien temporaire calculé par l'appelant.
+ */
+export function presentOffering(
+  p: OfferingRow,
+  photoUrl: string | null = null,
+) {
   const amount = Number(p.amount);
   const pending = p.status === 'PENDING' || p.status === 'INITIATED';
   return {
@@ -77,7 +87,7 @@ export function presentOffering(p: OfferingRow) {
       ? {
           id: p.intercessor.id,
           displayName: p.intercessor.displayName,
-          photoUrl: p.intercessor.photoUrl,
+          photoUrl,
         }
       : null,
     prayerRequestId: p.prayerRequestId,
@@ -95,7 +105,18 @@ export class IntercessorOfferingsService {
     private readonly config: ConfigService<Env, true>,
     private readonly fees: ServiceFeeService,
     private readonly registry: PaymentProviderRegistry,
+    private readonly storage: StorageService,
   ) {}
+
+  /** Vue d'une offrande, avec le selfie de l'intercesseur. */
+  private async view(row: OfferingRow) {
+    return presentOffering(
+      row,
+      row.intercessor
+        ? await profilePhotoUrl(this.storage, row.intercessor)
+        : null,
+    );
+  }
 
   /**
    * Charge la demande du fidèle (404 si elle n'est pas la sienne) et l'intercesseur, puis applique
@@ -394,7 +415,7 @@ export class IntercessorOfferingsService {
       include: OFFERING_INCLUDE,
     });
     if (!row) throw new NotFoundException('Cette offrande est introuvable.');
-    return presentOffering(row);
+    return this.view(row);
   }
 
   /** « Mes offrandes » : les plus récentes d'abord, paiements abandonnés exclus. */
@@ -413,7 +434,7 @@ export class IntercessorOfferingsService {
     });
     const page = rows.slice(0, limit);
     return {
-      items: page.map(presentOffering),
+      items: await Promise.all(page.map((r) => this.view(r))),
       nextCursor: rows.length > limit ? page[page.length - 1].id : null,
     };
   }

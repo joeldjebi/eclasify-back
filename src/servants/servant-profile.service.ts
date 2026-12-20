@@ -12,7 +12,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AuditService } from '../common/audit/audit.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
-import { ExternalImageService } from '../common/external-image/external-image.service';
 import { AppLanguage } from '../common/i18n/language';
 import { maskIdNumber, prepareSelfie } from '../common/kyc/selfie';
 import {
@@ -24,6 +23,7 @@ import {
 } from '../generated/prisma/client';
 import { PrayerCrypto } from '../prayer/prayer-crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { profilePhotoSelect, profilePhotoUrl } from '../users/user-avatar';
 import { StorageService } from '../storage/storage.service';
 import {
   ApplyServantDto,
@@ -50,7 +50,7 @@ const profileSelect = {
   slug: true,
   displayName: true,
   bio: true,
-  photoUrl: true,
+  ...profilePhotoSelect,
   city: true,
   links: true,
   status: true,
@@ -87,7 +87,6 @@ export class ServantProfileService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly images: ExternalImageService,
     private readonly storage: StorageService,
     private readonly crypto: PrayerCrypto,
     private readonly church: ServantChurchService,
@@ -134,9 +133,7 @@ export class ServantProfileService {
     }
     const type = await this.activeType(dto.typeId);
     const links = this.links(dto.links);
-    const photoUrl = dto.photoUrl
-      ? await this.images.assertUsable(dto.photoUrl)
-      : null;
+    // Photo : selfie du compte (`dto.photoUrl` éventuel ignoré)
     const slug = await this.freeSlug(
       servantSlugBase(type.name, dto.displayName),
     );
@@ -149,7 +146,6 @@ export class ServantProfileService {
           slug,
           displayName: dto.displayName,
           bio: dto.bio,
-          photoUrl,
           city: dto.city || null,
           links: links ?? Prisma.DbNull,
           countryId: author.countryId,
@@ -214,11 +210,6 @@ export class ServantProfileService {
     if (dto.city !== undefined) data.city = dto.city || null;
     if (dto.links !== undefined) {
       data.links = this.links(dto.links) ?? Prisma.DbNull;
-    }
-    if (dto.photoUrl !== undefined) {
-      data.photoUrl = dto.photoUrl
-        ? await this.images.assertUsable(dto.photoUrl)
-        : null;
     }
     const updated = await this.prisma.servantProfile.update({
       where: { id: current.id },
@@ -582,7 +573,7 @@ export class ServantProfileService {
       type: presentType(p.type, lang),
       displayName: p.displayName,
       bio: p.bio,
-      photoUrl: p.photoUrl,
+      photoUrl: await profilePhotoUrl(this.storage, p),
       city: p.city,
       links: (p.links as ServantLinks | null) ?? {},
       country: {

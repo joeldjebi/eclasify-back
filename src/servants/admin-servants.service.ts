@@ -17,6 +17,7 @@ import { PrayerCrypto } from '../prayer/prayer-crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushNotifyService } from '../push/push-notify.service';
 import { StorageService } from '../storage/storage.service';
+import { profilePhotoUrl } from '../users/user-avatar';
 import { AdminServantsQueryDto, SetServantStatusDto } from './dto/servant.dto';
 import { ServantChurchService } from './servant-church.service';
 import { ServantProfileService } from './servant-profile.service';
@@ -34,6 +35,11 @@ const userSelect = {
   lastName: true,
   phone: true,
   email: true,
+} satisfies Prisma.UserSelect;
+
+/** Chemin du selfie du compte (photo du serviteur). */
+const avatarPath = {
+  avatar: { select: { originalPath: true } },
 } satisfies Prisma.UserSelect;
 
 /** Console Super Admin (en français) : demandes, identité, décisions, signalements. */
@@ -81,7 +87,6 @@ export class AdminServantsService {
           id: true,
           slug: true,
           displayName: true,
-          photoUrl: true,
           city: true,
           status: true,
           suspensionReason: true,
@@ -91,7 +96,7 @@ export class AdminServantsService {
           verifiedAt: true,
           type: { select: { id: true, slug: true, name: true } },
           country: { select: { iso2: true, name: true } },
-          user: { select: userSelect },
+          user: { select: { ...userSelect, ...avatarPath } },
           kyc: { select: { status: true } },
           _count: { select: { reports: true, follows: true } },
         },
@@ -106,9 +111,11 @@ export class AdminServantsService {
     for (const g of byStatus) counts[g.status] = g._count._all;
     return {
       items: await Promise.all(
-        rows.map(async ({ _count, kyc, ...r }) => ({
+        rows.map(async ({ _count, kyc, user: { avatar, ...user }, ...r }) => ({
           ...r,
-          identity: await this.profiles.identityOf(r.user.id, kyc),
+          user,
+          photoUrl: await profilePhotoUrl(this.storage, { user: { avatar } }),
+          identity: await this.profiles.identityOf(user.id, kyc),
           reportsCount: _count.reports,
           followers: _count.follows,
         })),
@@ -130,7 +137,7 @@ export class AdminServantsService {
       include: {
         type: { select: { id: true, slug: true, name: true } },
         country: { select: { iso2: true, name: true } },
-        user: { select: userSelect },
+        user: { select: { ...userSelect, ...avatarPath } },
         churchOrganization: { select: { id: true, name: true } },
         kyc: {
           include: {
@@ -173,7 +180,7 @@ export class AdminServantsService {
       slug: p.slug,
       displayName: p.displayName,
       bio: p.bio,
-      photoUrl: p.photoUrl,
+      photoUrl: await profilePhotoUrl(this.storage, p),
       city: p.city,
       links: (p.links as ServantLinks | null) ?? {},
       status: p.status,
@@ -187,7 +194,13 @@ export class AdminServantsService {
       createdAt: p.createdAt,
       type: p.type,
       country: p.country,
-      user: p.user,
+      user: {
+        id: p.user.id,
+        firstName: p.user.firstName,
+        lastName: p.user.lastName,
+        phone: p.user.phone,
+        email: p.user.email,
+      },
       followers: p._count.follows,
       // Église qui a provoqué une suspension automatique
       suspendedForChurch: p.churchOrganization,
