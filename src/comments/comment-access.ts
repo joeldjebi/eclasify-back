@@ -46,7 +46,8 @@ export class CommentAccess {
 
   /**
    * Droit de modération sur les commentaires d'un enseignement : Super Admin, ou rôle permettant
-   * de publier sur la branche de l'enseignement (ORG_ADMIN, BRANCH_ADMIN, PREACHER, hérités des ancêtres).
+   * de publier sur la branche de l'enseignement (ORG_ADMIN, BRANCH_ADMIN, PREACHER, hérités des ancêtres),
+   * ou serviteur de Dieu propriétaire de la chaîne.
    */
   async canModerate(
     user: AuthUser | undefined,
@@ -55,7 +56,15 @@ export class CommentAccess {
     if (!user) return false;
     if (user.isSuperAdmin) return true;
     const roles = await this.access.rolesOnBranch(user.id, branchId);
-    return roles.some((r) => PUBLISHER_ROLES.includes(r));
+    if (roles.some((r) => PUBLISHER_ROLES.includes(r))) return true;
+    // Le serviteur de Dieu propriétaire de la chaîne (il n'y a pas de rôle de branche)
+    const ownsChannel = await this.prisma.servantProfile.count({
+      where: {
+        userId: user.id,
+        channelOrganization: { branches: { some: { id: branchId } } },
+      },
+    });
+    return ownsChannel > 0;
   }
 
   /** Branches d'une organisation que l'utilisateur peut modérer (toutes pour le Super Admin). */

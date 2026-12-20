@@ -66,6 +66,9 @@ model Country {
   providerFeeRate            Decimal?           @map("provider_fee_rate") @db.Decimal(5, 2)
   // Montant minimum d'un retrait dans ce pays (devise du pays) ; vide = pas de minimum
   minWithdrawalAmount        Decimal?           @map("min_withdrawal_amount") @db.Decimal(18, 2)
+  // Serviteurs de Dieu : durée maximale d'un enseignement envoyé depuis l'app (pays du profil)
+  servantAudioMaxMinutes     Int                @default(90) @map("servant_audio_max_minutes")
+  servantVideoMaxMinutes     Int                @default(30) @map("servant_video_max_minutes")
   isActive                   Boolean            @default(false) @map("is_active")
   createdAt                  DateTime           @default(now()) @map("created_at")
   updatedAt                  DateTime           @updatedAt @map("updated_at")
@@ -243,6 +246,7 @@ model User {
   servantProfile             ServantProfile?         @relation("ServantUser")
   servantFollows             ServantFollow[]         @relation("ServantFollower")
   servantReports             ServantReport[]         @relation("ServantReporter")
+  teachingReports            TeachingReport[]        @relation("TeachingReporter")
   servantKycReviewed         ServantKyc[]            @relation("ServantKycReviewer")
   prayerTestimonyReports     PrayerTestimonyReport[]
 
@@ -412,8 +416,16 @@ enum FinancialMode {
   SHARED // répartition en % (V2)
 }
 
+/// Nature d'une organisation : église (ministère inscrit par ses responsables) ou chaîne d'un
+/// serviteur de Dieu (créée par l'API au premier envoi, sans rôle ni équipe, invisible comme église)
+enum OrganizationKind {
+  CHURCH
+  SERVANT_CHANNEL
+}
+
 model Organization {
   id                     String             @id @default(uuid()) @db.Uuid
+  kind                   OrganizationKind   @default(CHURCH)
   countryId              String             @map("country_id") @db.Uuid
   name                   String
   slug                   String             @unique
@@ -453,11 +465,13 @@ model Organization {
   prayerRequests  PrayerRequest[]
   prayerWallPosts PrayerWallPost[]
   intercessors    IntercessorProfile[]
-  servantProfiles ServantProfile[]
+  servantProfiles ServantProfile[]       @relation("ServantChurch")
+  servantChannel  ServantProfile?        @relation("ServantChannel")
   products        Product[]
   orders          Order[]
 
   @@index([verificationStatus])
+  @@index([kind, verificationStatus])
   @@map("organizations")
 }
 
@@ -576,6 +590,8 @@ model MediaFile {
   mimeType            String      @map("mime_type")
   sizeBytes           BigInt      @map("size_bytes")
   durationSec         Int?        @map("duration_sec")
+  // Durée maximale autorisée (secondes), fixée à l'envoi par un serviteur de Dieu ; vide = pas de limite
+  maxDurationSec      Int?        @map("max_duration_sec")
   status              MediaStatus @default(UPLOADED)
   error               String? // motif d'échec du traitement
 
@@ -735,6 +751,7 @@ model Teaching {
   collectionItems  FeaturedCollectionItem[]
   impacts          TeachingImpact[]
   testimonies      Testimony[]
+  reports          TeachingReport[]
 
   @@index([branchId, status, publishedAt])
   @@index([preacherId])
@@ -2319,19 +2336,21 @@ model ServantProfile {
   suspendedAt             DateTime?                @map("suspended_at")
   suspensionReason        ServantSuspensionReason? @map("suspension_reason")
   churchOrganizationId    String?                  @map("church_organization_id") @db.Uuid // église qui a causé la suspension automatique (transfert prévu)
+  channelOrganizationId   String?                  @unique @map("channel_organization_id") @db.Uuid // chaîne (Organization SERVANT_CHANNEL) créée au premier envoi
   noChurchDeclaredAt      DateTime                 @map("no_church_declared_at") // déclaration sur l'honneur : ni dirigée, ni prêche dans une église
   reactivationRequestedAt DateTime?                @map("reactivation_requested_at")
   profileUpdatedAt        DateTime?                @map("profile_updated_at")
   createdAt               DateTime                 @default(now()) @map("created_at")
   updatedAt               DateTime                 @updatedAt @map("updated_at")
 
-  user               User            @relation("ServantUser", fields: [userId], references: [id], onDelete: Cascade)
-  type               ServantType     @relation(fields: [typeId], references: [id], onDelete: Restrict)
-  country            Country         @relation(fields: [countryId], references: [id])
-  churchOrganization Organization?   @relation(fields: [churchOrganizationId], references: [id], onDelete: SetNull)
-  kyc                ServantKyc?
-  follows            ServantFollow[]
-  reports            ServantReport[]
+  user                User            @relation("ServantUser", fields: [userId], references: [id], onDelete: Cascade)
+  type                ServantType     @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  country             Country         @relation(fields: [countryId], references: [id])
+  churchOrganization  Organization?   @relation("ServantChurch", fields: [churchOrganizationId], references: [id], onDelete: SetNull)
+  channelOrganization Organization?   @relation("ServantChannel", fields: [channelOrganizationId], references: [id], onDelete: Restrict)
+  kyc                 ServantKyc?
+  follows             ServantFollow[]
+  reports             ServantReport[]
 
   @@index([status, createdAt])
   @@index([typeId, status])
@@ -2393,4 +2412,20 @@ model ServantReport {
   @@unique([servantId, reporterId])
   @@index([servantId, createdAt])
   @@map("servant_reports")
+}
+
+/// Signalement d'un enseignement par un fidèle (traité par le Super Admin) : un par personne et par enseignement
+model TeachingReport {
+  id         String   @id @default(uuid()) @db.Uuid
+  teachingId String   @map("teaching_id") @db.Uuid
+  reporterId String   @map("reporter_id") @db.Uuid
+  reason     String   @db.VarChar(500)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  teaching Teaching @relation(fields: [teachingId], references: [id], onDelete: Cascade)
+  reporter User     @relation("TeachingReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@unique([teachingId, reporterId])
+  @@index([teachingId, createdAt])
+  @@map("teaching_reports")
 }

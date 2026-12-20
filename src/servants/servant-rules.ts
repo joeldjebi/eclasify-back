@@ -192,3 +192,36 @@ export function looksLikeSameName(applicant: string[], preacher: string[]) {
   const common = applicant.filter((w) => set.has(w)).length;
   return common >= Math.min(2, applicant.length);
 }
+
+/**
+ * Statut de la chaîne d'un serviteur, recopié de son profil : validé → la chaîne est VERIFIED
+ * (ses contenus sont visibles) ; tout autre statut (attente, refus, suspension) → SUSPENDED
+ * (contenus masqués, rien ne se publie).
+ */
+export function channelStatusFor(
+  profile: VerificationStatus,
+): VerificationStatus {
+  return profile === VerificationStatus.VERIFIED
+    ? VerificationStatus.VERIFIED
+    : VerificationStatus.SUSPENDED;
+}
+
+/** Limite de durée d'un enseignement envoyé par un serviteur, en secondes, selon le pays du profil. */
+export function servantDurationLimits(country: {
+  servantAudioMaxMinutes: number;
+  servantVideoMaxMinutes: number;
+}) {
+  return {
+    audioMaxSec: country.servantAudioMaxMinutes * 60,
+    videoMaxSec: country.servantVideoMaxMinutes * 60,
+  };
+}
+
+/** Message de refus d'une durée trop longue (« Votre vidéo dépasse 30 minutes. »). */
+export function durationExceededMessage(
+  kind: 'AUDIO' | 'VIDEO',
+  maxSec: number,
+): string {
+  const minutes = Math.round(maxSec / 60);
+  return `Votre ${kind === 'VIDEO' ? 'vidéo' : 'audio'} dépasse ${minutes} minute${minutes > 1 ? 's' : ''}.`;
+}

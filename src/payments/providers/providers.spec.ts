@@ -612,6 +612,7 @@ describe('frais de service selon le type de canal', () => {
       branch: {
         findUnique: jest.fn().mockResolvedValue({
           organization: {
+            kind: 'CHURCH',
             verificationStatus: 'VERIFIED',
             seedFeeBearer: 'PAYER',
             shopFeeBearer: 'PAYER',
@@ -688,6 +689,7 @@ function seedFlow(o: { provider?: Code; configured?: boolean } = {}) {
   const org = {
     id: 'o1',
     name: 'Église',
+    kind: 'CHURCH',
     verificationStatus: 'VERIFIED',
     seedFeeBearer: 'PAYER',
     shopFeeBearer: 'PAYER',
@@ -1330,6 +1332,7 @@ describe('commande boutique avec la PSP', () => {
         organization: {
           id: 'o1',
           name: 'É',
+          kind: 'CHURCH',
           verificationStatus: 'VERIFIED',
           seedFeeBearer: 'PAYER',
           shopFeeBearer: 'PAYER',

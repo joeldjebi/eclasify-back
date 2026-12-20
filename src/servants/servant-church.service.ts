@@ -1,11 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AuditService } from '../common/audit/audit.service';
 import {
+  OrganizationKind,
   ServantSuspensionReason,
   VerificationStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushNotifyService } from '../push/push-notify.service';
+import { ServantChannelService } from './servant-channel.service';
 import { CHURCH_STATUSES_THAT_COUNT, PREACHING_ROLES } from './servant-rules';
 
 export type PreachingChurch = { id: string; name: string };
@@ -28,6 +30,7 @@ export class ServantChurchService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly push: PushNotifyService,
+    private readonly channels: ServantChannelService,
   ) {}
 
   /** Première église où la personne dirige ou prêche (null s'il n'y en a pas). */
@@ -38,6 +41,8 @@ export class ServantChurchService {
         role: { in: PREACHING_ROLES },
         branch: {
           organization: {
+            // Une chaîne de serviteur n'est pas une église (défense en profondeur : il n'y a pas de rôle)
+            kind: OrganizationKind.CHURCH,
             verificationStatus: { in: CHURCH_STATUSES_THAT_COUNT },
           },
         },
@@ -74,7 +79,10 @@ export class ServantChurchService {
     const roles = await this.prisma.branchRole.findMany({
       where: {
         role: { in: PREACHING_ROLES },
-        branch: { organizationId },
+        branch: {
+          organizationId,
+          organization: { kind: OrganizationKind.CHURCH },
+        },
         user: { servantProfile: { isNot: null } },
       },
       select: { userId: true },
@@ -118,6 +126,8 @@ export class ServantChurchService {
           },
     });
     if (moved.count === 0) return;
+    // La chaîne suit : contenus masqués tant que le profil n'est pas validé
+    await this.channels.syncChannel(this.prisma, profile.id);
     await this.audit.log({
       actorId: undefined,
       action: pending ? 'servant.auto_reject' : 'servant.auto_suspend',

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PushModule } from '../push/push.module';
+import { ServantChannelService } from './servant-channel.service';
 import { ServantChurchService } from './servant-church.service';
 
 /**
@@ -8,7 +9,7 @@ import { ServantChurchService } from './servant-church.service';
  */
 @Module({
   imports: [PushModule],
-  providers: [ServantChurchService],
-  exports: [ServantChurchService],
+  providers: [ServantChurchService, ServantChannelService],
+  exports: [ServantChurchService, ServantChannelService],
 })
 export class ServantChurchModule {}

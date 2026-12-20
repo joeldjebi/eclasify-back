@@ -165,6 +165,11 @@ export class PublicTeachingsQueryDto extends PaginationQueryDto {
   @IsUUID()
   seriesId?: string;
 
+  /** Serviteur de Dieu (identifiant de son profil) : ses enseignements seulement */
+  @IsOptional()
+  @IsUUID()
+  servantId?: string;
+
   /** Recherche dans le titre */
   @IsOptional()
   @IsString()

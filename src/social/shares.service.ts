@@ -252,13 +252,24 @@ export class SharesService {
       ...(await this.catalog.presentVisibleByIds([share.teachingId!])).values(),
     ];
     if (!teaching) return null;
+    // Serviteur de Dieu : « Prophète Jean K. » seul (pas d'église à citer, le titre n'est pas répété)
+    const servant = teaching.servant;
+    const servantName = servant
+      ? servant.displayName
+          .toLowerCase()
+          .startsWith(servant.type.name.toLowerCase())
+        ? servant.displayName
+        : `${servant.type.name} ${servant.displayName}`
+      : null;
     return {
       kind: 'teaching' as const,
       title: teaching.title,
-      preacherName: teaching.preacher.title
-        ? `${teaching.preacher.title} ${teaching.preacher.name}`
-        : teaching.preacher.name,
-      churchName: teaching.branch.organization.name,
+      preacherName:
+        servantName ??
+        (teaching.preacher.title
+          ? `${teaching.preacher.title} ${teaching.preacher.name}`
+          : teaching.preacher.name),
+      churchName: servant ? '' : teaching.branch.organization.name,
       imageUrl: teaching.coverWideUrl ?? teaching.coverUrl,
       pageUrl: this.shareUrl(code),
       deepLink: this.deepLink(share.teachingId!),

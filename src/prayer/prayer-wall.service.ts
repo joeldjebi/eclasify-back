@@ -9,6 +9,7 @@ import { AuthUser } from '../common/decorators/current-user.decorator';
 import { AppLanguage } from '../common/i18n/language';
 import {
   IntercessionStatus,
+  OrganizationKind,
   PrayerWallStatus,
   Prisma,
   VerificationStatus,
@@ -41,7 +42,12 @@ export const publishedWallPost = (): Prisma.PrayerWallPostWhereInput => ({
   isHidden: false,
   OR: [
     { organizationId: null },
-    { organization: { verificationStatus: VerificationStatus.VERIFIED } },
+    {
+      organization: {
+        verificationStatus: VerificationStatus.VERIFIED,
+        kind: OrganizationKind.CHURCH,
+      },
+    },
   ],
 });
 

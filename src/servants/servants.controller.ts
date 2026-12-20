@@ -25,6 +25,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { SuperAdmin } from '../common/decorators/super-admin.decorator';
 import { AppLanguage } from '../common/i18n/language';
 import { Lang } from '../common/i18n/request-language';
+import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { MEDIA_RULES } from '../media/media-rules';
 import { AdminServantsService } from './admin-servants.service';
 import {
@@ -164,6 +165,17 @@ export class PublicServantsController {
     @CurrentUser() user?: AuthUser,
   ) {
     return this.publicPages.page(slug, lang, user?.id);
+  }
+
+  /** Serviteurs que je suis (validés seulement) : même carte que l'annuaire + `followedAt`. */
+  @ApiBearerAuth()
+  @Get('me/servants/following')
+  following(
+    @CurrentUser() user: AuthUser,
+    @Query() query: PaginationQueryDto,
+    @Lang() lang: AppLanguage,
+  ) {
+    return this.publicPages.following(user.id, query, lang);
   }
 
   @ApiBearerAuth()

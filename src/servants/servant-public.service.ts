@@ -1,11 +1,19 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { paginate } from '../common/dto/pagination-query.dto';
+import {
+  PaginationQueryDto,
+  paginate,
+} from '../common/dto/pagination-query.dto';
 import { searchWords } from '../common/dto/sort-query';
 import { AppLanguage } from '../common/i18n/language';
 import { Prisma, VerificationStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { profilePhotoSelect, profilePhotoUrl } from '../users/user-avatar';
+import {
+  firstVideoEpisode,
+  visibleTeaching,
+} from '../teachings/catalog.service';
+import { coverImageSelect, resolveCover } from '../teachings/cover';
 import { ServantDirectoryQueryDto } from './dto/servant.dto';
 import { ServantLinks } from './servant-rules';
 import { presentType, servantTypeSelect } from './servant-types.service';
@@ -66,6 +74,34 @@ export class ServantPublicService {
     };
   }
 
+  /** Serviteurs validés que suit le fidèle, du plus récemment suivi au plus ancien. */
+  async following(userId: string, q: PaginationQueryDto, lang: AppLanguage) {
+    const where: Prisma.ServantFollowWhereInput = {
+      userId,
+      servant: { status: VerificationStatus.VERIFIED },
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.servantFollow.findMany({
+        where,
+        select: { createdAt: true, servant: { select: cardSelect } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...paginate(q),
+      }),
+      this.prisma.servantFollow.count({ where }),
+    ]);
+    return {
+      items: await Promise.all(
+        rows.map(async (r) => ({
+          ...(await this.card(r.servant, lang)),
+          followedAt: r.createdAt,
+        })),
+      ),
+      total,
+      page: q.page,
+      limit: q.limit,
+    };
+  }
+
   /** Page d'un serviteur validé (par son adresse ou son identifiant). */
   async page(slugOrId: string, lang: AppLanguage, viewerId?: string) {
     const isUuid = /^[0-9a-f-]{36}$/i.test(slugOrId);
@@ -74,7 +110,13 @@ export class ServantPublicService {
         status: VerificationStatus.VERIFIED,
         ...(isUuid ? { id: slugOrId } : { slug: slugOrId }),
       },
-      select: { ...cardSelect, bio: true, links: true, userId: true },
+      select: {
+        ...cardSelect,
+        bio: true,
+        links: true,
+        userId: true,
+        channelOrganizationId: true,
+      },
     });
     if (!p) throw new NotFoundException('Serviteur introuvable.');
     const following = viewerId
@@ -82,12 +124,71 @@ export class ServantPublicService {
           where: { userId: viewerId, servantId: p.id },
         })) > 0
       : false;
+    const card = await this.card(p, lang);
+    const { series, podcasts, teachings } = await this.content(
+      p.channelOrganizationId,
+      card.photoUrl,
+    );
     return {
-      ...(await this.card(p, lang)),
+      ...card,
       bio: p.bio,
       links: (p.links as ServantLinks | null) ?? {},
       following,
       isMine: viewerId === p.userId,
+      /** Séries (au moins un enseignement visible), les plus récentes d'abord */
+      series,
+      /** Podcasts (au moins un enseignement visible) */
+      podcasts,
+      stats: { followers: card.followers, teachings },
+    };
+  }
+
+  /** Séries, podcasts et nombre d'enseignements visibles de la chaîne (rien sans chaîne). */
+  private async content(
+    organizationId: string | null,
+    photoUrl: string | null,
+  ) {
+    if (!organizationId) return { series: [], podcasts: [], teachings: 0 };
+    const [rows, teachings] = await Promise.all([
+      this.prisma.series.findMany({
+        where: {
+          isDraft: false,
+          branch: { organizationId, isActive: true },
+          teachings: { some: visibleTeaching() },
+        },
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          type: true,
+          language: true,
+          cover: { select: coverImageSelect },
+          teachings: firstVideoEpisode(),
+          _count: { select: { teachings: { where: visibleTeaching() } } },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      }),
+      this.prisma.teaching.count({
+        where: {
+          AND: [visibleTeaching(), { branch: { organizationId } }],
+        },
+      }),
+    ]);
+    const items = await Promise.all(
+      rows.map(async ({ cover, teachings: first, _count, ...s }) => ({
+        ...s,
+        episodeCount: _count.teachings,
+        ...(await resolveCover(this.storage, {
+          series: cover,
+          video: first[0]?.media,
+          logoUrl: photoUrl,
+        })),
+      })),
+    );
+    return {
+      series: items.filter((s) => s.type === 'SERIES'),
+      podcasts: items.filter((s) => s.type === 'PODCAST'),
+      teachings,
     };
   }
 

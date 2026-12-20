@@ -27,6 +27,7 @@ function seedSetup(
   const org = {
     id: 'o1',
     name: 'Église',
+    kind: 'CHURCH',
     verificationStatus: 'VERIFIED',
     seedFeeBearer: bearer,
     shopFeeBearer: ServiceFeeBearer.PAYER,

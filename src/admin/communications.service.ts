@@ -105,7 +105,10 @@ export class CommunicationsService {
    */
   async resolveAudience(audience: AudienceDto): Promise<ResolvedAudience> {
     const organizations = await this.prisma.organization.findMany({
-      where: this.organizationWhere(audience),
+      // Les chaînes de serviteurs n'ont ni administrateur ni ministère à informer
+      where: {
+        AND: [{ kind: 'CHURCH' }, this.organizationWhere(audience)],
+      },
       select: { id: true },
     });
     if (organizations.length === 0) return { organizations: 0, recipients: [] };

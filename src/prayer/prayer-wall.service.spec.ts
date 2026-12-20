@@ -7,7 +7,7 @@ describe('publishedWallPost', () => {
       isHidden: false,
       OR: [
         { organizationId: null },
-        { organization: { verificationStatus: 'VERIFIED' } },
+        { organization: { verificationStatus: 'VERIFIED', kind: 'CHURCH' } },
       ],
     });
   });

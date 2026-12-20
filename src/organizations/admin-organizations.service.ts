@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { AuditService } from '../common/audit/audit.service';
 import { paginate } from '../common/dto/pagination-query.dto';
 import {
   BranchRoleType,
+  OrganizationKind,
   Prisma,
   VerificationStatus,
 } from '../generated/prisma/client';
@@ -25,6 +26,8 @@ export class AdminOrganizationsService {
 
   async list(query: AdminOrganizationsQueryDto) {
     const where: Prisma.OrganizationWhereInput = {
+      // Les chaînes de serviteurs se gèrent depuis la liste des serviteurs
+      kind: OrganizationKind.CHURCH,
       verificationStatus: query.status,
       country: query.country
         ? { iso2: query.country.toUpperCase() }
@@ -109,8 +112,22 @@ export class AdminOrganizationsService {
     };
   }
 
+  /** La chaîne d'un serviteur n'est pas modifiable ici : son statut suit celui du serviteur. */
+  private async assertChurch(id: string) {
+    const org = await this.prisma.organization.findUnique({
+      where: { id },
+      select: { kind: true },
+    });
+    if (org && org.kind !== OrganizationKind.CHURCH) {
+      throw new ConflictException(
+        'Cette chaîne est celle d’un serviteur de Dieu : elle se gère depuis sa fiche de serviteur.',
+      );
+    }
+  }
+
   /** Corriger les informations d'un ministère (sigle). */
   async update(adminId: string, id: string, dto: AdminUpdateOrganizationDto) {
+    await this.assertChurch(id);
     await this.prisma.organization.update({ where: { id }, data: dto });
     await this.audit.log({
       actorId: adminId,
@@ -124,6 +141,7 @@ export class AdminOrganizationsService {
 
   /** Vérifier, refuser, suspendre ou remettre en attente un ministère. */
   async setVerification(adminId: string, id: string, dto: SetVerificationDto) {
+    await this.assertChurch(id);
     const org = await this.prisma.organization.update({
       where: { id },
       data: {

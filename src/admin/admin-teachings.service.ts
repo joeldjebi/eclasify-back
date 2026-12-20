@@ -3,6 +3,11 @@ import {
   hlsPlaybackSelect,
 } from '../media/hls/hls-playlist.service';
 import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  asServantPreacher,
+  organizationServantSelect,
+  presentServant,
+} from '../servants/servant-channel-presenter';
 import { AuditService } from '../common/audit/audit.service';
 import { paginate } from '../common/dto/pagination-query.dto';
 import { searchWords } from '../common/dto/sort-query';
@@ -55,6 +60,7 @@ export const adminTeachingSelect = {
           slug: true,
           verificationStatus: true,
           ...organizationDisplaySelect,
+          ...organizationServantSelect,
         },
       },
     },
@@ -74,6 +80,7 @@ export const adminTeachingSelect = {
       qualifiedListens: true,
       comments: { where: { status: { not: CommentStatus.DELETED } } },
       collectionItems: true,
+      reports: true,
     },
   },
 } satisfies Prisma.TeachingSelect;
@@ -120,14 +127,22 @@ export class AdminTeachingsService {
       branch,
       ...rest
     } = t;
-    const organization = await presentOrganizationLogo(
+    const { servantChannel, ...orgFields } = branch.organization;
+    // Console en français : le serviteur de Dieu qui publie (null pour une église)
+    const servant = await presentServant(
       this.storage,
-      branch.organization,
+      { kind: orgFields.kind, servantChannel },
+      'fr',
     );
+    const organization = await presentOrganizationLogo(this.storage, orgFields);
     const reasons = hiddenReasons(t);
     return {
       ...rest,
-      preacher: await presentPreacher(this.storage, preacher),
+      servant,
+      preacher: asServantPreacher(
+        await presentPreacher(this.storage, preacher),
+        servant,
+      ),
       branch: {
         id: branch.id,
         name: branch.name,
@@ -156,6 +171,8 @@ export class AdminTeachingsService {
         likes: _count.likes,
         qualifiedListens: _count.qualifiedListens,
         comments: _count.comments,
+        /** Signalements de fidèles */
+        reports: _count.reports,
       },
     };
   }
@@ -172,6 +189,16 @@ export class AdminTeachingsService {
     if (query.preacherId) and.push({ preacherId: query.preacherId });
     if (query.branchId) and.push({ branchId: query.branchId });
     if (query.seriesId) and.push({ seriesId: query.seriesId });
+    if (query.servantId) {
+      and.push({
+        branch: { organization: { servantChannel: { id: query.servantId } } },
+      });
+    }
+    if (query.reported !== undefined) {
+      and.push(
+        query.reported ? { reports: { some: {} } } : { reports: { none: {} } },
+      );
+    }
     if (query.kind) and.push({ media: { kind: MediaKind[query.kind] } });
     if (query.hidden !== undefined) {
       and.push({ hiddenByAdmin: query.hidden });
@@ -265,6 +292,16 @@ export class AdminTeachingsService {
         collectionItems: {
           select: { collection: { select: { id: true, title: true } } },
         },
+        reports: {
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+          select: {
+            id: true,
+            reason: true,
+            createdAt: true,
+            reporter: { select: { id: true, firstName: true, lastName: true } },
+          },
+        },
       },
     });
     if (!row) throw new NotFoundException('Enseignement introuvable.');
@@ -299,6 +336,7 @@ export class AdminTeachingsService {
       hlsStatus: row.media?.hlsStatus ?? null,
       hlsError: row.media?.hlsError ?? null,
       collections: collectionItems.map((c) => c.collection),
+      reports: row.reports,
       counts: {
         ...presented.counts,
         uniqueListeners: listeners[0]?.n ?? 0,

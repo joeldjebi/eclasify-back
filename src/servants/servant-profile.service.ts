@@ -31,6 +31,7 @@ import {
   SubmitServantKycDto,
   UpdateServantDto,
 } from './dto/servant.dto';
+import { ServantChannelService } from './servant-channel.service';
 import { ServantChurchService } from './servant-church.service';
 import {
   INVALID_LINK_MESSAGE,
@@ -90,6 +91,7 @@ export class ServantProfileService {
     private readonly storage: StorageService,
     private readonly crypto: PrayerCrypto,
     private readonly church: ServantChurchService,
+    private readonly channels: ServantChannelService,
   ) {}
 
   /**
@@ -211,10 +213,15 @@ export class ServantProfileService {
     if (dto.links !== undefined) {
       data.links = this.links(dto.links) ?? Prisma.DbNull;
     }
-    const updated = await this.prisma.servantProfile.update({
-      where: { id: current.id },
-      data,
-      select: profileSelect,
+    // La chaîne suit le profil (nom recopié ; contenus masqués si le profil repasse en validation)
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.servantProfile.update({
+        where: { id: current.id },
+        data,
+        select: profileSelect,
+      });
+      await this.channels.syncChannel(tx, current.id);
+      return row;
     });
     await this.audit.log({
       actorId: user.id,
@@ -245,17 +252,21 @@ export class ServantProfileService {
       );
     }
     await this.assertNoChurch(user.id);
-    const updated = await this.prisma.servantProfile.update({
-      where: { id: current.id },
-      data: {
-        status: VerificationStatus.PENDING,
-        verificationNote: null,
-        suspendedAt: null,
-        suspensionReason: null,
-        churchOrganizationId: null,
-        reactivationRequestedAt: new Date(),
-      },
-      select: profileSelect,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.servantProfile.update({
+        where: { id: current.id },
+        data: {
+          status: VerificationStatus.PENDING,
+          verificationNote: null,
+          suspendedAt: null,
+          suspensionReason: null,
+          churchOrganizationId: null,
+          reactivationRequestedAt: new Date(),
+        },
+        select: profileSelect,
+      });
+      await this.channels.syncChannel(tx, current.id);
+      return row;
     });
     await this.audit.log({
       actorId: user.id,
@@ -365,7 +376,8 @@ export class ServantProfileService {
           create: { servantId: profile.id, ...data },
           update: data,
         });
-        // Profil refusé qui renvoie son identité : il repasse en attente
+        // Profil refusé qui renvoie son identité : il repasse en attente (la chaîne, s'il en a une,
+        // reste SUSPENDED : REJECTED et PENDING sont tous deux masqués)
         if (profile.status === VerificationStatus.REJECTED) {
           await tx.servantProfile.update({
             where: { id: profile.id },

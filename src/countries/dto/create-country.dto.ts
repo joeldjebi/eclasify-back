@@ -267,6 +267,23 @@ export class CreateCountryDto {
   @IsBoolean()
   wallAutoPublish?: boolean;
 
+  /**
+   * Serviteurs de Dieu : durée maximale d'un audio envoyé depuis l'app, en minutes (1 à 240) ;
+   * 90 par défaut. Le pays est celui de leur profil.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  servantAudioMaxMinutes?: number;
+
+  /** Serviteurs de Dieu : durée maximale d'une vidéo, en minutes (1 à 120) ; 30 par défaut */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(120)
+  servantVideoMaxMinutes?: number;
+
   /** Pays ouvert aux inscriptions et paiements */
   @IsOptional()
   @IsBoolean()

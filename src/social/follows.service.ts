@@ -3,7 +3,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { VerificationStatus } from '../generated/prisma/client';
+import {
+  OrganizationKind,
+  VerificationStatus,
+} from '../generated/prisma/client';
 import {
   organizationDisplaySelect,
   presentOrganizationLogo,
@@ -66,6 +69,8 @@ export class FollowsService {
       where: {
         id: organizationId,
         verificationStatus: VerificationStatus.VERIFIED,
+        // Une chaîne de serviteur ne se suit pas comme une église : on suit le serviteur
+        kind: OrganizationKind.CHURCH,
       },
     });
     if (!exists) throw new NotFoundException('Ministère introuvable.');

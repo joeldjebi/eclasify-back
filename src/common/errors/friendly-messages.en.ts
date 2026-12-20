@@ -773,6 +773,39 @@ export const EN_MESSAGES: Record<string, string> = {
   'Serviteur introuvable.': 'Servant not found.',
   'Vous avez déjà signalé ce serviteur.':
     'You have already reported this servant.',
+  // ── Chaîne et publication du serviteur ──
+  'Votre profil de serviteur est en cours de vérification : vous pourrez publier dès sa validation.':
+    'Your servant profile is being reviewed: you will be able to publish once it is approved.',
+  'Votre demande de serviteur n’a pas été retenue : vous ne pouvez pas publier.':
+    'Your servant request was not approved: you cannot publish.',
+  'Votre profil de serviteur est suspendu : vous ne pouvez pas publier.':
+    'Your servant profile is suspended: you cannot publish.',
+  'Choisissez une série existante ou créez-en une nouvelle, pas les deux.':
+    'Choose an existing series or create a new one, not both.',
+  'Seul un enseignement publié peut être retiré de la publication.':
+    'Only a published teaching can be taken down.',
+  'Seul un brouillon peut être supprimé. Retirez plutôt les enseignements publiés de la publication.':
+    'Only a draft can be deleted. Take published teachings down instead.',
+  'Ce fichier est déjà utilisé par un autre enseignement.':
+    'This file is already used by another teaching.',
+  'Les semences ne sont pas ouvertes pour ce contenu.':
+    'Seeds are not open for this content.',
+  'Cette chaîne est celle d’un serviteur de Dieu : elle se gère depuis sa fiche de serviteur.':
+    'This channel belongs to a servant of God: it is managed from the servant’s record.',
+  'Vous ne pouvez pas signaler votre propre enseignement.':
+    'You cannot report your own teaching.',
+  'Vous avez déjà signalé cet enseignement.':
+    'You have already reported this teaching.',
+  'Choisissez un audio, une vidéo ou une image.':
+    'Choose an audio, a video or an image.',
+  'Choisissez série ou podcast.': 'Choose series or podcast.',
+  'Donnez un titre à votre série ou podcast.':
+    'Give your series or podcast a title.',
+  'Donnez un titre à votre enseignement.': 'Give your teaching a title.',
+  'Ajoutez d’abord le fichier audio ou vidéo.':
+    'Add the audio or video file first.',
+  'Indiquez si vous publiez maintenant ou non.':
+    'Say whether you are publishing now or not.',
   'Ce type de ministère n’est plus proposé. Choisissez-en un autre.':
     'This type of ministry is no longer offered. Choose another one.',
   'Un de vos liens n’est pas valide : collez l’adresse complète, qui commence par https://.':
@@ -888,6 +921,11 @@ export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
     /^Vous avez demandé plusieurs codes d’affilée\. Patientez (\d+) min, puis réessayez\.$/,
     (_, min) =>
       `You’ve requested several codes in a row. Wait ${min} min, then try again.`,
+  ],
+  [
+    /^Votre (audio|vidéo) dépasse (\d+) minutes?\.$/,
+    (_, kind, min) =>
+      `Your ${kind === 'audio' ? 'audio' : 'video'} is longer than ${min} minute${min === '1' ? '' : 's'}.`,
   ],
   [
     /^Patientez (\d+) s avant de demander un nouveau code\.$/,

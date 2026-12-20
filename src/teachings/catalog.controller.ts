@@ -10,7 +10,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { Request } from 'express';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
   AuthUser,
@@ -18,6 +18,8 @@ import {
 } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { CatalogService } from './catalog.service';
+import { ReportTeachingDto } from './dto/teaching-report.dto';
+import { TeachingReportsService } from './teaching-reports.service';
 import {
   DownloadDto,
   ListenDto,
@@ -141,5 +143,25 @@ export class CatalogController {
       { userId: user?.id, deviceId: dto.deviceId, ip: req.ip },
       dto.language,
     );
+  }
+}
+
+/** Signalement d'un enseignement (connexion requise). */
+@ApiTags('Catalogue (app mobile)')
+@ApiBearerAuth()
+@Controller('catalog')
+export class TeachingReportsController {
+  constructor(private readonly reports: TeachingReportsService) {}
+
+  /** Signaler un enseignement visible (un signalement par personne) : `{ reported: true }`. */
+  @Post('teachings/:id/report')
+  @HttpCode(201)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  report(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReportTeachingDto,
+  ) {
+    return this.reports.report(user.id, id, dto);
   }
 }

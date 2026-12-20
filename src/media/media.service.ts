@@ -64,62 +64,90 @@ export class MediaService {
         );
       }
       await this.access.assertBranchRole(userId, branchId, PUBLISHER_ROLES);
-      const rules = MEDIA_RULES[kind];
-      if (!rules)
-        throw new BadRequestException('Type de fichier non pris en charge.');
-      if (!rules.mimeTypes.includes(file.mimetype)) {
-        throw new BadRequestException(
-          `Format non accepté pour ${kind} : ${file.mimetype}.`,
-        );
-      }
-      if (file.size > rules.maxBytes) {
-        throw new PayloadTooLargeException(
-          `Fichier trop lourd : ${Math.round(rules.maxBytes / 1024 / 1024)} Mo maximum.`,
-        );
-      }
-      if (!matchesMagicBytes(file.mimetype, await readHead(file.path))) {
-        throw new BadRequestException(
-          'Le contenu du fichier ne correspond pas à son type.',
-        );
-      }
-
+      await this.validateFile(kind, file);
       const branch = await this.prisma.branch.findUniqueOrThrow({
         where: { id: branchId },
         select: { organizationId: true },
       });
-      const id = randomUUID();
-      const ext = extname(file.originalname)
-        .toLowerCase()
-        .replace(/[^.a-z0-9]/g, '');
-      const key = `organizations/${branch.organizationId}/media/${id}/original${ext}`;
-      await this.storage.put(key, file.path, file.mimetype);
-
-      const media = await this.prisma.mediaFile.create({
-        data: {
-          id,
-          kind,
-          organizationId: branch.organizationId,
-          uploadedById: userId,
-          originalName: file.originalname.slice(0, 255),
-          originalPath: key,
-          mimeType: file.mimetype,
-          sizeBytes: file.size,
-          status: needsProcessing(kind)
-            ? MediaStatus.PROCESSING
-            : MediaStatus.READY,
-          forDubbing: purpose === 'DUBBING',
-          hlsStatus:
-            needsProcessing(kind) && this.processor.hlsEnabled && !purpose
-              ? HlsStatus.PENDING
-              : null,
-        },
-        select: mediaSelect,
+      return await this.store(branch.organizationId, userId, kind, file, {
+        purpose,
       });
-      if (needsProcessing(kind)) this.processor.enqueue(id);
-      return media;
     } finally {
       await rm(file.path, { force: true });
     }
+  }
+
+  /** Type, taille et signature du fichier selon sa nature (400 / 413 sinon). */
+  async validateFile(kind: MediaKind, file: Express.Multer.File) {
+    const rules = MEDIA_RULES[kind];
+    if (!rules)
+      throw new BadRequestException('Type de fichier non pris en charge.');
+    if (!rules.mimeTypes.includes(file.mimetype)) {
+      throw new BadRequestException(
+        `Format non accepté pour ${kind} : ${file.mimetype}.`,
+      );
+    }
+    if (file.size > rules.maxBytes) {
+      throw new PayloadTooLargeException(
+        `Fichier trop lourd : ${Math.round(rules.maxBytes / 1024 / 1024)} Mo maximum.`,
+      );
+    }
+    if (!matchesMagicBytes(file.mimetype, await readHead(file.path))) {
+      throw new BadRequestException(
+        'Le contenu du fichier ne correspond pas à son type.',
+      );
+    }
+  }
+
+  /**
+   * Stocke un fichier déjà contrôlé (droits, type, taille, durée) dans l'organisation et lance son
+   * traitement. Le fichier temporaire est supprimé par l'appelant. `maxDurationSec` : durée
+   * maximale à respecter après conversion (envois des serviteurs de Dieu).
+   */
+  async store(
+    organizationId: string,
+    userId: string,
+    kind: MediaKind,
+    file: Express.Multer.File,
+    opts: {
+      purpose?: 'DUBBING';
+      maxDurationSec?: number;
+      durationSec?: number;
+    } = {},
+  ) {
+    const { purpose } = opts;
+    const id = randomUUID();
+    const ext = extname(file.originalname)
+      .toLowerCase()
+      .replace(/[^.a-z0-9]/g, '');
+    const key = `organizations/${organizationId}/media/${id}/original${ext}`;
+    await this.storage.put(key, file.path, file.mimetype);
+
+    const media = await this.prisma.mediaFile.create({
+      data: {
+        id,
+        kind,
+        organizationId,
+        uploadedById: userId,
+        originalName: file.originalname.slice(0, 255),
+        originalPath: key,
+        mimeType: file.mimetype,
+        sizeBytes: file.size,
+        status: needsProcessing(kind)
+          ? MediaStatus.PROCESSING
+          : MediaStatus.READY,
+        forDubbing: purpose === 'DUBBING',
+        maxDurationSec: opts.maxDurationSec ?? null,
+        durationSec: opts.durationSec ?? null,
+        hlsStatus:
+          needsProcessing(kind) && this.processor.hlsEnabled && !purpose
+            ? HlsStatus.PENDING
+            : null,
+      },
+      select: mediaSelect,
+    });
+    if (needsProcessing(kind)) this.processor.enqueue(id);
+    return media;
   }
 
   /** État d'un fichier (suivi du traitement), pour un membre de l'organisation ; lien d'aperçu pour une image. */

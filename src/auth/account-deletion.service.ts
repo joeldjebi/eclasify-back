@@ -15,7 +15,9 @@ import {
   BranchRoleType,
   CommentStatus,
   Prisma,
+  TeachingStatus,
   UserStatus,
+  VerificationStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
@@ -25,6 +27,18 @@ import { verifyPassword } from './password';
 
 /** Prénom affiché pour un compte supprimé (enseignements, retraits, journal). */
 export const DELETED_USER_NAME = 'Compte supprimé';
+
+const fileKeysSelect = {
+  id: true,
+  originalPath: true,
+  streamPath: true,
+  videoPath: true,
+  thumbnailPath: true,
+  thumbnailSquarePath: true,
+  hlsPrefix: true,
+  downloadPath: true,
+} satisfies Prisma.MediaFileSelect;
+type FileRow = Prisma.MediaFileGetPayload<{ select: typeof fileKeysSelect }>;
 
 /** Fréquence de la tâche qui anonymise les comptes arrivés au terme du délai de grâce. */
 const SWEEP_INTERVAL_MS = 60 * 60_000;
@@ -333,6 +347,80 @@ export class AccountDeletionService
 
   // ── Anonymisation ───────────────────────────
 
+  /**
+   * Ce qui concerne le serviteur de Dieu : ses abonnements et signalements, son identité (pièce,
+   * selfie) et son profil sont supprimés ; sa chaîne, s'il en a une, est suspendue et anonymisée,
+   * ses enseignements archivés (ils ne sont plus visibles nulle part) et ses fichiers purgés.
+   * Renvoie les clés de stockage à supprimer une fois la transaction enregistrée.
+   */
+  private async removeServantData(
+    tx: Prisma.TransactionClient,
+    userId: string,
+  ): Promise<string[]> {
+    // Ce que le compte a fait en tant que fidèle
+    await tx.servantFollow.deleteMany({ where: { userId } });
+    await tx.servantReport.deleteMany({ where: { reporterId: userId } });
+    await tx.teachingReport.deleteMany({ where: { reporterId: userId } });
+
+    const profile = await tx.servantProfile.findUnique({
+      where: { userId },
+      select: {
+        id: true,
+        channelOrganizationId: true,
+        kyc: { select: { selfie: { select: fileKeysSelect } } },
+      },
+    });
+    if (!profile) return [];
+    const files: FileRow[] = [];
+    if (profile.kyc?.selfie) files.push(profile.kyc.selfie);
+
+    const channelId = profile.channelOrganizationId;
+    if (channelId) {
+      // Chaîne : masquée, anonymisée ; contenus archivés et détachés de leurs fichiers
+      await tx.organization.update({
+        where: { id: channelId },
+        data: {
+          verificationStatus: VerificationStatus.SUSPENDED,
+          name: DELETED_USER_NAME,
+          description: null,
+          logoMediaId: null,
+        },
+      });
+      await tx.teaching.updateMany({
+        where: { branch: { organizationId: channelId } },
+        data: { status: TeachingStatus.ARCHIVED, mediaId: null, coverId: null },
+      });
+      await tx.series.updateMany({
+        where: { branch: { organizationId: channelId } },
+        data: { coverId: null },
+      });
+      files.push(
+        ...(await tx.mediaFile.findMany({
+          where: { organizationId: channelId },
+          select: fileKeysSelect,
+        })),
+      );
+    }
+    // Profil : supprimé avec son identité (ServantKyc), ses abonnés et les signalements reçus
+    await tx.servantProfile.delete({ where: { id: profile.id } });
+    if (files.length > 0) {
+      await tx.mediaFile.deleteMany({
+        where: { id: { in: files.map((f) => f.id) } },
+      });
+    }
+    return files.flatMap((m) =>
+      [
+        m.originalPath,
+        m.streamPath,
+        m.videoPath,
+        m.thumbnailPath,
+        m.thumbnailSquarePath,
+        m.downloadPath,
+        m.hlsPrefix,
+      ].filter((p): p is string => !!p),
+    );
+  }
+
   /** Efface les données personnelles du compte (voir la description de la classe). */
   async anonymize(
     userId: string,
@@ -497,6 +585,9 @@ export class AccountDeletionService
           }
         }
 
+        // Serviteur de Dieu : identité, abonnements, signalements, profil et chaîne
+        const servantFiles = await this.removeServantData(tx, userId);
+
         // Rôles d'équipe, codes
         await tx.branchRole.deleteMany({ where: { userId } });
         await tx.recoveryCode.deleteMany({ where: { userId } });
@@ -561,7 +652,7 @@ export class AccountDeletionService
             where: { id: { in: media.map((m) => m.id) } },
           });
         }
-        return media.flatMap((m) =>
+        const mediaKeys = media.flatMap((m) =>
           [
             m.originalPath,
             m.streamPath,
@@ -573,6 +664,7 @@ export class AccountDeletionService
             m.hlsPrefix,
           ].filter((p): p is string => !!p),
         );
+        return [...mediaKeys, ...servantFiles];
       },
       { timeout: 30_000 },
     );

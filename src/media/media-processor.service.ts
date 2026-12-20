@@ -12,6 +12,11 @@ import { ConversionQueue } from './hls/conversion-queue';
 import { runLowPriority } from './hls/ffmpeg-runner';
 import { backfillHls } from './hls/hls-backfill';
 import { HlsConverter } from './hls/hls-encoder';
+import {
+  assertWithinMaxDuration,
+  MAX_DURATION_ERROR,
+  MaxDurationExceededError,
+} from './media-rules';
 import { probeDurationSec } from './probe';
 
 /** ffprobe et ffmpeg passent par runLowPriority : priorité basse (serveur partagé). */
@@ -202,6 +207,8 @@ export class MediaProcessorService implements OnApplicationBootstrap {
       if (!Number.isFinite(duration) || duration <= 0) {
         throw new Error('Fichier illisible.');
       }
+      // Audio : durée contrôlée avant la conversion ; vidéo : après (la durée est re-mesurée)
+      if (!isVideo) assertWithinMaxDuration(duration, media.maxDurationSec);
       const base = media.originalPath.replace(/original[^/]*$/, '');
 
       // Piste audio (écoute, audio seul, écran verrouillé) : mono AAC 64 kbps
@@ -277,6 +284,8 @@ export class MediaProcessorService implements OnApplicationBootstrap {
           duration = outDuration;
         }
         videoPath = `${base}video.mp4`;
+        // Durée maximale (envois des serviteurs de Dieu) : contrôlée sur la durée réelle, avant tout stockage
+        assertWithinMaxDuration(duration, media.maxDurationSec);
         await this.storage.put(videoPath, videoOut, 'video/mp4');
       }
 
@@ -324,11 +333,20 @@ export class MediaProcessorService implements OnApplicationBootstrap {
           ? error.message.slice(0, 500)
           : 'Erreur inconnue';
       this.logger.error(`Échec du traitement de ${mediaId} : ${message}`);
+      // Durée trop longue : le fichier d'origine et ses conversions partielles ne servent plus à rien
+      if (error instanceof MaxDurationExceededError) {
+        await this.storage
+          .deletePrefix(media.originalPath.replace(/original[^/]*$/, ''))
+          .catch(() => undefined);
+      }
       await this.prisma.mediaFile.update({
         where: { id: mediaId },
         data: {
           status: MediaStatus.FAILED,
-          error: 'Fichier illisible ou corrompu.',
+          error:
+            error instanceof MaxDurationExceededError
+              ? MAX_DURATION_ERROR
+              : 'Fichier illisible ou corrompu.',
         },
       });
     } finally {

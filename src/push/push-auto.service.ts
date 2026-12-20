@@ -34,6 +34,8 @@ export interface AutoItem {
   church: string;
   title: string;
   preacher: string | null;
+  /** Serviteur de Dieu propriétaire de la chaîne qui publie (null pour une église) */
+  servant?: { id: string; slug: string } | null;
 }
 
 interface Texts {
@@ -82,6 +84,8 @@ export function buildRoute(items: AutoItem[]): string {
   const first = items[0];
   if (first.type === 'live') return `eclesify://app/live/${first.id}`;
   if (items.length === 1) return `eclesify://app/t/${first.id}`;
+  // Plusieurs messages regroupés : la page de l'église, ou celle du serviteur
+  if (first.servant) return `eclesify://app/servants/${first.servant.slug}`;
   return `eclesify://app/home/org/${first.organizationSlug}`;
 }
 
@@ -210,7 +214,17 @@ export class PushAutoService {
         preacher: { select: { firstName: true, lastName: true } },
         branch: {
           select: {
-            organization: { select: { id: true, name: true, slug: true } },
+            organization: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                // Chaîne d'un serviteur : annoncée sous son nom
+                servantChannel: {
+                  select: { id: true, slug: true, displayName: true },
+                },
+              },
+            },
           },
         },
       },
@@ -227,10 +241,13 @@ export class PushAutoService {
     const byOrg = new Map<string, AutoItem[]>();
     for (const row of claimed) {
       const org = row.branch.organization;
-      const preacher = [row.preacher.firstName, row.preacher.lastName]
-        .filter(Boolean)
-        .join(' ')
-        .trim();
+      const servant = org.servantChannel;
+      const preacher = servant
+        ? ''
+        : [row.preacher.firstName, row.preacher.lastName]
+            .filter(Boolean)
+            .join(' ')
+            .trim();
       const list = byOrg.get(org.id) ?? [];
       list.push({
         id: row.id,
@@ -239,9 +256,10 @@ export class PushAutoService {
         organizationSlug: org.slug,
         branchId: row.branchId,
         preacherId: row.preacherId,
-        church: org.name,
+        church: servant?.displayName ?? org.name,
         title: row.title,
         preacher: preacher || null,
+        servant: servant ? { id: servant.id, slug: servant.slug } : null,
       });
       byOrg.set(org.id, list);
     }
@@ -283,7 +301,16 @@ export class PushAutoService {
       distinct: ['userId'],
       select: { userId: true },
     });
-    return rows.map((r) => r.userId);
+    const ids = new Set(rows.map((r) => r.userId));
+    // Abonnés du serviteur de Dieu
+    if (item.servant) {
+      const servantFollowers = await this.prisma.servantFollow.findMany({
+        where: { servantId: item.servant.id, user: this.reachableUser() },
+        select: { userId: true },
+      });
+      for (const f of servantFollowers) ids.add(f.userId);
+    }
+    return [...ids];
   }
 
   /** Églises et prédicateurs les plus suivis (top N configurable), gardés 10 minutes. */
@@ -353,7 +380,11 @@ export class PushAutoService {
     let cursor: string | undefined;
     for (;;) {
       const page = await this.prisma.user.findMany({
-        where: { ...this.reachableUser(), follows: { none: {} } },
+        where: {
+          ...this.reachableUser(),
+          follows: { none: {} },
+          servantFollows: { none: {} },
+        },
         orderBy: { id: 'asc' },
         take: PAGE,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),

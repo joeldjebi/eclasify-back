@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { paginate } from '../common/dto/pagination-query.dto';
 import {
+  OrganizationKind,
   Prisma,
   ProductStatus,
   VerificationStatus,
@@ -17,6 +18,7 @@ export const VISIBLE_PRODUCT: Prisma.ProductWhereInput = {
   hiddenAt: null,
   organization: {
     verificationStatus: VerificationStatus.VERIFIED,
+    kind: OrganizationKind.CHURCH,
     country: { isActive: true },
   },
 };
@@ -89,6 +91,7 @@ export class ShopPublicService {
       where: {
         slug,
         verificationStatus: VerificationStatus.VERIFIED,
+        kind: OrganizationKind.CHURCH,
         country: { isActive: true },
       },
       select: { id: true },

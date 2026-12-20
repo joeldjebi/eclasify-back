@@ -463,11 +463,28 @@ describe('Serviteurs (e2e)', () => {
       expect(page.body).toMatchObject({ following: true, followers: 1 });
       const me = await mine('jean').expect(200);
       expect(me.body.stats.followers).toBe(1);
+      const followed = await api()
+        .get('/api/v1/me/servants/following')
+        .set(bearer(t('fidele')))
+        .expect(200);
+      expect(followed.body).toMatchObject({ total: 1 });
+      expect(followed.body.items[0]).toMatchObject({
+        id: profiles.jean,
+        verified: true,
+        followers: 1,
+      });
+      expect(followed.body.items[0].followedAt).toBeTruthy();
+      await api().get('/api/v1/me/servants/following').expect(401);
       const u = await api()
         .delete(`/api/v1/servants/${profiles.jean}/follow`)
         .set(bearer(t('fidele')))
         .expect(200);
       expect(u.body).toEqual({ following: false, followers: 0 });
+      const none = await api()
+        .get('/api/v1/me/servants/following')
+        .set(bearer(t('fidele')))
+        .expect(200);
+      expect(none.body.total).toBe(0);
       await api()
         .post(`/api/v1/servants/${profiles.jean}/follow`)
         .set(bearer(t('fidele')))

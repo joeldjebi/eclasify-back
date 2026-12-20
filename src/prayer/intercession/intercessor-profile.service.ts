@@ -9,6 +9,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import {
   IntercessionStatus,
+  OrganizationKind,
   Prisma,
   VerificationStatus,
 } from '../../generated/prisma/client';
@@ -208,6 +209,7 @@ export class IntercessorProfileService {
       where: {
         id: organizationId,
         verificationStatus: VerificationStatus.VERIFIED,
+        kind: OrganizationKind.CHURCH,
       },
       select: { id: true },
     });

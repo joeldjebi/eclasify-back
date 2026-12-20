@@ -20,6 +20,7 @@ import { PushNotifyService } from '../push/push-notify.service';
 import { StorageService } from '../storage/storage.service';
 import { profilePhotoUrl } from '../users/user-avatar';
 import { AdminServantsQueryDto, SetServantStatusDto } from './dto/servant.dto';
+import { ServantChannelService } from './servant-channel.service';
 import { ServantChurchService } from './servant-church.service';
 import { ServantProfileService } from './servant-profile.service';
 import {
@@ -52,6 +53,7 @@ export class AdminServantsService {
     private readonly storage: StorageService,
     private readonly crypto: PrayerCrypto,
     private readonly church: ServantChurchService,
+    private readonly channels: ServantChannelService,
     private readonly profiles: ServantProfileService,
     private readonly push: PushNotifyService,
   ) {}
@@ -300,6 +302,8 @@ export class AdminServantsService {
           'Ce profil a changé entre-temps : actualisez la page.',
         );
       }
+      // La chaîne recopie le statut du profil (contenus visibles ou masqués)
+      await this.channels.syncChannel(tx, id);
       // L'identité envoyée est validée avec le profil
       if (verify && p.kyc && p.kyc.status === VerificationStatus.PENDING) {
         await tx.servantKyc.update({

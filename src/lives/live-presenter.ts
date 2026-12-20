@@ -1,6 +1,7 @@
 import {
   LiveReviewStatus,
   LiveStatus,
+  OrganizationKind,
   Prisma,
   VerificationStatus,
 } from '../generated/prisma/client';
@@ -57,7 +58,10 @@ export type LiveRow = Prisma.LiveStreamGetPayload<{
 export const visibleLive = (): Prisma.LiveStreamWhereInput => ({
   reviewStatus: LiveReviewStatus.APPROVED,
   hiddenByAdmin: false,
-  organization: { verificationStatus: VerificationStatus.VERIFIED },
+  organization: {
+    verificationStatus: VerificationStatus.VERIFIED,
+    kind: OrganizationKind.CHURCH,
+  },
   OR: [{ branchId: null }, { branch: { isActive: true } }],
 });
 

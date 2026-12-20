@@ -378,7 +378,9 @@ export class AdminTransactionsService {
             LEFT JOIN live_streams ls ON ls.id = p.live_id
             ${where} AND ${paid} AND p.type::text = 'SEED'
               AND COALESCE(p.teaching_id, p.live_id) IS NOT NULL
-            GROUP BY p.currency_code, kind, COALESCE(p.teaching_id, p.live_id)
+            GROUP BY p.currency_code,
+              (CASE WHEN p.teaching_id IS NOT NULL THEN 'TEACHING' ELSE 'LIVE' END),
+              COALESCE(p.teaching_id, p.live_id)
           ) x WHERE rank <= 10 ORDER BY currency, rank`,
         this.prisma.$queryRaw<
           {

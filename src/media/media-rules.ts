@@ -66,3 +66,29 @@ export function matchesMagicBytes(mimeType: string, head: Buffer): boolean {
       return true; // les audios sont vérifiés par ffprobe pendant le traitement
   }
 }
+
+/** Marge tolérée entre la durée mesurée à l'envoi et celle mesurée après conversion. */
+export const DURATION_TOLERANCE_SEC = 5;
+
+/** Motif enregistré sur un média refusé après conversion (durée au-delà de la limite). */
+export const MAX_DURATION_ERROR = 'Durée maximale dépassée';
+
+export class MaxDurationExceededError extends Error {
+  constructor() {
+    super(MAX_DURATION_ERROR);
+  }
+}
+
+/**
+ * Durée mesurée après conversion au regard de la limite fixée à l'envoi (serviteurs de Dieu) :
+ * au-delà de la limite + 5 s, le média est refusé. Sans limite (null), rien à contrôler.
+ */
+export function assertWithinMaxDuration(
+  durationSec: number,
+  maxDurationSec: number | null | undefined,
+) {
+  if (maxDurationSec == null) return;
+  if (durationSec > maxDurationSec + DURATION_TOLERANCE_SEC) {
+    throw new MaxDurationExceededError();
+  }
+}

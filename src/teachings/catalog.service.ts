@@ -3,6 +3,12 @@ import {
   hlsPlaybackSelect,
 } from '../media/hls/hls-playlist.service';
 import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  asServantOrganization,
+  asServantPreacher,
+  organizationServantSelect,
+  presentServant,
+} from '../servants/servant-channel-presenter';
 import { countedComments } from '../comments/comment-rules';
 import { paginate } from '../common/dto/pagination-query.dto';
 import {
@@ -24,6 +30,7 @@ import {
   DubStatus,
   MediaKind,
   MediaStatus,
+  OrganizationKind,
   Prisma,
   TeachingStatus,
   VerificationStatus,
@@ -72,10 +79,16 @@ export const withTheme = (slug?: string): Prisma.TeachingWhereInput =>
  * Un enseignement est visible s'il est publié, daté du passé, dans une branche active d'un ministère vérifié,
  * avec un audio prêt, et s'il n'a pas été masqué par le Super Admin (modération plateforme).
  */
-/** Série visible dans l'app : pas en préparation (envoi groupé), dans une branche active d'un ministère visible. */
+/**
+ * Série visible dans l'app : pas en préparation (envoi groupé), dans une branche active d'une
+ * organisation vérifiée (église ou chaîne de serviteur validé).
+ */
 export const visibleSeries = (): Prisma.SeriesWhereInput => ({
   isDraft: false,
-  branch: { isActive: true, organization: visibleOrganization },
+  branch: {
+    isActive: true,
+    organization: { verificationStatus: VerificationStatus.VERIFIED },
+  },
 });
 
 export const visibleTeaching = (): Prisma.TeachingWhereInput => ({
@@ -99,8 +112,14 @@ const publicOrganizationSelect = {
   _count: { select: { follows: true } },
 } satisfies Prisma.OrganizationSelect;
 
-export const visibleOrganization: Prisma.OrganizationWhereInput = {
+/**
+ * Église visible (annuaire, page ministère, suivi, prière, boutique…) : vérifiée ET de nature église.
+ * Une chaîne de serviteur n'est jamais une église, même validée : ses contenus passent par
+ * `visibleTeaching` / `visibleSeries`, qui ne regardent pas la nature.
+ */
+export const visibleChurch: Prisma.OrganizationWhereInput = {
   verificationStatus: VerificationStatus.VERIFIED,
+  kind: OrganizationKind.CHURCH,
 };
 
 export const publicTeachingSelect = {
@@ -136,6 +155,7 @@ export const publicTeachingSelect = {
           name: true,
           slug: true,
           ...organizationDisplaySelect,
+          ...organizationServantSelect,
         },
       },
     },
@@ -228,9 +248,18 @@ export class CatalogService {
     },
   ) {
     const { media, cover, series, themes, _count, preacher, ...rest } = row;
-    const organization = await presentOrganizationLogo(
+    const lang = currentLanguage();
+    // Contenu d'une chaîne de serviteur : `servant`, et nom + photo du serviteur à la place de
+    // l'« église » pour les versions de l'app qui ne connaissent pas encore ce champ
+    const { servantChannel, ...orgFields } = rest.branch.organization;
+    const servant = await presentServant(
       this.storage,
-      rest.branch.organization,
+      { kind: orgFields.kind, servantChannel },
+      lang,
+    );
+    const organization = asServantOrganization(
+      await presentOrganizationLogo(this.storage, orgFields),
+      servant,
     );
     const seriesInfo = series
       ? {
@@ -240,11 +269,15 @@ export class CatalogService {
           language: series.language,
         }
       : null;
-    const lang = currentLanguage();
     const playback = withStream ? await this.hls.present(media) : null;
     return {
       ...rest,
-      preacher: await presentPreacher(this.storage, preacher),
+      preacher: asServantPreacher(
+        await presentPreacher(this.storage, preacher),
+        servant,
+      ),
+      /** Serviteur de Dieu qui publie (null pour une église) */
+      servant,
       // Noms des thèmes dans la langue de la requête (français si la traduction manque)
       themes: themes.map((t) => localizeName(t.theme, lang)),
       likeCount: _count.likes,
@@ -382,7 +415,7 @@ export class CatalogService {
     viewerId?: string,
   ) {
     const where: Prisma.OrganizationWhereInput = {
-      ...visibleOrganization,
+      ...visibleChurch,
       country: query.country
         ? { iso2: query.country.toUpperCase() }
         : undefined,
@@ -438,7 +471,7 @@ export class CatalogService {
 
   async findOrganization(slug: string, seed?: string, viewerId?: string) {
     const org = await this.prisma.organization.findFirst({
-      where: { ...visibleOrganization, slug },
+      where: { ...visibleChurch, slug },
       select: {
         id: true,
         name: true,
@@ -525,6 +558,17 @@ export class CatalogService {
           branch: query.organizationId
             ? { organizationId: query.organizationId }
             : undefined,
+          // Enseignements d'un serviteur : ceux de sa chaîne
+          ...(query.servantId
+            ? {
+                branch: {
+                  organization: { servantChannel: { id: query.servantId } },
+                  ...(query.organizationId
+                    ? { organizationId: query.organizationId }
+                    : {}),
+                },
+              }
+            : {}),
           title: query.search
             ? { contains: query.search, mode: 'insensitive' }
             : undefined,
@@ -596,6 +640,7 @@ export class CatalogService {
                 name: true,
                 slug: true,
                 ...organizationDisplaySelect,
+                ...organizationServantSelect,
               },
             },
           },
@@ -609,12 +654,19 @@ export class CatalogService {
       orderBy: [{ episodeNumber: 'asc' }, { publishedAt: 'asc' }],
     });
     const { cover, ...rest } = series;
-    const organization = await presentOrganizationLogo(
+    const { servantChannel, ...orgFields } = rest.branch.organization;
+    const servant = await presentServant(
       this.storage,
-      rest.branch.organization,
+      { kind: orgFields.kind, servantChannel },
+      currentLanguage(),
+    );
+    const organization = asServantOrganization(
+      await presentOrganizationLogo(this.storage, orgFields),
+      servant,
     );
     return {
       ...rest,
+      servant,
       shareCount: (await this.counters.shareCountBySeries([id])).get(id) ?? 0,
       branch: { ...rest.branch, organization },
       // Série : sa couverture → l'image du premier épisode vidéo → le logo du ministère

@@ -4,6 +4,7 @@ import {
   CommentStatus,
   MediaKind,
   MediaStatus,
+  OrganizationKind,
   Prisma,
   TeachingStatus,
   UserStatus,
@@ -42,19 +43,30 @@ export class AdminStatsService {
 
   /** Éléments à traiter (badge du menu et cartes « À traiter »). */
   async pending() {
-    const [byStatus, documents, reportedComments, failedMedia, pendingLives] =
-      await Promise.all([
-        this.prisma.organization.groupBy({
-          by: ['verificationStatus'],
-          _count: { _all: true },
-        }),
-        this.prisma.organizationDocument.count({
-          where: { status: 'PENDING' },
-        }),
-        this.prisma.comment.count({ where: reportedCommentsWhere }),
-        this.prisma.mediaFile.count({ where: { status: MediaStatus.FAILED } }),
-        this.prisma.liveStream.count({ where: { reviewStatus: 'PENDING' } }),
-      ]);
+    const [
+      byStatus,
+      documents,
+      reportedComments,
+      failedMedia,
+      pendingLives,
+      reportedTeachings,
+    ] = await Promise.all([
+      this.prisma.organization.groupBy({
+        by: ['verificationStatus'],
+        where: { kind: OrganizationKind.CHURCH },
+        _count: { _all: true },
+      }),
+      this.prisma.organizationDocument.count({
+        where: { status: 'PENDING' },
+      }),
+      this.prisma.comment.count({ where: reportedCommentsWhere }),
+      this.prisma.mediaFile.count({ where: { status: MediaStatus.FAILED } }),
+      this.prisma.liveStream.count({ where: { reviewStatus: 'PENDING' } }),
+      // Enseignements signalés par des fidèles et encore visibles
+      this.prisma.teaching.count({
+        where: { reports: { some: {} }, hiddenByAdmin: false },
+      }),
+    ]);
     const organizationsByStatus: Record<VerificationStatus, number> = {
       PENDING: 0,
       VERIFIED: 0,
@@ -74,6 +86,8 @@ export class AdminStatsService {
       failedMedia,
       /** Lives d'églises non autorisées en attente de validation */
       pendingLives,
+      /** Enseignements signalés par des fidèles, pas encore masqués */
+      reportedTeachings,
     };
   }
 
@@ -165,11 +179,18 @@ export class AdminStatsService {
       }),
       this.prisma.user.count({ where: { ...notDeleted, isSuperAdmin: true } }),
       this.prisma.user.count({ where: { status: UserStatus.SUSPENDED } }),
+      // Les chaînes de serviteurs ne comptent pas comme des églises
       this.prisma.organization.groupBy({
         by: ['verificationStatus'],
+        where: { kind: OrganizationKind.CHURCH },
         _count: { _all: true },
       }),
-      this.prisma.branch.count({ where: { isActive: true } }),
+      this.prisma.branch.count({
+        where: {
+          isActive: true,
+          organization: { kind: OrganizationKind.CHURCH },
+        },
+      }),
       published(MediaKind.AUDIO),
       published(MediaKind.VIDEO),
       this.prisma.teaching.count({ where: { hiddenByAdmin: true } }),
@@ -235,7 +256,9 @@ export class AdminStatsService {
       comments,
     ] = await Promise.all([
       this.prisma.user.count({ where: { createdAt: since } }),
-      this.prisma.organization.count({ where: { createdAt: since } }),
+      this.prisma.organization.count({
+        where: { createdAt: since, kind: OrganizationKind.CHURCH },
+      }),
       this.prisma.teaching.count({
         where: { status: TeachingStatus.PUBLISHED, publishedAt: since },
       }),
@@ -305,6 +328,7 @@ export class AdminStatsService {
         FROM qualified_listens q
         JOIN teachings t ON t.id = q.teaching_id
         JOIN branches b ON b.id = t.branch_id
+        JOIN organizations o ON o.id = b.organization_id AND o.kind = 'CHURCH'
         WHERE q.day >= ${fromDay}::date
         GROUP BY 1
       ),
@@ -313,6 +337,7 @@ export class AdminStatsService {
         FROM likes lk
         JOIN teachings t ON t.id = lk.teaching_id
         JOIN branches b ON b.id = t.branch_id
+        JOIN organizations o ON o.id = b.organization_id AND o.kind = 'CHURCH'
         WHERE lk.created_at >= ${fromDay}::date
         GROUP BY 1
       )
@@ -413,7 +438,7 @@ export class AdminStatsService {
         SELECT c.iso2, c.name, c.flag,
           (SELECT COUNT(*)::int FROM users u
             WHERE u.country_id = c.id AND u.status <> 'DELETED') AS users,
-          (SELECT COUNT(*)::int FROM organizations o WHERE o.country_id = c.id) AS organizations,
+          (SELECT COUNT(*)::int FROM organizations o WHERE o.country_id = c.id AND o.kind = 'CHURCH') AS organizations,
           (SELECT COUNT(*)::int FROM qualified_listens q
             JOIN teachings t ON t.id = q.teaching_id
             JOIN branches b ON b.id = t.branch_id

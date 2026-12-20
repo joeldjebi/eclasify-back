@@ -3,7 +3,11 @@ import { AccessService } from '../access/access.service';
 import { AuditService } from '../common/audit/audit.service';
 import { paginate } from '../common/dto/pagination-query.dto';
 import { seededPage, seededShuffle } from '../common/utils/seeded-order';
-import { BranchRoleType, Prisma } from '../generated/prisma/client';
+import {
+  BranchRoleType,
+  OrganizationKind,
+  Prisma,
+} from '../generated/prisma/client';
 import {
   organizationDisplaySelect,
   presentOrganizationLogo,
@@ -24,6 +28,14 @@ import { PreachersQueryDto, UpdatePreacherProfileDto } from './dto/social.dto';
 const PROFILE_TEACHINGS = 20;
 
 /**
+ * Les pages Pasteur ne comptent que les enseignements d'églises : le contenu d'un serviteur de Dieu
+ * (chaîne SERVANT_CHANNEL) a sa propre page, sous /servants.
+ */
+const inChurch: Prisma.TeachingWhereInput = {
+  branch: { organization: { kind: OrganizationKind.CHURCH } },
+};
+
+/**
  * Un prédicateur est public dès qu'il a au moins un enseignement visible
  * (les onglets vides ne s'affichent pas, comme sur une chaîne YouTube).
  */
@@ -32,7 +44,7 @@ export const publicPreacher = (
 ): Prisma.UserWhereInput => ({
   // Compte supprimé : plus de page Pasteur (ses enseignements restent au ministère)
   deletedAt: null,
-  teachingsPreached: { some: { AND: [visibleTeaching(), extra] } },
+  teachingsPreached: { some: { AND: [visibleTeaching(), inChurch, extra] } },
 });
 
 const preacherCardSelect = {
@@ -41,7 +53,7 @@ const preacherCardSelect = {
   _count: {
     select: {
       followers: true,
-      teachingsPreached: { where: visibleTeaching() },
+      teachingsPreached: { where: { AND: [visibleTeaching(), inChurch] } },
     },
   },
 } satisfies Prisma.UserSelect;
@@ -64,7 +76,9 @@ export class PreachersService {
   /** Églises (ministères vérifiés) où chaque prédicateur a des enseignements visibles. */
   private async churchesOf(preacherIds: string[]) {
     const rows = await this.prisma.teaching.findMany({
-      where: { AND: [visibleTeaching(), { preacherId: { in: preacherIds } }] },
+      where: {
+        AND: [visibleTeaching(), inChurch, { preacherId: { in: preacherIds } }],
+      },
       distinct: ['preacherId', 'branchId'],
       select: {
         preacherId: true,
@@ -204,7 +218,7 @@ export class PreachersService {
     const [card] = await this.presentCards([row], viewerId);
 
     const teachingRows = await this.prisma.teaching.findMany({
-      where: { AND: [visibleTeaching(), { preacherId: id }] },
+      where: { AND: [visibleTeaching(), inChurch, { preacherId: id }] },
       select: publicTeachingSelect,
       orderBy: { publishedAt: 'desc' },
       take: PROFILE_TEACHINGS,
@@ -212,7 +226,9 @@ export class PreachersService {
     const seriesRows = await this.prisma.series.findMany({
       where: {
         isDraft: false,
-        teachings: { some: { AND: [visibleTeaching(), { preacherId: id }] } },
+        teachings: {
+          some: { AND: [visibleTeaching(), inChurch, { preacherId: id }] },
+        },
       },
       select: {
         id: true,

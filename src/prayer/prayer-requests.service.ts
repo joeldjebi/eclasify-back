@@ -262,7 +262,7 @@ export class PrayerRequestsService {
     const rows = await this.prisma.follow.findMany({
       where: {
         userId: user.id,
-        organization: { verificationStatus: 'VERIFIED' },
+        organization: { verificationStatus: 'VERIFIED', kind: 'CHURCH' },
       },
       select: {
         organization: { select: { id: true, name: true, slug: true } },

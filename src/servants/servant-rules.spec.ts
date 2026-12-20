@@ -1,9 +1,12 @@
 import { VerificationStatus } from '../generated/prisma/client';
 import {
+  channelStatusFor,
+  durationExceededMessage,
   INVALID_LINK_MESSAGE,
   looksLikeSameName,
   nameWords,
   normalizeLinks,
+  servantDurationLimits,
   servantSlugBase,
   statusAfterEdit,
 } from './servant-rules';
@@ -101,6 +104,36 @@ describe('Règles des serviteurs', () => {
       expect(
         looksLikeSameName(nameWords('Elisée'), nameWords('Elisée', 'Kouadio')),
       ).toBe(true);
+    });
+  });
+
+  describe('chaîne du serviteur', () => {
+    it('recopie le statut du profil : validé → VERIFIED, le reste → SUSPENDED', () => {
+      expect(channelStatusFor(VerificationStatus.VERIFIED)).toBe('VERIFIED');
+      for (const s of ['PENDING', 'REJECTED', 'SUSPENDED'] as const) {
+        expect(channelStatusFor(VerificationStatus[s])).toBe('SUSPENDED');
+      }
+    });
+
+    it('calcule les limites de durée en secondes à partir des minutes du pays', () => {
+      expect(
+        servantDurationLimits({
+          servantAudioMaxMinutes: 90,
+          servantVideoMaxMinutes: 30,
+        }),
+      ).toEqual({ audioMaxSec: 5400, videoMaxSec: 1800 });
+    });
+
+    it('formule le refus d’une durée trop longue', () => {
+      expect(durationExceededMessage('VIDEO', 1800)).toBe(
+        'Votre vidéo dépasse 30 minutes.',
+      );
+      expect(durationExceededMessage('AUDIO', 5400)).toBe(
+        'Votre audio dépasse 90 minutes.',
+      );
+      expect(durationExceededMessage('AUDIO', 60)).toBe(
+        'Votre audio dépasse 1 minute.',
+      );
     });
   });
 });

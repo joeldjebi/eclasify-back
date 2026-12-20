@@ -14,6 +14,7 @@ import {
   LivePlatform,
   LiveReviewStatus,
   LiveStatus,
+  OrganizationKind,
   Prisma,
   VerificationStatus,
 } from '../generated/prisma/client';
@@ -164,6 +165,7 @@ export class LivesService {
       where: {
         id: organizationId,
         verificationStatus: VerificationStatus.VERIFIED,
+        kind: OrganizationKind.CHURCH,
       },
       select: { id: true },
     });

@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import {
   BranchRoleType,
+  OrganizationKind,
   PrayerVisibility,
   VerificationStatus,
 } from '../generated/prisma/client';
@@ -93,6 +94,7 @@ export class PrayerAccess {
       where: {
         id: organizationId,
         verificationStatus: VerificationStatus.VERIFIED,
+        kind: OrganizationKind.CHURCH,
       },
       select: {
         id: true,

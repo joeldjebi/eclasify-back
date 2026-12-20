@@ -12,6 +12,7 @@ import { AuditService } from '../common/audit/audit.service';
 import { Env } from '../config/env.validation';
 import {
   LiveReviewStatus,
+  OrganizationKind,
   PaymentStatus,
   PaymentType,
   TeachingStatus,
@@ -49,6 +50,18 @@ export class SeedsService {
     ));
   }
 
+  /**
+   * Pas de semence vers la chaîne d'un serviteur de Dieu : elle n'a ni équipe ni portefeuille
+   * retirable, l'argent y serait bloqué.
+   */
+  private assertSeedable(kind: OrganizationKind) {
+    if (kind !== OrganizationKind.CHURCH) {
+      throw new BadRequestException(
+        'Les semences ne sont pas ouvertes pour ce contenu.',
+      );
+    }
+  }
+
   /** Église bénéficiaire et libellé de la cible d'une semence. */
   private async resolveTarget(dto: CreateSeedDto) {
     const given = [dto.teachingId, dto.liveId, dto.organizationId].filter(
@@ -64,6 +77,7 @@ export class SeedsService {
     const orgSelect = {
       id: true,
       name: true,
+      kind: true,
       verificationStatus: true,
       seedFeeBearer: true,
       shopFeeBearer: true,
@@ -80,6 +94,7 @@ export class SeedsService {
       if (!t || t.status !== TeachingStatus.PUBLISHED || t.hiddenByAdmin) {
         throw new NotFoundException('Ce message est introuvable.');
       }
+      this.assertSeedable(t.branch.organization.kind);
       return {
         branchId: t.branchId,
         org: t.branch.organization,
@@ -101,6 +116,7 @@ export class SeedsService {
       ) {
         throw new NotFoundException('Ce live est introuvable.');
       }
+      this.assertSeedable(l.organization.kind);
       const branchId =
         l.branchId ?? (await this.access.mainBranch(l.organizationId)).id;
       return {
@@ -117,6 +133,7 @@ export class SeedsService {
       select: orgSelect,
     });
     if (!org) throw new NotFoundException('Cette église est introuvable.');
+    this.assertSeedable(org.kind);
     const main = await this.access.mainBranch(org.id);
     return {
       branchId: main.id,

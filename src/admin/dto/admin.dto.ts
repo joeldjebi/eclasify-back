@@ -155,6 +155,17 @@ export class AdminTeachingsQueryDto extends PaginationQueryDto {
   @IsUUID()
   seriesId?: string;
 
+  /** Enseignements d'un serviteur de Dieu (identifiant de son profil) */
+  @IsOptional()
+  @IsUUID()
+  servantId?: string;
+
+  /** Signalés par des fidèles (true) ou jamais signalés (false) */
+  @IsOptional()
+  @QueryBoolean()
+  @IsBoolean()
+  reported?: boolean;
+
   /** Slug d'un thème */
   @IsOptional()
   @IsString()
