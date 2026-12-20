@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { paginate } from '../../common/dto/pagination-query.dto';
 import { searchWords } from '../../common/dto/sort-query';
 import { AppLanguage } from '../../common/i18n/language';
 import {
@@ -16,6 +17,7 @@ import {
 import { IntercessorProfileService } from '../intercession/intercessor-profile.service';
 import { prayerDisplayName } from '../prayer-rules';
 import {
+  AllPublicTestimoniesQueryDto,
   IntercessorDirectoryQueryDto,
   PublicTestimoniesQueryDto,
 } from './prayer-testimony.dto';
@@ -52,6 +54,23 @@ const publicTestimony: Prisma.PrayerTestimonyWhereInput = {
     { media: { status: MediaStatus.READY } },
   ],
 };
+
+/** Témoignage tel que montré à l'accueil et dans « Voir tout ». */
+const highlightSelect = {
+  id: true,
+  text: true,
+  anonymous: true,
+  city: true,
+  format: true,
+  media: { select: testimonyMediaSelect },
+  createdAt: true,
+  user: { select: { firstName: true } },
+  _count: { select: { intercessors: true } },
+} satisfies Prisma.PrayerTestimonySelect;
+
+type HighlightRow = Prisma.PrayerTestimonyGetPayload<{
+  select: typeof highlightSelect;
+}>;
 
 /** Page publique et annuaire des intercesseurs validés (aucune donnée de demande). */
 @Injectable()
@@ -132,6 +151,7 @@ export class IntercessorPublicService {
         id: true,
         text: true,
         anonymous: true,
+        city: true,
         format: true,
         media: { select: testimonyMediaSelect },
         createdAt: true,
@@ -150,6 +170,7 @@ export class IntercessorPublicService {
           format: t.format,
           media: await this.media.presentMedia(t.media),
           displayName: prayerDisplayName(t.user.firstName, t.anonymous, lang),
+          city: t.city,
           createdAt: t.createdAt,
         })),
       ),
@@ -197,16 +218,7 @@ export class IntercessorPublicService {
       }),
       this.prisma.prayerTestimony.findMany({
         where: publicTestimony,
-        select: {
-          id: true,
-          text: true,
-          anonymous: true,
-          format: true,
-          media: { select: testimonyMediaSelect },
-          createdAt: true,
-          user: { select: { firstName: true } },
-          _count: { select: { intercessors: true } },
-        },
+        select: highlightSelect,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: HIGHLIGHT_TESTIMONIES,
       }),
@@ -214,16 +226,43 @@ export class IntercessorPublicService {
     return {
       intercessors: { total, items: faces },
       testimonies: await Promise.all(
-        rows.map(async (t) => ({
-          id: t.id,
-          text: t.text,
-          format: t.format,
-          media: await this.media.presentMedia(t.media),
-          displayName: prayerDisplayName(t.user.firstName, t.anonymous, lang),
-          createdAt: t.createdAt,
-          intercessorsCount: t._count.intercessors,
-        })),
+        rows.map((t) => this.presentHighlight(t, lang)),
       ),
+    };
+  }
+
+  /**
+   * « Voir tout » des prières exaucées de l'accueil : tous les témoignages publiés, tous
+   * intercesseurs confondus, du plus récent au plus ancien, au même format que l'accueil.
+   */
+  async allTestimonies(query: AllPublicTestimoniesQueryDto, lang: AppLanguage) {
+    const [total, rows] = await Promise.all([
+      this.prisma.prayerTestimony.count({ where: publicTestimony }),
+      this.prisma.prayerTestimony.findMany({
+        where: publicTestimony,
+        select: highlightSelect,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        ...paginate(query),
+      }),
+    ]);
+    return {
+      items: await Promise.all(rows.map((t) => this.presentHighlight(t, lang))),
+      total,
+      page: query.page,
+      limit: query.limit,
+    };
+  }
+
+  private async presentHighlight(t: HighlightRow, lang: AppLanguage) {
+    return {
+      id: t.id,
+      text: t.text,
+      format: t.format,
+      media: await this.media.presentMedia(t.media),
+      displayName: prayerDisplayName(t.user.firstName, t.anonymous, lang),
+      city: t.city,
+      createdAt: t.createdAt,
+      intercessorsCount: t._count.intercessors,
     };
   }
 

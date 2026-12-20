@@ -150,6 +150,8 @@ describe('Témoignages d’exaucement (e2e)', () => {
       ['r1', 'Rita'],
       ['r2', 'Rose'],
       ['r3', 'Rachel'],
+      ['c1', 'Clarisse'],
+      ['c2', 'Celine'],
     ])
       await makeUser(k, n);
     await becomeIntercessor('ia', `Abel ${tag}`);
@@ -409,6 +411,7 @@ describe('Témoignages d’exaucement (e2e)', () => {
         format: 'TEXT',
         media: null,
         displayName: 'Marie',
+        city: null,
         createdAt: expect.any(String),
       });
       expect(res.body.testimonies.nextCursor).toBeNull();
@@ -436,6 +439,7 @@ describe('Témoignages d’exaucement (e2e)', () => {
         format: 'TEXT',
         media: null,
         displayName: 'Marie',
+        city: null,
         createdAt: expect.any(String),
         intercessorsCount: 1,
       });
@@ -798,6 +802,110 @@ describe('Témoignages d’exaucement (e2e)', () => {
       expect(tm.status).toBe('PENDING');
     });
   });
+  describe('Ville et « Voir tout » des prières exaucées', () => {
+    const CLEAN = 'Dieu a gueri ma mere, merci a tous les intercesseurs.';
+    const setAuto = (value: boolean) =>
+      prisma.country.update({
+        where: { id: countryId },
+        data: { testimonyAutoPublish: value },
+      });
+    const answer = async (key: string, over: Record<string, unknown>) => {
+      const req = await sendRequest(key);
+      await commit('ia', req);
+      return api()
+        .post(`/api/v1/me/prayer-requests/${req}/answered`)
+        .set(bearer(t(key)))
+        .send({ testimony: testimonyBody({ text: CLEAN, ...over }) });
+    };
+    beforeAll(() => setAuto(true));
+    afterAll(() => setAuto(false));
+
+    it('ville facultative : enregistrée, puis montrée à l’accueil, dans « Voir tout », aux intercesseurs et au Super Admin', async () => {
+      const res = await answer('c1', { city: '  Abidjan  ', anonymous: true });
+      expect(res.status).toBe(200);
+      const tm = res.body.testimony as { id: string };
+      expect(res.body.testimony).toMatchObject({
+        city: 'Abidjan',
+        status: 'APPROVED',
+      });
+
+      const home = await api()
+        .get('/api/v1/intercessors/highlights')
+        .expect(200);
+      expect(
+        home.body.testimonies.find((i: { id: string }) => i.id === tm.id),
+      ).toMatchObject({
+        city: 'Abidjan',
+        displayName: 'Un fidèle',
+        intercessorsCount: 1,
+      });
+
+      // « Voir tout » : public, paginé, même format que l'accueil
+      const all = await api()
+        .get('/api/v1/prayer-testimonies?limit=100')
+        .expect(200);
+      expect(all.body).toMatchObject({
+        total: expect.any(Number),
+        page: 1,
+        limit: 100,
+      });
+      expect(
+        all.body.items.find((i: { id: string }) => i.id === tm.id),
+      ).toMatchObject({
+        city: 'Abidjan',
+        format: 'TEXT',
+        intercessorsCount: 1,
+      });
+      const page2 = await api()
+        .get('/api/v1/prayer-testimonies?limit=1&page=2')
+        .expect(200);
+      expect(page2.body.items.length).toBeLessThanOrEqual(1);
+
+      const commitments = await myCommitments('ia');
+      const c = commitments.body.items.find(
+        (i: { request: { testimony: { city?: string } | null } | null }) =>
+          i.request?.testimony?.city === 'Abidjan',
+      );
+      expect(c).toBeDefined();
+
+      const admin = await api()
+        .get('/api/v1/admin/prayer-testimonies?status=APPROVED&limit=100')
+        .set(bearer(superAdmin))
+        .expect(200);
+      expect(
+        admin.body.items.find((i: { id: string }) => i.id === tm.id),
+      ).toMatchObject({ city: 'Abidjan' });
+    });
+
+    it('ville trop longue : 400 ; un numéro dans la ville : en attente, corrigé puis publié', async () => {
+      const long = await answer('c2', { city: 'x'.repeat(61) });
+      expect(long.status).toBe(400);
+
+      const res = await answer('c2', { city: 'Appelez le 07 07 12 34 56' });
+      expect(res.status).toBe(200);
+      expect(res.body.testimony.status).toBe('PENDING');
+      const all = await api()
+        .get('/api/v1/prayer-testimonies?limit=100')
+        .expect(200);
+      expect(all.body.items.map((i: { id: string }) => i.id)).not.toContain(
+        res.body.testimony.id,
+      );
+
+      const req = (
+        await prisma.prayerTestimony.findUniqueOrThrow({
+          where: { id: res.body.testimony.id as string },
+          select: { requestId: true },
+        })
+      ).requestId!;
+      const fixed = await api()
+        .patch(`/api/v1/me/prayer-requests/${req}/testimony`)
+        .set(bearer(t('c2')))
+        .send({ city: 'Bouaké' })
+        .expect(200);
+      expect(fixed.body).toMatchObject({ city: 'Bouaké', status: 'APPROVED' });
+    });
+  });
+
   describe('Note vocale et vidéo', () => {
     const dir = mkdtempSync(join(tmpdir(), 'eclesify-ptm-'));
     const voiceFile = join(dir, 'voix.m4a');

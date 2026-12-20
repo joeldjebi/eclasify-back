@@ -45,6 +45,7 @@ const mineSelect = {
   text: true,
   anonymous: true,
   thanksNote: true,
+  city: true,
   publicConsent: true,
   format: true,
   media: { select: testimonyMediaSelect },
@@ -77,6 +78,7 @@ export const presentMyTestimony = (
         media,
         anonymous: t.anonymous,
         thanksNote: t.thanksNote,
+        city: t.city,
         publicConsent: t.publicConsent,
         status: t.publicConsent ? t.status : null,
         rejectionReason:
@@ -154,6 +156,7 @@ export class PrayerTestimonyService {
             status: true,
             publicConsent: true,
             text: true,
+            city: true,
             format: true,
             mediaId: true,
           },
@@ -217,7 +220,7 @@ export class PrayerTestimonyService {
     // le texte éventuel passe les filtres ; sinon en attente de validation du Super Admin
     const autoPublished =
       dto.publicConsent &&
-      canAutoPublish(r.country?.testimonyAutoPublish, dto.text ?? '');
+      canAutoPublish(r.country?.testimonyAutoPublish, dto.text ?? '', dto.city);
     let created: MineRow;
     try {
       created = await this.prisma.prayerTestimony.create({
@@ -227,6 +230,7 @@ export class PrayerTestimonyService {
           text: dto.text ?? '',
           anonymous: isMedia ? false : dto.anonymous,
           thanksNote: dto.thanksNote?.trim() || null,
+          city: dto.city?.trim() || null,
           publicConsent: dto.publicConsent,
           format,
           mediaId: isMedia ? dto.mediaId : null,
@@ -297,6 +301,7 @@ export class PrayerTestimonyService {
       dto.text === undefined &&
       dto.anonymous === undefined &&
       dto.thanksNote === undefined &&
+      dto.city === undefined &&
       dto.publicConsent === undefined &&
       dto.format === undefined &&
       dto.mediaId === undefined
@@ -357,6 +362,7 @@ export class PrayerTestimonyService {
     }
     if (dto.thanksNote !== undefined)
       data.thanksNote = dto.thanksNote?.trim() || null;
+    if (dto.city !== undefined) data.city = dto.city?.trim() || null;
     if (dto.publicConsent !== undefined) data.publicConsent = dto.publicConsent;
     // Nouveau texte ou nouveau consentement : publié tout de suite s'il passe les filtres,
     // sinon en attente de validation. Un témoignage refusé par le Super Admin lui revient.
@@ -368,6 +374,7 @@ export class PrayerTestimonyService {
         canAutoPublish(
           r.country?.testimonyAutoPublish,
           dto.text ?? current.text,
+          dto.city !== undefined ? dto.city : current.city,
         );
       data.status = auto ? TestimonyStatus.APPROVED : TestimonyStatus.PENDING;
       data.rejectionReason = null;

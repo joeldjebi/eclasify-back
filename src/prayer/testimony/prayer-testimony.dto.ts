@@ -21,6 +21,7 @@ import {
 } from '../../generated/prisma/client';
 import { cleanPrayerText } from '../prayer-rules';
 import {
+  PT_CITY_MAX,
   PT_REASON_MAX,
   PT_TEXT_MAX,
   PT_TEXT_MIN,
@@ -72,6 +73,16 @@ export class CreatePrayerTestimonyDto {
   })
   thanksNote?: string | null;
 
+  /** Ville facultative (≤ 60), affichée sous le témoignage public ; null ou vide l'efface */
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @trimmed()
+  @IsString()
+  @MaxLength(PT_CITY_MAX, {
+    message: `Le nom de la ville ne peut pas dépasser ${PT_CITY_MAX} caractères.`,
+  })
+  city?: string | null;
+
   /** Accepte que le témoignage apparaisse sur la page publique des intercesseurs qui ont prié */
   @IsBoolean()
   publicConsent!: boolean;
@@ -121,6 +132,16 @@ export class UpdatePrayerTestimonyDto {
     message: `Votre mot de remerciement ne peut pas dépasser ${PT_THANKS_MAX} caractères.`,
   })
   thanksNote?: string | null;
+
+  /** Ville facultative (≤ 60), affichée sous le témoignage public ; null ou vide l'efface */
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @trimmed()
+  @IsString()
+  @MaxLength(PT_CITY_MAX, {
+    message: `Le nom de la ville ne peut pas dépasser ${PT_CITY_MAX} caractères.`,
+  })
+  city?: string | null;
 
   @IsOptional()
   @IsBoolean()
@@ -236,6 +257,9 @@ export class IntercessorDirectoryQueryDto extends PaginationQueryDto {
   @IsIn(DIRECTORY_SORTS)
   sort?: (typeof DIRECTORY_SORTS)[number];
 }
+
+/** Liste publique de tous les témoignages d'exaucement publiés (« Voir tout » de l'accueil) */
+export class AllPublicTestimoniesQueryDto extends PaginationQueryDto {}
 
 export class PublicTestimoniesQueryDto {
   @IsOptional()

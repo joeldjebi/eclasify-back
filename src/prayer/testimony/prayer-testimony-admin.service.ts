@@ -22,6 +22,7 @@ const adminSelect = {
   id: true,
   text: true, // le texte du TÉMOIGNAGE (destiné à être public) ; jamais celui de la demande
   anonymous: true,
+  city: true,
   format: true,
   media: { select: testimonyMediaSelect },
   status: true,
@@ -52,11 +53,12 @@ const present = (
 ) => ({
   id: t.id,
   text: t.text,
-  // Voix ou vidéo : le Super Admin l'écoute / la regarde avant de publier
+  // Voix ou vidéo : le Super Admin peut l'écouter / la regarder
   format: t.format,
   media,
   anonymous: t.anonymous,
   displayName: prayerDisplayName(t.user.firstName, t.anonymous),
+  city: t.city,
   status: t.status,
   rejectionReason: t.rejectionReason,
   hidden: t.isHidden,

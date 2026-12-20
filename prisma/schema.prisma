@@ -2064,6 +2064,7 @@ model PrayerTestimony {
   text            String          @db.VarChar(1000)
   anonymous       Boolean         @default(false)
   thanksNote      String?         @map("thanks_note") @db.VarChar(280) // mot de remerciement aux intercesseurs
+  city            String?         @db.VarChar(60) // ville facultative, affichée sous le témoignage public
   format          TestimonyFormat @default(TEXT)
   mediaId         String?         @unique @map("media_id") @db.Uuid // note vocale ou vidéo (MediaFile.forTestimony)
   mediaConsentAt  DateTime?       @map("media_consent_at") // consentement à faire entendre sa voix / voir son visage

@@ -23,6 +23,7 @@ import { IntercessorPublicService } from './intercessor-public.service';
 import { PrayerTestimonyAdminService } from './prayer-testimony-admin.service';
 import {
   AdminPrayerTestimoniesQueryDto,
+  AllPublicTestimoniesQueryDto,
   CreatePrayerTestimonyDto,
   HidePrayerTestimonyDto,
   IntercessorDirectoryQueryDto,
@@ -67,12 +68,22 @@ export class MyPrayerTestimonyController {
   }
 }
 
-/** Signalement public d'un témoignage d'exaucement (fidèle connecté). */
+/** Liste publique des témoignages d'exaucement ; signalement (fidèle connecté). */
 @ApiTags('Prière — témoignage d’exaucement')
 @ApiBearerAuth()
 @Controller('prayer-testimonies')
 export class PrayerTestimonyReportController {
-  constructor(private readonly testimonies: PrayerTestimonyService) {}
+  constructor(
+    private readonly testimonies: PrayerTestimonyService,
+    private readonly publicPages: IntercessorPublicService,
+  ) {}
+
+  /** « Voir tout » des prières exaucées : tous les témoignages publiés, paginés. */
+  @Public()
+  @Get()
+  all(@Query() query: AllPublicTestimoniesQueryDto, @Lang() lang: AppLanguage) {
+    return this.publicPages.allTestimonies(query, lang);
+  }
 
   @Post(':id/report')
   @HttpCode(200)

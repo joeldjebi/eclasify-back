@@ -65,6 +65,7 @@ const requestSelect = {
       text: true,
       anonymous: true,
       thanksNote: true,
+      city: true,
       format: true,
       media: { select: testimonyMediaSelect },
       createdAt: true,
@@ -211,6 +212,7 @@ export class IntercessionService {
                       lang,
                     ),
                     thanksNote: c.request.testimony.thanksNote,
+                    city: c.request.testimony.city,
                     createdAt: c.request.testimony.createdAt,
                   }
                 : null,

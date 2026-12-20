@@ -6,3 +6,6 @@ export const PT_REASON_MAX = 500;
 export const PT_AUTO_HIDE_REPORTS = 3;
 export const PT_AUTO_HIDDEN_REASON =
   'Masqué automatiquement après plusieurs signalements (en attente de vérification).';
+
+/** Ville facultative affichée sous le témoignage public */
+export const PT_CITY_MAX = 60;
