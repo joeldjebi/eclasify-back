@@ -673,26 +673,23 @@ describe('Demandes de prière et mur de prière (e2e)', () => {
 
   describe('Mur de prière', () => {
     let postId: string;
-    const PUBLIC = `Priez pour ma famille ${tag}`;
+    // Lettres seulement : une suite de chiffres passerait pour un numéro de téléphone
+    const PUBLIC = `Priez pour ma famille ${tag.replace(/\d/g, (d) => 'abcdefghij'[Number(d)])}`;
     const wall = (orgId?: string) =>
       api().get(
         `/api/v1/prayer-wall${orgId ? `?organizationId=${orgId}` : ''}`,
       );
 
-    it('publie après validation par l’église, avec la version publique seulement', async () => {
+    it('publie tout de suite avec l’accord du fidèle, la version publique seulement', async () => {
       await makeUser('wall1', 'Wanda');
       const created = await send('wall1', {
         shareOnWall: true,
         wallText: PUBLIC,
       }).expect(201);
       postId = created.body.wallPost.id as string;
-      expect(created.body.wallPost.status).toBe('PENDING');
+      expect(created.body.wallPost.status).toBe('APPROVED');
 
-      // Pas encore publiée
-      let list = await wall(org.id).expect(200);
-      expect(JSON.stringify(list.body)).not.toContain(PUBLIC);
-
-      // Hors église ou rôle insuffisant : refus
+      // Hors église ou rôle insuffisant : pas de modération
       await api()
         .patch(`/api/v1/prayer-wall/${postId}/moderation`)
         .set(bearer(t('team')))
@@ -709,20 +706,7 @@ describe('Demandes de prière et mur de prière (e2e)', () => {
         .send({ action: 'reject' })
         .expect(400);
 
-      const pending = await api()
-        .get(`/api/v1/organizations/${org.id}/prayer-wall`)
-        .set(bearer(t('pastor')))
-        .expect(200);
-      expect(pending.body.items.map((i: { id: string }) => i.id)).toContain(
-        postId,
-      );
-      await api()
-        .patch(`/api/v1/prayer-wall/${postId}/moderation`)
-        .set(bearer(t('pastor')))
-        .send({ action: 'approve' })
-        .expect(200);
-
-      list = await wall(org.id).expect(200);
+      const list = await wall(org.id).expect(200);
       const item = list.body.items.find((i: { id: string }) => i.id === postId);
       expect(item).toMatchObject({
         text: PUBLIC,
@@ -742,6 +726,38 @@ describe('Demandes de prière et mur de prière (e2e)', () => {
       expect(
         (await wall().expect(200)).body.items.some(
           (i: { id: string }) => i.id === postId,
+        ),
+      ).toBe(true);
+    });
+
+    it('résumé avec un numéro : en attente de l’église, publié après validation', async () => {
+      await makeUser('wall5', 'Wilma');
+      const created = await send('wall5', {
+        shareOnWall: true,
+        wallText: `Appelez-moi au 07 01 02 03 04 ${tag}`,
+      }).expect(201);
+      const pendingId = created.body.wallPost.id as string;
+      expect(created.body.wallPost.status).toBe('PENDING');
+      expect(
+        (await wall(org.id).expect(200)).body.items.some(
+          (i: { id: string }) => i.id === pendingId,
+        ),
+      ).toBe(false);
+      const pending = await api()
+        .get(`/api/v1/organizations/${org.id}/prayer-wall`)
+        .set(bearer(t('pastor')))
+        .expect(200);
+      expect(pending.body.items.map((i: { id: string }) => i.id)).toContain(
+        pendingId,
+      );
+      await api()
+        .patch(`/api/v1/prayer-wall/${pendingId}/moderation`)
+        .set(bearer(t('pastor')))
+        .send({ action: 'approve' })
+        .expect(200);
+      expect(
+        (await wall(org.id).expect(200)).body.items.some(
+          (i: { id: string }) => i.id === pendingId,
         ),
       ).toBe(true);
     });

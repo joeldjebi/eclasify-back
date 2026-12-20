@@ -33,8 +33,8 @@ import {
 } from './prayer-rules';
 
 /**
- * Publication lisible par tous : validée (par l'église, ou par le Super Admin si elle n'a pas
- * d'église), non masquée, église vérifiée le cas échéant.
+ * Publication lisible par tous : approuvée (dès l'envoi avec l'accord du fidèle, ou par l'église /
+ * le Super Admin si les filtres l'ont retenue), non masquée, église vérifiée le cas échéant.
  */
 export const publishedWallPost = (): Prisma.PrayerWallPostWhereInput => ({
   status: PrayerWallStatus.APPROVED,

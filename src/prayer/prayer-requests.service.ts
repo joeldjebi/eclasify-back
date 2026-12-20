@@ -346,11 +346,12 @@ export class PrayerRequestsService {
       }
     }
 
-    // Mur sans église : publié tout de suite si le pays le permet et que le résumé passe les
-    // filtres ; sinon en attente du Super Admin. Avec une église, c'est elle qui valide.
+    // Le fidèle a accepté la publication : le résumé paraît tout de suite sur le mur (avec ou
+    // sans église) si le pays le permet et qu'il passe les filtres (lien, e-mail, téléphone,
+    // mots interdits). Sinon il attend l'église, ou le Super Admin sans église. L'église (ou le
+    // Super Admin) peut toujours le retirer ensuite.
     const wallAutoPublished =
       !!wallText &&
-      !org &&
       canAutoPublish(
         countryId
           ? (
@@ -401,7 +402,7 @@ export class PrayerRequestsService {
         ? await tx.prayerWallPost.create({
             data: {
               userId: user.id,
-              // Sans église : publication validée par le Super Admin
+              // Sans église : modérée par le Super Admin ; avec église : par elle
               organizationId: org?.id ?? null,
               requestId: id,
               text: wallText,
@@ -437,7 +438,7 @@ export class PrayerRequestsService {
         { requestId: id, organizationId: org.id, organizationName: org.name },
       );
     }
-    if (org && created.wallPost) {
+    if (org && created.wallPost && !wallAutoPublished) {
       this.notifier.wallPending(
         await this.access.readerIds(org.id, PrayerVisibility.PASTOR_ONLY),
         {

@@ -105,7 +105,9 @@ Toutes les routes : 403 sans droit, y compris pour le Super Admin.
 
 ## Mur de prière
 
-Une publication contient seulement la **version publique** (≤ 280 caractères, non chiffrée), sous le prénom de l'auteur ou « Anonyme » / « Anonymous ». Elle n'apparaît qu'après approbation par l'église. Pas de commentaires.
+Une publication contient seulement la **version publique** (≤ 280 caractères, non chiffrée), sous le prénom de l'auteur ou « Anonyme » / « Anonymous ». Avec l'accord du fidèle (`shareOnWall`), elle est **publiée tout de suite** (`APPROVED`) si le pays a `wallAutoPublish` et que le texte passe les filtres (lien, e-mail, téléphone, mots interdits) ; sinon elle reste `PENDING` et l'église la valide (notification `wallPending` seulement dans ce cas). L'église peut toujours la refuser ensuite. Pas de commentaires.
+
+Rattrapage des publications restées en attente avant cette règle : `npm run prayer:publish-pending` (aperçu) puis `npm run prayer:publish-pending -- --apply`. Le script publie aussi les témoignages publics en attente qui respectent la règle de publication automatique ; le reste attend l'église ou le Super Admin.
 
 ### `GET /prayer-wall?organizationId=&cursor=&limit=` — public
 Du plus récent au plus ancien : `{ items, nextCursor }`. Item : `{ id, text, displayName, organization: { id, name, slug }, prayCount, prayedByMe, mine, createdAt }` (`prayedByMe` et `mine` seulement si un jeton valide est envoyé).
