@@ -87,6 +87,6 @@ import { PrayerWallService } from './prayer-wall.service';
     IntercessorWalletService,
     IntercessorKycService,
   ],
-  exports: [PrayerRetentionService, IntercessionReminderService],
+  exports: [PrayerRetentionService, IntercessionReminderService, PrayerCrypto],
 })
 export class PrayerModule {}

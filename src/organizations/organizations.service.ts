@@ -16,6 +16,7 @@ import {
 } from '../generated/prisma/client';
 import { MEDIA_RULES } from '../media/media-rules';
 import { PrismaService } from '../prisma/prisma.service';
+import { ServantChurchService } from '../servants/servant-church.service';
 import { ExternalImageService } from '../common/external-image/external-image.service';
 import { StorageService } from '../storage/storage.service';
 import { currentLanguage } from '../common/i18n/request-language';
@@ -35,6 +36,7 @@ export class OrganizationsService {
     private readonly audit: AuditService,
     private readonly storage: StorageService,
     private readonly externalImages: ExternalImageService,
+    private readonly servants: ServantChurchService,
   ) {}
 
   private async uniqueSlug(name: string): Promise<string> {
@@ -93,6 +95,8 @@ export class OrganizationsService {
       entityId: organization.id,
       data: { name: dto.name, country: country.iso2 },
     });
+    // Un serviteur solo qui inscrit son ministère : son profil solo s'arrête (transfert prévu)
+    await this.servants.enforceFor([userId]);
     return this.findOne(userId, organization.id);
   }
 

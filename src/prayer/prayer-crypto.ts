@@ -85,4 +85,11 @@ export class PrayerCrypto {
   decryptKycNumber(intercessorId: string, stored: string) {
     return decryptText(this.key, stored, `kyc-id:${intercessorId}`);
   }
+  /** Numéro de pièce d'un serviteur (contexte distinct de celui des intercesseurs). */
+  encryptServantKycNumber(servantId: string, plain: string) {
+    return encryptText(this.key, plain, `servant-kyc-id:${servantId}`);
+  }
+  decryptServantKycNumber(servantId: string, stored: string) {
+    return decryptText(this.key, stored, `servant-kyc-id:${servantId}`);
+  }
 }

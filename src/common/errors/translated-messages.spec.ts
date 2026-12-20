@@ -15,7 +15,8 @@ import {
  * sans traduction fait échouer ce test (en anglais, il serait remplacé par le message générique
  * du statut).
  *
- * Hors périmètre : la console Super Admin (src/admin, gestion des besoins), toujours en français.
+ * Hors périmètre : la console Super Admin (src/admin, gestion des besoins et des serviteurs),
+ * toujours en français.
  */
 
 const SRC = join(__dirname, '..', '..');
@@ -25,6 +26,8 @@ const EXCLUDED = [
   /^testimonies\/needs-admin\.service\.ts$/,
   /^testimonies\/admin-needs\.controller\.ts$/,
   /^testimonies\/dto\/need\.dto\.ts$/,
+  /^servants\/admin-servants\.service\.ts$/,
+  /^servants\/servant-types\.service\.ts$/,
 ];
 
 function sourceFiles(dir = SRC, out: string[] = []): string[] {

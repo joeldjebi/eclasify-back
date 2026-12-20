@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ServantChurchModule } from '../servants/servant-church.module';
 import { ActivityService } from './activity.service';
 import { AdminOrganizationsController } from './admin-organizations.controller';
 import { AdminOrganizationsService } from './admin-organizations.service';
@@ -13,6 +14,7 @@ import { OrganizationsController } from './organizations.controller';
 import { OrganizationsService } from './organizations.service';
 
 @Module({
+  imports: [ServantChurchModule],
   controllers: [
     OrganizationsController,
     AdminOrganizationsController,

@@ -752,6 +752,38 @@ export const EN_MESSAGES: Record<string, string> = {
     'Your intercessor profile must be approved before you can verify your identity.',
   'Votre identité est déjà vérifiée.': 'Your identity is already verified.',
   'Ajoutez votre selfie.': 'Add your selfie.',
+
+  // ── Serviteurs de Dieu ──
+  'Vous avez déjà un profil de serviteur.':
+    'You already have a servant profile.',
+  'Renseignez votre pays dans votre profil pour devenir serviteur.':
+    'Add your country to your profile to become a servant.',
+  'Votre profil de serviteur est suspendu : il ne peut pas être modifié.':
+    'Your servant profile is suspended: it can’t be edited.',
+  'La réactivation ne concerne que les profils suspendus parce que vous prêchiez dans une église.':
+    'Reactivation only applies to profiles suspended because you were preaching in a church.',
+  'Vous n’avez pas encore de profil de serviteur.':
+    'You don’t have a servant profile yet.',
+  'Serviteur introuvable.': 'Servant not found.',
+  'Vous avez déjà signalé ce serviteur.':
+    'You have already reported this servant.',
+  'Ce type de ministère n’est plus proposé. Choisissez-en un autre.':
+    'This type of ministry is no longer offered. Choose another one.',
+  'Un de vos liens n’est pas valide : collez l’adresse complète, qui commence par https://.':
+    'One of your links isn’t valid: paste the full address, starting with https://.',
+  'Choisissez votre ministère : pasteur, prophète…':
+    'Choose your ministry: pastor, prophet…',
+  'Indiquez votre nom public.': 'Enter your public name.',
+  'Présentez votre ministère en quelques mots.':
+    'Describe your ministry in a few words.',
+  'Confirmez que vous ne dirigez aucune église et n’y prêchez pas. Sinon, inscrivez votre ministère sur pro.eclesify.com.':
+    'Confirm that you don’t lead or preach in any church. Otherwise, register your ministry on pro.eclesify.com.',
+  'Indiquez vos nom et prénoms, comme sur votre pièce.':
+    'Enter your full name, as shown on your ID.',
+  'L’identifiant ne contient que des minuscules, chiffres et tirets.':
+    'The identifier may only contain lowercase letters, digits and hyphens.',
+  'Écrivez votre témoignage, ou joignez une note vocale ou une vidéo.':
+    'Write your testimony, or attach a voice note or a video.',
   'Photo trop lourde : 5 Mo maximum.': 'Photo too large: 5 MB maximum.',
   'Le contenu du fichier ne correspond pas à son type.':
     'The file content doesn’t match its type.',
@@ -779,6 +811,11 @@ const PERIODS_EN: Record<string, string> = { minute: 'minute', heure: 'hour' };
 
 /** Messages français à valeur variable → anglais. */
 export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
+  [
+    /^Vous prêchez dans l’église (.+) : votre ministère passe par cette église, sur pro\.eclesify\.com\.$/,
+    (_, church) =>
+      `You preach in ${church}: your ministry goes through this church, on pro.eclesify.com.`,
+  ],
   [
     /^La durée de l’enregistrement \((.+)\) est trop différente de celle du message \((.+)\)\. Écart accepté : (\d+) s\.$/,
     (_, rec, msg, tol) =>

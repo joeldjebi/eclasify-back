@@ -8,6 +8,7 @@ import {
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { ServantChurchService } from '../servants/servant-church.service';
 import { AdminOrganizationsQueryDto } from './dto/admin-organizations-query.dto';
 import { AdminUpdateOrganizationDto } from './dto/admin-update-organization.dto';
 import { SetVerificationDto } from './dto/set-verification.dto';
@@ -19,6 +20,7 @@ export class AdminOrganizationsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    private readonly servants: ServantChurchService,
   ) {}
 
   async list(query: AdminOrganizationsQueryDto) {
@@ -138,6 +140,10 @@ export class AdminOrganizationsService {
       entityId: id,
       data: { status: dto.status, note: dto.note ?? null },
     });
+    // Église remise en état (après un refus) : ses responsables et prédicateurs n'ont plus de profil solo
+    if (dto.status !== VerificationStatus.REJECTED) {
+      await this.servants.enforceForOrganization(id);
+    }
     return org;
   }
 }

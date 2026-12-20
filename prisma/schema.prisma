@@ -76,6 +76,7 @@ model Country {
   payments       Payment[]
   prayerRequests PrayerRequest[]
   intercessors   IntercessorProfile[]
+  servants       ServantProfile[]
 
   @@map("countries")
 }
@@ -220,6 +221,10 @@ model User {
   prayerTestimonies          PrayerTestimony[]       @relation("PrayerTestimonyAuthor")
   prayerTestimoniesModerated PrayerTestimony[]       @relation("PrayerTestimonyModerator")
   kycReviewed                IntercessorKyc[]        @relation("KycReviewer")
+  servantProfile             ServantProfile?         @relation("ServantUser")
+  servantFollows             ServantFollow[]         @relation("ServantFollower")
+  servantReports             ServantReport[]         @relation("ServantReporter")
+  servantKycReviewed         ServantKyc[]            @relation("ServantKycReviewer")
   prayerTestimonyReports     PrayerTestimonyReport[]
 
   @@index([deletionScheduledAt])
@@ -429,6 +434,7 @@ model Organization {
   prayerRequests  PrayerRequest[]
   prayerWallPosts PrayerWallPost[]
   intercessors    IntercessorProfile[]
+  servantProfiles ServantProfile[]
   products        Product[]
   orders          Order[]
 
@@ -575,22 +581,23 @@ model MediaFile {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  testimonies      Testimony[]            @relation("TestimonyMedia")
-  prayerTestimony  PrayerTestimony?       @relation("PrayerTestimonyMedia")
-  organization     Organization?          @relation("OrganizationMedia", fields: [organizationId], references: [id])
-  logoOf           Organization?          @relation("OrganizationLogo")
-  avatarOf         User?                  @relation("UserAvatar")
-  uploadedBy       User?                  @relation("MediaUploader", fields: [uploadedById], references: [id])
-  teachingsMedia   Teaching[]             @relation("TeachingMedia")
-  teachingsCover   Teaching[]             @relation("TeachingCover")
-  seriesCover      Series[]
-  documents        OrganizationDocument[]
-  collectionCovers FeaturedCollection[]
-  kycSelfies       IntercessorKyc[]       @relation("KycSelfie")
-  subtitleJob      SubtitleJob?
-  subtitleTracks   SubtitleTrack[]
-  dubTracks        DubTrack[]             @relation("DubbedMedia")
-  dubSourceOf      DubTrack[]             @relation("DubSource")
+  testimonies       Testimony[]            @relation("TestimonyMedia")
+  prayerTestimony   PrayerTestimony?       @relation("PrayerTestimonyMedia")
+  organization      Organization?          @relation("OrganizationMedia", fields: [organizationId], references: [id])
+  logoOf            Organization?          @relation("OrganizationLogo")
+  avatarOf          User?                  @relation("UserAvatar")
+  uploadedBy        User?                  @relation("MediaUploader", fields: [uploadedById], references: [id])
+  teachingsMedia    Teaching[]             @relation("TeachingMedia")
+  teachingsCover    Teaching[]             @relation("TeachingCover")
+  seriesCover       Series[]
+  documents         OrganizationDocument[]
+  collectionCovers  FeaturedCollection[]
+  kycSelfies        IntercessorKyc[]       @relation("KycSelfie")
+  servantKycSelfies ServantKyc[]           @relation("ServantKycSelfie")
+  subtitleJob       SubtitleJob?
+  subtitleTracks    SubtitleTrack[]
+  dubTracks         DubTrack[]             @relation("DubbedMedia")
+  dubSourceOf       DubTrack[]             @relation("DubSource")
 
   @@index([status])
   @@index([hlsStatus])
@@ -2244,4 +2251,127 @@ model DubTrack {
   @@unique([mediaId, language])
   @@index([status, runAfter])
   @@map("dub_tracks")
+}
+
+// ─────────────────────────────────────────────
+// Serviteurs de Dieu : profils solo (sans église), types gérés par le Super Admin
+// ─────────────────────────────────────────────
+
+/// Type de serviteur (Pasteur, Prophète…) : liste gérée par le Super Admin
+model ServantType {
+  id           String   @id @default(uuid()) @db.Uuid
+  slug         String   @unique @db.VarChar(60) // identifiant fixe : adresses et filtres (`?type=prophete`)
+  name         String   @db.VarChar(60) // badge : « Pasteur »
+  nameEn       String?  @map("name_en") @db.VarChar(60) // « Pastor » (repli sur name)
+  namePlural   String   @map("name_plural") @db.VarChar(60) // filtres et titres : « Pasteurs »
+  namePluralEn String?  @map("name_plural_en") @db.VarChar(60)
+  iconKey      String   @map("icon_key") @db.VarChar(40)
+  sortOrder    Int      @default(0) @map("sort_order")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  profiles ServantProfile[]
+
+  @@map("servant_types")
+}
+
+/// Pourquoi un profil de serviteur est suspendu
+enum ServantSuspensionReason {
+  ADMIN // décision du Super Admin
+  CHURCH_ROLE // automatique : la personne prêche désormais dans une église (elle passe par son ministère)
+}
+
+/// Profil « Serviteur de Dieu » : réservé aux personnes qui n'ont pas d'église (ni dirigée, ni où elles prêchent)
+model ServantProfile {
+  id                      String                   @id @default(uuid()) @db.Uuid
+  userId                  String                   @unique @map("user_id") @db.Uuid
+  typeId                  String                   @map("type_id") @db.Uuid
+  slug                    String                   @unique @db.VarChar(100) // adresse publique : /serviteurs/<slug>
+  displayName             String                   @map("display_name") @db.VarChar(80)
+  bio                     String                   @db.VarChar(1000)
+  photoUrl                String?                  @map("photo_url")
+  countryId               String                   @map("country_id") @db.Uuid
+  city                    String?                  @db.VarChar(60)
+  links                   Json? // réseaux : { facebook, youtube, instagram, tiktok, website } (liens https)
+  status                  VerificationStatus       @default(PENDING)
+  verificationNote        String?                  @map("verification_note") @db.VarChar(500)
+  verifiedAt              DateTime?                @map("verified_at")
+  suspendedAt             DateTime?                @map("suspended_at")
+  suspensionReason        ServantSuspensionReason? @map("suspension_reason")
+  churchOrganizationId    String?                  @map("church_organization_id") @db.Uuid // église qui a causé la suspension automatique (transfert prévu)
+  noChurchDeclaredAt      DateTime                 @map("no_church_declared_at") // déclaration sur l'honneur : ni dirigée, ni prêche dans une église
+  reactivationRequestedAt DateTime?                @map("reactivation_requested_at")
+  profileUpdatedAt        DateTime?                @map("profile_updated_at")
+  createdAt               DateTime                 @default(now()) @map("created_at")
+  updatedAt               DateTime                 @updatedAt @map("updated_at")
+
+  user               User            @relation("ServantUser", fields: [userId], references: [id], onDelete: Cascade)
+  type               ServantType     @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  country            Country         @relation(fields: [countryId], references: [id])
+  churchOrganization Organization?   @relation(fields: [churchOrganizationId], references: [id], onDelete: SetNull)
+  kyc                ServantKyc?
+  follows            ServantFollow[]
+  reports            ServantReport[]
+
+  @@index([status, createdAt])
+  @@index([typeId, status])
+  @@index([countryId, status])
+  @@map("servant_profiles")
+}
+
+/// Vérification d'identité d'un serviteur (avant validation du profil) : inutile si son identité
+/// d'intercesseur est déjà vérifiée
+model ServantKyc {
+  id            String             @id @default(uuid()) @db.Uuid
+  servantId     String             @unique @map("servant_id") @db.Uuid
+  fullName      String             @map("full_name") @db.VarChar(120)
+  idType        String?            @map("id_type") @db.VarChar(40)
+  idNumberEnc   String             @map("id_number_enc") // `v1.<iv>.<tag>.<données>` : numéro de pièce chiffré
+  selfieMediaId String?            @map("selfie_media_id") @db.Uuid
+  status        VerificationStatus @default(PENDING) // PENDING | VERIFIED | REJECTED
+  note          String?            @db.VarChar(500)
+  submittedAt   DateTime           @default(now()) @map("submitted_at")
+  reviewedAt    DateTime?          @map("reviewed_at")
+  reviewedById  String?            @map("reviewed_by_id") @db.Uuid
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  servant    ServantProfile @relation(fields: [servantId], references: [id], onDelete: Cascade)
+  selfie     MediaFile?     @relation("ServantKycSelfie", fields: [selfieMediaId], references: [id], onDelete: SetNull)
+  reviewedBy User?          @relation("ServantKycReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([status, submittedAt])
+  @@map("servant_kyc")
+}
+
+/// Un fidèle suit un serviteur (séparé des abonnements aux églises)
+model ServantFollow {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  servantId String   @map("servant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user    User           @relation("ServantFollower", fields: [userId], references: [id], onDelete: Cascade)
+  servant ServantProfile @relation(fields: [servantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, servantId])
+  @@index([servantId])
+  @@map("servant_follows")
+}
+
+/// Signalement d'un profil de serviteur (un par fidèle et par profil)
+model ServantReport {
+  id         String   @id @default(uuid()) @db.Uuid
+  servantId  String   @map("servant_id") @db.Uuid
+  reporterId String   @map("reporter_id") @db.Uuid
+  reason     String   @db.VarChar(500)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  servant  ServantProfile @relation(fields: [servantId], references: [id], onDelete: Cascade)
+  reporter User           @relation("ServantReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@unique([servantId, reporterId])
+  @@index([servantId, createdAt])
+  @@map("servant_reports")
 }

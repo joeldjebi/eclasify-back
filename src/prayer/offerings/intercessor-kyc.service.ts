@@ -5,14 +5,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  PayloadTooLargeException,
 } from '@nestjs/common';
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { paginate } from '../../common/dto/pagination-query.dto';
@@ -23,8 +20,11 @@ import {
   Prisma,
   VerificationStatus,
 } from '../../generated/prisma/client';
-import { matchesMagicBytes, MEDIA_RULES } from '../../media/media-rules';
-import { readHead } from '../../media/media.service';
+import {
+  maskIdNumber,
+  prepareSelfie,
+  SELFIE_URL_TTL_SECONDS,
+} from '../../common/kyc/selfie';
 import { OfferingNotifier } from '../../payments/offering-notifier';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../../storage/storage.service';
@@ -35,19 +35,12 @@ import {
   SubmitKycDto,
 } from './dto/offerings.dto';
 
-const run = promisify(execFile);
-
-/** Plus grand côté du selfie enregistré, en pixels (réencodé en JPEG, sans métadonnées EXIF). */
-export const SELFIE_MAX_SIDE = 1280;
-/** Durée de validité du lien de lecture du selfie montré au Super Admin. */
-export const SELFIE_URL_TTL_SECONDS = 120;
-
-/** Numéro de pièce masqué : seuls les 4 derniers caractères restent visibles. */
-export function maskIdNumber(value: string): string {
-  const compact = value.replace(/\s+/g, '');
-  if (compact.length <= 4) return '••••';
-  return `${'•'.repeat(Math.min(compact.length - 4, 8))}${compact.slice(-4)}`;
-}
+// Constantes et masquage partagés avec la vérification d'identité des serviteurs
+export {
+  maskIdNumber,
+  SELFIE_MAX_SIDE,
+  SELFIE_URL_TTL_SECONDS,
+} from '../../common/kyc/selfie';
 
 /** Une décision du Super Admin : seulement PENDING → VERIFIED/REJECTED, ou VERIFIED → REJECTED (révocation). */
 export function kycTransitionFrom(
@@ -141,44 +134,11 @@ export class IntercessorKycService {
       if (profile.kyc?.status === VerificationStatus.VERIFIED) {
         throw new ConflictException('Votre identité est déjà vérifiée.');
       }
-      if (!file) throw new BadRequestException('Ajoutez votre selfie.');
-      const rules = MEDIA_RULES[MediaKind.IMAGE];
-      if (!rules.mimeTypes.includes(file.mimetype)) {
-        throw new BadRequestException(
-          'Format non accepté : JPEG, PNG ou WebP uniquement.',
-        );
-      }
-      if (file.size > rules.maxBytes) {
-        throw new PayloadTooLargeException('Photo trop lourde : 5 Mo maximum.');
-      }
-      if (!matchesMagicBytes(file.mimetype, await readHead(file.path))) {
-        throw new BadRequestException(
-          'Le contenu du fichier ne correspond pas à son type.',
-        );
-      }
-      const output = join(dir, 'selfie.jpg');
-      try {
-        await run('ffmpeg', [
-          '-y',
-          '-v',
-          'error',
-          '-i',
-          file.path,
-          '-vf',
-          `scale='min(${SELFIE_MAX_SIDE},iw)':'min(${SELFIE_MAX_SIDE},ih)':force_original_aspect_ratio=decrease`,
-          '-frames:v',
-          '1',
-          '-q:v',
-          '3',
-          output,
-        ]);
-      } catch {
-        throw new BadRequestException('Image illisible ou corrompue.');
-      }
+      const output = await prepareSelfie(file, dir);
       const mediaId = randomUUID();
       key = `intercessors/${profile.id}/kyc/${mediaId}.jpg`;
-      await this.storage.put(key, output, 'image/jpeg');
-      const { size } = await stat(output);
+      await this.storage.put(key, output.path, 'image/jpeg');
+      const size = output.size;
 
       const idNumberEnc = this.crypto.encryptKycNumber(
         profile.id,

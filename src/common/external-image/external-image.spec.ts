@@ -310,6 +310,7 @@ describe('logo du ministère par lien', () => {
       audit as never,
       {} as never,
       externalImages as never,
+      { enforceFor: jest.fn() } as never,
     );
     jest.spyOn(svc, 'findOne').mockResolvedValue({} as never);
     return { svc, prisma, externalImages };

@@ -19,6 +19,7 @@ import { MediaModule } from './media/media.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PaymentsModule } from './payments/payments.module';
 import { PrayerModule } from './prayer/prayer.module';
+import { ServantsModule } from './servants/servants.module';
 import { PlaybackModule } from './playback/playback.module';
 import { PushModule } from './push/push.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -66,6 +67,7 @@ import { UsersModule } from './users/users.module';
     LivesModule,
     TestimoniesModule,
     PrayerModule,
+    ServantsModule,
     PaymentsModule,
     ShopModule,
     PushModule,

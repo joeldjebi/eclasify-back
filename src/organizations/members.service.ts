@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { presentUserAvatar, userAvatarSelect } from '../users/user-avatar';
 import { UsersService } from '../users/users.service';
+import { ServantChurchService } from '../servants/servant-church.service';
 import { AddMemberDto } from './dto/add-member.dto';
 
 const MANAGERS: BranchRoleType[] = [
@@ -44,6 +45,7 @@ export class MembersService {
     private readonly users: UsersService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    private readonly servants: ServantChurchService,
   ) {}
 
   /** Photo de profil du membre : lien temporaire calculé à la lecture. */
@@ -106,6 +108,8 @@ export class MembersService {
       entityId: branchId,
       data: { memberId: member.id, role: dto.role },
     });
+    // Un serviteur solo qui prêche désormais dans cette église : son profil solo s'arrête
+    await this.servants.enforceFor([member.id]);
     return this.present(role);
   }
 

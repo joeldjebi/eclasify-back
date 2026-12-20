@@ -469,6 +469,7 @@ describe('choix de qui paie les frais', () => {
       audit as never,
       {} as never,
       {} as never,
+      { enforceFor: jest.fn() } as never,
     );
     return { svc, prisma, access, audit };
   }
