@@ -655,6 +655,10 @@ export class PrayerRequestsService {
     testimony?: CreatePrayerTestimonyDto,
   ) {
     await this.mine(user, id);
+    const before = await this.prisma.prayerRequest.findUniqueOrThrow({
+      where: { id },
+      select: { status: true, answeredAt: true, lastActivityAt: true },
+    });
     // Un témoignage déjà écrit : refus avant tout changement d'état
     if (testimony) {
       await this.testimonies.assertCanCreate(user.id, id, testimony);
@@ -668,6 +672,23 @@ export class PrayerRequestsService {
         lastActivityAt: now,
       },
     });
+    if (testimony) {
+      // Tout ou rien : si le témoignage échoue, la demande reprend son état et le fidèle
+      // peut réessayer (sinon elle resterait « exaucée » sans le témoignage envoyé)
+      try {
+        await this.testimonies.create(user, id, testimony);
+      } catch (error) {
+        await this.prisma.prayerRequest.update({
+          where: { id },
+          data: {
+            status: before.status,
+            answeredAt: before.answeredAt,
+            lastActivityAt: before.lastActivityAt,
+          },
+        });
+        throw error;
+      }
+    }
     await this.audit.log({
       actorId: user.id,
       action: 'prayer.answered',
@@ -675,7 +696,6 @@ export class PrayerRequestsService {
       entityId: id,
     });
     await this.intercession.onRequestEnded(id, 'ANSWERED');
-    if (testimony) await this.testimonies.create(user, id, testimony);
     return this.presentWithOffers(await this.mine(user, id), lang);
   }
 

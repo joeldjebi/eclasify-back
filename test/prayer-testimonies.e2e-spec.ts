@@ -11,6 +11,7 @@ import { configureApp } from '../src/app.setup';
 import { TokenService } from '../src/auth/token.service';
 import { MediaProcessorService } from '../src/media/media-processor.service';
 import { PrayerRetentionService } from '../src/prayer/prayer-retention.service';
+import { PrayerTestimonyService } from '../src/prayer/testimony/prayer-testimony.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { PushNotifyService } from '../src/push/push-notify.service';
 import { loginSuperAdmin, randomCiPhone } from './helpers';
@@ -152,6 +153,7 @@ describe('Témoignages d’exaucement (e2e)', () => {
       ['r3', 'Rachel'],
       ['c1', 'Clarisse'],
       ['c2', 'Celine'],
+      ['f1', 'Fanny'],
     ])
       await makeUser(k, n);
     await becomeIntercessor('ia', `Abel ${tag}`);
@@ -819,6 +821,40 @@ describe('Témoignages d’exaucement (e2e)', () => {
     };
     beforeAll(() => setAuto(true));
     afterAll(() => setAuto(false));
+
+    it('témoignage en échec : la demande n’est pas marquée exaucée, le fidèle peut réessayer', async () => {
+      const req = await sendRequest('f1');
+      await commit('ia', req);
+      const spy = jest
+        .spyOn(app.get(PrayerTestimonyService), 'create')
+        .mockRejectedValueOnce(new Error('panne simulée'));
+      const send = () =>
+        api()
+          .post(`/api/v1/me/prayer-requests/${req}/answered`)
+          .set(bearer(t('f1')))
+          .send({ testimony: testimonyBody({ text: CLEAN }) });
+      try {
+        await send().expect(500);
+      } finally {
+        spy.mockRestore();
+      }
+      const after = await prisma.prayerRequest.findUniqueOrThrow({
+        where: { id: req },
+        select: { status: true, answeredAt: true, testimony: true },
+      });
+      expect(after).toMatchObject({ answeredAt: null, testimony: null });
+      expect(after.status).not.toBe('ANSWERED');
+      // L'engagement de l'intercesseur n'a pas été clos
+      expect(
+        await prisma.intercessorCommitment.count({
+          where: { requestId: req, status: 'ACTIVE' },
+        }),
+      ).toBe(1);
+
+      const ok = await send().expect(200);
+      expect(ok.body.status).toBe('ANSWERED');
+      expect(ok.body.testimony).toMatchObject({ status: 'APPROVED' });
+    });
 
     it('ville facultative : enregistrée, puis montrée à l’accueil, dans « Voir tout », aux intercesseurs et au Super Admin', async () => {
       const res = await answer('c1', { city: '  Abidjan  ', anonymous: true });
