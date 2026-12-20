@@ -789,6 +789,10 @@ describe('Serviteurs (e2e)', () => {
         .expect(200);
       expect(admin.body.photoUrl).toContain('/api/v1/files/');
       expect(admin.body.user.avatar).toBeUndefined();
+      expect(admin.body.kyc).toMatchObject({
+        idType: 'CNI',
+        idTypeLabel: 'Carte nationale d’identité',
+      });
 
       // Selfie retiré : plus de photo
       await api()

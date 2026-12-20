@@ -753,6 +753,12 @@ export const EN_MESSAGES: Record<string, string> = {
   'Votre identité est déjà vérifiée.': 'Your identity is already verified.',
   'Ajoutez votre selfie.': 'Add your selfie.',
 
+  // ── Villes (listes déroulantes, Super Admin) ──
+  'Indiquez le nom de la ville.': 'Enter the city name.',
+  'Ville introuvable.': 'City not found.',
+  'Cette ville existe déjà.': 'This city already exists.',
+  'Pays introuvable.': 'Country not found.',
+
   // ── Serviteurs de Dieu ──
   'Vous avez déjà un profil de serviteur.':
     'You already have a servant profile.',

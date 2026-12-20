@@ -26,6 +26,7 @@ import {
   SELFIE_URL_TTL_SECONDS,
 } from '../../common/kyc/selfie';
 import { OfferingNotifier } from '../../payments/offering-notifier';
+import { idTypeLabel } from '../../common/kyc/id-types';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../../storage/storage.service';
 import { PrayerCrypto } from '../prayer-crypto';
@@ -266,6 +267,7 @@ export class IntercessorKycService {
         status: r.status,
         fullName: r.fullName,
         idType: r.idType,
+        idTypeLabel: idTypeLabel(r.idType),
         submittedAt: r.submittedAt,
         reviewedAt: r.reviewedAt,
         intercessor: {
@@ -312,6 +314,7 @@ export class IntercessorKycService {
       status: k.status,
       fullName: k.fullName,
       idType: k.idType,
+      idTypeLabel: idTypeLabel(k.idType),
       idNumber: this.crypto.decryptKycNumber(k.intercessorId, k.idNumberEnc),
       selfieUrl: k.selfie
         ? await this.storage.signedUrl(

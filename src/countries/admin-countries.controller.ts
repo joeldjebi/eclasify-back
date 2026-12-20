@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -13,7 +14,9 @@ import {
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
 import { SuperAdmin } from '../common/decorators/super-admin.decorator';
+import { CitiesService } from './cities.service';
 import { CountriesService } from './countries.service';
+import { CreateCityDto, UpdateCityDto } from './dto/city.dto';
 import { CreateCountryDto } from './dto/create-country.dto';
 import { CreatePaymentMethodDto } from './dto/create-payment-method.dto';
 import { UpdateCountryDto } from './dto/update-country.dto';
@@ -25,7 +28,10 @@ import { UpdatePaymentMethodDto } from './dto/update-payment-method.dto';
 @SuperAdmin()
 @Controller('admin/countries')
 export class AdminCountriesController {
-  constructor(private readonly countries: CountriesService) {}
+  constructor(
+    private readonly countries: CountriesService,
+    private readonly cities: CitiesService,
+  ) {}
 
   /** Tous les pays, actifs ou non. */
   @Get()
@@ -70,5 +76,38 @@ export class AdminCountriesController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.countries.updatePaymentMethod(id, methodId, dto, user.id);
+  }
+
+  /** Villes d'un pays, actives ou non. */
+  @Get(':id/cities')
+  listCities(@Param('id', ParseUUIDPipe) id: string) {
+    return this.cities.listAll(id);
+  }
+
+  @Post(':id/cities')
+  addCity(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateCityDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.cities.create(id, dto, user.id);
+  }
+
+  /** Renommer, réordonner, retirer (isActive: false) ou remettre une ville. */
+  @Patch(':id/cities/:cityId')
+  updateCity(
+    @Param('cityId', ParseUUIDPipe) cityId: string,
+    @Body() dto: UpdateCityDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.cities.update(cityId, dto, user.id);
+  }
+
+  @Delete(':id/cities/:cityId')
+  removeCity(
+    @Param('cityId', ParseUUIDPipe) cityId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.cities.remove(cityId, user.id);
   }
 }

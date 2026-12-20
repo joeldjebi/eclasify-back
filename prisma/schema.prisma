@@ -77,8 +77,27 @@ model Country {
   prayerRequests PrayerRequest[]
   intercessors   IntercessorProfile[]
   servants       ServantProfile[]
+  cities         City[]
 
   @@map("countries")
+}
+
+// Villes d'un pays (gérées par le Super Admin) : listes déroulantes « Ville » des formulaires.
+// Les profils gardent le nom choisi (texte) : une ville renommée ou retirée ne casse rien.
+model City {
+  id        String   @id @default(uuid()) @db.Uuid
+  countryId String   @map("country_id") @db.Uuid
+  name      String   @db.VarChar(60)
+  sortOrder Int      @default(100) @map("sort_order") // plus petit = plus haut dans la liste
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  country Country @relation(fields: [countryId], references: [id], onDelete: Cascade)
+
+  @@unique([countryId, name])
+  @@index([countryId, isActive, sortOrder])
+  @@map("cities")
 }
 
 // Qui paie les frais de service : le fidèle (prix + FA) ou le ministère (prix − FA pour la branche)

@@ -14,6 +14,7 @@ import {
   VerificationStatus,
 } from '../generated/prisma/client';
 import { PrayerCrypto } from '../prayer/prayer-crypto';
+import { idTypeLabel } from '../common/kyc/id-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushNotifyService } from '../push/push-notify.service';
 import { StorageService } from '../storage/storage.service';
@@ -213,6 +214,7 @@ export class AdminServantsService {
             status: k.status,
             fullName: k.fullName,
             idType: k.idType,
+            idTypeLabel: idTypeLabel(k.idType),
             idNumber: this.crypto.decryptServantKycNumber(p.id, k.idNumberEnc),
             selfieUrl: k.selfie
               ? await this.storage.signedUrl(
