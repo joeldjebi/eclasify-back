@@ -49,13 +49,16 @@ export interface SpokenSentence {
   text: string;
 }
 
+/** Un texte qui se prononce : au moins une lettre ou un chiffre (« » », « … » seuls ne se lisent pas). */
+export const isSpeakable = (text: string) => /[\p{L}\p{N}]/u.test(text);
+
 /**
  * Sous-titres traduits → phrases entières (une voix lit mal des morceaux de 84 caractères :
- * intonation coupée au milieu des phrases). Textes vides écartés.
+ * intonation coupée au milieu des phrases). Textes vides ou sans aucun mot écartés.
  */
 export function sentencesFromCues(cues: Cue[]): SpokenSentence[] {
   const sorted = [...cues]
-    .filter((c) => c.text.trim() && c.end > c.start)
+    .filter((c) => isSpeakable(c.text) && c.end > c.start)
     .sort((a, b) => a.start - b.start);
   return groupSentences(sorted)
     .map((g) => ({
@@ -67,7 +70,7 @@ export function sentencesFromCues(cues: Cue[]): SpokenSentence[] {
         .replace(/\s+/g, ' ')
         .trim(),
     }))
-    .filter((s) => s.text);
+    .filter((s) => isSpeakable(s.text));
 }
 
 /** Accélération maximale d'une phrase trop longue pour sa place (au-delà, la voix devient pressée). */

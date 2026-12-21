@@ -18,6 +18,7 @@ Avec --check : 0 si le modèle se charge, 3 sinon.
 """
 import json
 import os
+import re
 import sys
 import tempfile
 
@@ -99,10 +100,19 @@ def main():
     try:
         for i, text in enumerate(texts):
             text = text.strip()
-            if not text:
+            # Rien à prononcer : vide, ou ponctuation seule (« » », « … »)
+            if not re.search(r"[^\W_]", text):
                 items.append({"file": None, "seconds": 0})
                 continue
-            samples, rate = kokoro.create(text, voice=voice, speed=speed, lang=lang)
+            try:
+                samples, rate = kokoro.create(text, voice=voice, speed=speed, lang=lang)
+            except Exception as error:  # noqa: BLE001
+                # Ponctuation seule (« » ») : rien à prononcer, la phrase est passée
+                message = str(error)
+                if "no phonemes" in message or "Nothing to synthesize" in message or "at least one array" in message:
+                    items.append({"file": None, "seconds": 0})
+                    continue
+                raise
             if rate != SAMPLE_RATE:
                 raise RuntimeError(f"fréquence inattendue : {rate}")
             pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assemble, TTS_SAMPLE_RATE } from './ai-voice';
 import {
+  isSpeakable,
   MAX_TEMPO,
   MIN_GAP_SEC,
   placeClips,
@@ -49,6 +50,21 @@ describe('sous-titres → phrases à lire', () => {
       },
       { start: 6, end: 8, text: 'God has not forgotten your name!' },
     ]);
+  });
+
+  it('écarte un sous-titre sans aucun mot (« » » seul), qui ne se prononce pas', () => {
+    const out = sentencesFromCues([
+      { start: 1, end: 3, text: '“Do you love me?”' },
+      { start: 3, end: 4, text: '»' },
+      { start: 5, end: 6, text: '…' },
+      { start: 6, end: 8, text: 'Feed my sheep.' },
+    ]);
+    expect(out.map((s) => s.text)).toEqual([
+      '“Do you love me?”',
+      'Feed my sheep.',
+    ]);
+    expect(isSpeakable('»')).toBe(false);
+    expect(isSpeakable('Amen 7')).toBe(true);
   });
 
   it('écarte les textes vides et remet les sous-titres dans l’ordre', () => {
