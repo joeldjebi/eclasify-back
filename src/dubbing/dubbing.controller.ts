@@ -61,7 +61,8 @@ export class DubbingController {
 
   /**
    * Doublage automatique : une voix de synthèse (male, female) lit les sous-titres de la langue.
-   * Relance possible (autre voix, sous-titres corrigés) ; jamais publié avant écoute.
+   * Relance possible (autre voix, sous-titres corrigés) ; publié dès qu'il est prêt, ou après
+   * écoute si DUBBING_AI_AUTO_PUBLISH=false.
    */
   @Post(':lang/auto')
   @HttpCode(200)

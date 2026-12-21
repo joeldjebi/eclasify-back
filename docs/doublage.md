@@ -110,8 +110,9 @@ fois ; les enregistrements de doublage sont des médias à part, supprimés auss
 ## Doublage automatique (voix de synthèse)
 
 Décidé avec l'utilisateur : voix **générique** (homme ou femme, jamais clonée), choisie par l'église,
-déclenchée **message par message**, **jamais publiée sans écoute** de l'église, mention « Doublage
-automatique » chez les fidèles. Gratuit : tout tourne sur le serveur, rien n'est envoyé à un service.
+déclenchée **message par message**, mention « Doublage automatique » chez les fidèles. **Publiée dès
+qu'elle est prête** (décision du 2026-12-21, `DUBBING_AI_AUTO_PUBLISH=true` par défaut) ; avec
+`DUBBING_AI_AUTO_PUBLISH=false`, l'église doit l'écouter puis la publier (`{ listened: true }`). Gratuit : tout tourne sur le serveur, rien n'est envoyé à un service.
 
 ### Flux côté église
 
@@ -119,12 +120,14 @@ automatique » chez les fidèles. Gratuit : tout tourne sur le serveur, rien n'e
    non) : la voix lit exactement ce texte. Une église qui corrige la traduction dans l'éditeur de
    sous-titres corrige donc aussi le doublage (après relance).
 2. `POST /api/v1/teachings/:id/dubs/:lang/auto` `{ voice: "male" | "female" }` → piste `AI` en
-   `PROCESSING`, `published: false`. Relance possible (autre voix, sous-titres corrigés) : la piste
-   repasse non publiée jusqu'à la nouvelle écoute. 409 si une voix enregistrée par l'église existe
+   `PROCESSING`, publiée dès qu'elle est prête (`published: true`, le catalogue ne montre que les
+   pistes `READY`). Relance possible (autre voix, sous-titres corrigés). 409 si une voix enregistrée par l'église existe
    déjà pour cette langue (jamais écrasée), 400 si les sous-titres ne sont pas prêts.
-3. Prête : l'église écoute `previewUrl`, puis `POST …/:lang/publish` `{ listened: true }` (400 sans
-   `listened`). `PATCH` (calage) est refusé pour une voix de synthèse.
-4. `GET …/dubs` : `auto = { enabled, voices, language, subtitlesReady }` ; chaque piste porte
+3. Prête : visible des fidèles ; l'église peut l'écouter (`previewUrl`) et la retirer
+   (`…/unpublish`). Si `DUBBING_AI_AUTO_PUBLISH=false` : publiée seulement par
+   `POST …/:lang/publish` `{ listened: true }` (400 sans `listened`). `PATCH` (calage) est refusé
+   pour une voix de synthèse.
+4. `GET …/dubs` : `auto = { enabled, autoPublish, voices, language, subtitlesReady }` ; chaque piste porte
    `voice`, `fastShare` (part de phrases accélérées, 0 à 1) et `outdated` (sous-titres modifiés
    depuis ce doublage : à relancer pour entendre la correction).
 

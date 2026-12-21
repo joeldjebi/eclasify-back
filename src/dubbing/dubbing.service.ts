@@ -92,6 +92,11 @@ export class DubbingService
     @Inject(AI_VOICE_ENGINE) private readonly aiVoice: AiVoiceEngine,
   ) {}
 
+  /** Doublage automatique publié dès qu'il est prêt (décidé le 2026-12-21), sans écoute préalable. */
+  private get aiAutoPublish(): boolean {
+    return this.config.get('DUBBING_AI_AUTO_PUBLISH', { infer: true });
+  }
+
   /** Doublage automatique possible : doublage actif, DUBBING_AI_ENABLED et voix de synthèse installée. */
   async aiEnabled(): Promise<boolean> {
     return (
@@ -532,6 +537,8 @@ export class DubbingService
       /** Doublage automatique : voix proposées et sous-titres de la langue cible prêts (il les lit) */
       auto: {
         enabled: await this.aiEnabled(),
+        /** Publié dès qu'il est prêt ; false : l'église doit l'écouter puis le publier */
+        autoPublish: this.aiAutoPublish,
         voices: AI_VOICES,
         language: target,
         subtitlesReady: subtitlesUpdatedAt.has(target),
@@ -687,7 +694,8 @@ export class DubbingService
 
   /**
    * Lance (ou relance) le doublage automatique d'une langue : une voix de synthèse lit les sous-titres
-   * de cette langue. La piste n'est jamais publiée d'office : l'église l'écoute puis la publie.
+   * de cette langue. Publiée dès qu'elle est prête (DUBBING_AI_AUTO_PUBLISH, défaut) ; sinon l'église
+   * l'écoute puis la publie.
    */
   async generateAuto(
     userId: string,
@@ -750,8 +758,9 @@ export class DubbingService
       sourceMediaId: null,
       status: DubStatus.PROCESSING,
       error: null,
-      // Jamais publié sans écoute de l'église ; une nouvelle version retire l'ancienne
-      published: false,
+      // Publiée dès qu'elle est prête (le catalogue ne montre que les pistes READY), sauf si
+      // l'écoute de l'église est exigée : une nouvelle version retire alors l'ancienne
+      published: this.aiAutoPublish,
       offsetMs: 0,
       durationSec: null,
       attempts: 0,
@@ -835,8 +844,13 @@ export class DubbingService
         'Cette piste n’est pas prête : relancez son traitement avant de la publier.',
       );
     }
-    // Jamais publié sans écoute de l'église : l'écran ne le propose qu'après l'écoute
-    if (published && track.source === DUB_SOURCE_AI && !listened) {
+    // Écoute exigée seulement si la publication automatique est coupée
+    if (
+      published &&
+      track.source === DUB_SOURCE_AI &&
+      !this.aiAutoPublish &&
+      !listened
+    ) {
       throw new BadRequestException(
         'Écoutez le doublage automatique avant de le publier.',
       );

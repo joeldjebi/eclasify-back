@@ -534,6 +534,10 @@ class EnvironmentVariables {
   @Max(64)
   KOKORO_THREADS: number = 4;
 
+  /** Doublage automatique publié dès qu'il est prêt ; false : l'église doit l'écouter puis le publier */
+  @IsBoolean()
+  DUBBING_AI_AUTO_PUBLISH: boolean = true;
+
   /** Volume du son d'origine sous la voix doublée, de 0 (voix seule) à 0,5 ; 0,12 = fond discret */
   @IsNumber()
   @Min(0)
@@ -681,6 +685,10 @@ export function validateEnv(config: Record<string, unknown>): Env {
   }
   if (typeof cleaned.DUBBING_ENABLED === 'string') {
     cleaned.DUBBING_ENABLED = cleaned.DUBBING_ENABLED === 'true';
+  }
+  if (typeof cleaned.DUBBING_AI_AUTO_PUBLISH === 'string') {
+    cleaned.DUBBING_AI_AUTO_PUBLISH =
+      cleaned.DUBBING_AI_AUTO_PUBLISH === 'true';
   }
   if (typeof cleaned.DUBBING_AI_ENABLED === 'string') {
     cleaned.DUBBING_AI_ENABLED = cleaned.DUBBING_AI_ENABLED === 'true';

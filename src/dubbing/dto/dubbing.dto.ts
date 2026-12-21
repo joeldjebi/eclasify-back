@@ -38,7 +38,7 @@ export class AutoDubDto {
 }
 
 export class PublishDubDto {
-  /** Doublage automatique : l'église confirme l'avoir écouté (obligatoire pour le publier) */
+  /** Doublage automatique : l'église confirme l'avoir écouté (exigé si DUBBING_AI_AUTO_PUBLISH=false) */
   @IsOptional()
   @IsBoolean()
   listened?: boolean;

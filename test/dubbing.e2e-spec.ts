@@ -375,6 +375,7 @@ describe('Doublage humain (e2e, ffmpeg réel)', () => {
       mediaDurationSec: 14,
       auto: {
         enabled: true,
+        autoPublish: true,
         voices: ['male', 'female'],
         language: 'en',
         subtitlesReady: false,
@@ -956,7 +957,7 @@ describe('Doublage humain (e2e, ffmpeg réel)', () => {
       );
     });
 
-    it('lit les sous-titres traduits, jamais publié avant écoute, puis publié et lisible', async () => {
+    it('lit les sous-titres traduits, publié dès qu’il est prêt, lisible', async () => {
       await prisma.subtitleTrack.create({
         data: {
           mediaId: mediaV,
@@ -982,9 +983,14 @@ describe('Doublage humain (e2e, ffmpeg réel)', () => {
           source: 'AI',
           voice: 'male',
           status: 'PROCESSING',
-          published: false,
+          published: true,
         }),
       ]);
+      // En cours : pas encore pour les fidèles (le catalogue ne montre que les pistes prêtes)
+      expect(
+        (await api().get(`/api/v1/catalog/teachings/${teachingV}`).expect(200))
+          .body.audioTracks,
+      ).toHaveLength(1);
       await auto('female').expect(409); // déjà en cours
       await settle();
 
@@ -1001,38 +1007,28 @@ describe('Doublage humain (e2e, ffmpeg réel)', () => {
         voice: 'male',
         status: 'READY',
         error: null,
-        published: false,
+        published: true,
         outdated: false,
       });
       expect(ready.fastShare).toBeGreaterThan(0); // la dernière phrase a dû accélérer
       expect(ready.previewUrl).toMatch(/\/en-video\/master\.m3u8$/);
 
-      // Pas encore pour les fidèles
-      let detail = (
-        await api().get(`/api/v1/catalog/teachings/${teachingV}`).expect(200)
-      ).body;
-      expect(detail.audioTracks).toHaveLength(1);
-
-      // Pas de calage pour une voix de synthèse ; publication seulement après écoute
+      // Pas de calage pour une voix de synthèse ; retirer puis republier sans écoute exigée
       await api()
         .patch(dubs(teachingV, '/en'))
         .set(bearer(pastor))
         .send({ offsetMs: 500 })
         .expect(400);
-      const refused = await api()
-        .post(dubs(teachingV, '/en/publish'))
+      await api()
+        .post(dubs(teachingV, '/en/unpublish'))
         .set(bearer(pastor))
-        .expect(400);
-      expect(refused.body.message).toBe(
-        'Écoutez le doublage automatique avant de le publier.',
-      );
+        .expect(200);
       await api()
         .post(dubs(teachingV, '/en/publish'))
         .set(bearer(pastor))
-        .send({ listened: true })
         .expect(200);
 
-      detail = (
+      const detail = (
         await api().get(`/api/v1/catalog/teachings/${teachingV}`).expect(200)
       ).body;
       expect(detail.audioTracks).toHaveLength(2);
@@ -1053,7 +1049,15 @@ describe('Doublage humain (e2e, ffmpeg réel)', () => {
       expect(Math.abs(Number(probe.format.duration) - 14)).toBeLessThan(0.6);
     });
 
-    it('sous-titres corrigés : piste signalée « outdated », relance avec une autre voix', async () => {
+    it('sous-titres corrigés : « outdated », relance ; écoute exigée si la publication automatique est coupée', async () => {
+      // DUBBING_AI_AUTO_PUBLISH=false
+      const autoPublish = jest
+        .spyOn(
+          service as unknown as { aiAutoPublish: boolean },
+          'aiAutoPublish',
+          'get',
+        )
+        .mockReturnValue(false);
       await prisma.subtitleTrack.update({
         where: { mediaId_language: { mediaId: mediaV, language: 'en' } },
         data: { source: 'EDITED', cues: cues.slice(0, 3), cuesCount: 3 },
@@ -1083,6 +1087,20 @@ describe('Doublage humain (e2e, ffmpeg réel)', () => {
         lang: 'en-us',
         voices: [['af_bella', 1]],
       });
+      expect(after.published).toBe(false);
+      const refused = await api()
+        .post(dubs(teachingV, '/en/publish'))
+        .set(bearer(pastor))
+        .expect(400);
+      expect(refused.body.message).toBe(
+        'Écoutez le doublage automatique avant de le publier.',
+      );
+      await api()
+        .post(dubs(teachingV, '/en/publish'))
+        .set(bearer(pastor))
+        .send({ listened: true })
+        .expect(200);
+      autoPublish.mockRestore();
     });
 
     it('une voix enregistrée par l’église n’est jamais écrasée par la voix de synthèse', async () => {
