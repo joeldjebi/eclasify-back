@@ -24,6 +24,7 @@ import {
   MediaKind,
   MediaStatus,
   Prisma,
+  TeachingStatus,
 } from '../generated/prisma/client';
 import { StoredVariant } from '../media/hls/hls-encoder';
 import { HlsPlaylistService } from '../media/hls/hls-playlist.service';
@@ -54,6 +55,7 @@ import {
 const TICK_MS = 30_000;
 export const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 5 * 60_000;
+const AUTO_SCAN_BATCH = 20;
 
 /** Langue de l'URL : fr ou en, sinon 404. */
 export function parseDubLanguage(lang: string): DubLanguage {
@@ -70,8 +72,8 @@ const LANGUAGE_NAMES: Record<DubLanguage, string> = {
 
 /**
  * Doublage d'un message dans l'autre langue (fr ↔ en). Humain : l'église fournit une piste audio
- * (voix de l'interprète). Automatique : une voix de synthèse lit les sous-titres traduits, et la
- * piste n'est publiée qu'après écoute par l'église. File de tâches persistée dans DubTrack (une à
+ * (voix de l'interprète). Automatique : une voix de synthèse lit les sous-titres traduits, lancée
+ * d'office pour chaque message (scanAuto) ou par l'église, publiée dès qu'elle est prête. File de tâches persistée dans DubTrack (une à
  * la fois, reprise après redémarrage), calage et normalisation de la voix, encodage HLS audio.
  */
 @Injectable()
@@ -135,10 +137,90 @@ export class DubbingService
 
   private async tick() {
     try {
+      await this.scanAuto();
       await this.runPending();
     } catch (error) {
       this.logger.warn(`Doublage : cycle reporté (${String(error)}).`);
     }
+  }
+
+  // ── Doublage d'office ──
+
+  /**
+   * Met en file le doublage automatique des messages publiés dont les sous-titres traduits sont prêts
+   * (DUBBING_AI_AUTO, voix DUBBING_AI_AUTO_VOICE). Une seule fois par média (autoDubAt) : une piste
+   * supprimée par l'église n'est pas recréée, une voix enregistrée n'est jamais remplacée.
+   * `only` : limite aux médias donnés (tests).
+   */
+  async scanAuto(only?: string[]): Promise<number> {
+    if (!this.config.get('DUBBING_AI_AUTO', { infer: true })) return 0;
+    if (!(await this.aiEnabled())) return 0;
+    const voice = this.config.get('DUBBING_AI_AUTO_VOICE', { infer: true });
+    let queued = 0;
+    for (const [original, target] of [
+      ['fr', 'en'],
+      ['en', 'fr'],
+    ] as const) {
+      const media = await this.prisma.mediaFile.findMany({
+        where: {
+          autoDubAt: null,
+          ...(only ? { id: { in: only } } : {}),
+          kind: { in: [MediaKind.AUDIO, MediaKind.VIDEO] },
+          status: MediaStatus.READY,
+          hlsStatus: HlsStatus.READY,
+          durationSec: { not: null },
+          forTestimony: false,
+          forDubbing: false,
+          teachingsMedia: {
+            some: {
+              status: TeachingStatus.PUBLISHED,
+              language: { startsWith: original, mode: 'insensitive' },
+            },
+          },
+          subtitleTracks: { some: { language: target, cuesCount: { gt: 0 } } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: AUTO_SCAN_BATCH,
+        select: { id: true, dubTracks: { select: { language: true } } },
+      });
+      for (const m of media) {
+        const now = new Date();
+        const exists = m.dubTracks.some((d) => d.language === target);
+        try {
+          await this.prisma.$transaction([
+            this.prisma.mediaFile.update({
+              where: { id: m.id },
+              data: { autoDubAt: now },
+            }),
+            ...(exists
+              ? []
+              : [
+                  this.prisma.dubTrack.create({
+                    data: {
+                      mediaId: m.id,
+                      language: target,
+                      source: DUB_SOURCE_AI,
+                      voice,
+                      status: DubStatus.PROCESSING,
+                      published: this.aiAutoPublish,
+                      runAfter: now,
+                    },
+                  }),
+                ]),
+          ]);
+          if (!exists) queued += 1;
+        } catch {
+          // piste créée entre-temps par l'église : elle prime
+          await this.prisma.mediaFile
+            .update({ where: { id: m.id }, data: { autoDubAt: now } })
+            .catch(() => undefined);
+        }
+      }
+    }
+    if (queued > 0) {
+      this.logger.log(`Doublage automatique : ${queued} message(s) en file.`);
+    }
+    return queued;
   }
 
   // ── File de tâches ──

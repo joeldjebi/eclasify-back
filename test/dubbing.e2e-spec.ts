@@ -1124,6 +1124,99 @@ describe('Doublage humain (e2e, ffmpeg réel)', () => {
     });
   });
 
+  describe('doublage d’office des nouveaux messages', () => {
+    const cues = [
+      { start: 0.5, end: 3, text: 'God has not forgotten your name.' },
+      { start: 5, end: 8, text: 'Lift up your eyes.' },
+    ];
+    const enTrack = () =>
+      prisma.dubTrack.findUnique({
+        where: { mediaId_language: { mediaId: mediaV, language: 'en' } },
+      });
+
+    it('sous-titres traduits prêts : doublé une seule fois, voix d’homme, publié', async () => {
+      // Pas encore de sous-titres anglais : rien
+      expect(await service.scanAuto([mediaV])).toBe(0);
+      await prisma.subtitleTrack.create({
+        data: {
+          mediaId: mediaV,
+          language: 'en',
+          source: 'TRANSLATION',
+          translated: true,
+          published: true,
+          cues,
+          cuesCount: cues.length,
+        },
+      });
+      // Brouillon : attend la publication
+      await prisma.teaching.update({
+        where: { id: teachingV },
+        data: { status: 'DRAFT' },
+      });
+      expect(await service.scanAuto([mediaV])).toBe(0);
+      await prisma.teaching.update({
+        where: { id: teachingV },
+        data: { status: 'PUBLISHED' },
+      });
+
+      expect(await service.scanAuto([mediaV])).toBe(1);
+      expect(await enTrack()).toEqual(
+        expect.objectContaining({
+          source: 'AI',
+          voice: 'male',
+          status: 'PROCESSING',
+          published: true,
+        }),
+      );
+      expect(await service.scanAuto([mediaV])).toBe(0);
+      await settle();
+      expect((await enTrack())?.status).toBe('READY');
+      const catalog = await api()
+        .get(`/api/v1/catalog/teachings/${teachingV}`)
+        .expect(200);
+      expect(catalog.body.audioTracks).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ language: 'en', automatic: true }),
+        ]),
+      );
+
+      // Supprimé par l'église : jamais recréé
+      await api()
+        .delete(dubs(teachingV, '/en'))
+        .set(bearer(pastor))
+        .expect(200);
+      expect(await service.scanAuto([mediaV])).toBe(0);
+      expect(await enTrack()).toBeNull();
+    });
+
+    it('une voix enregistrée existante n’est pas remplacée', async () => {
+      await prisma.mediaFile.update({
+        where: { id: mediaV },
+        data: { autoDubAt: null },
+      });
+      await prisma.dubTrack.create({
+        data: {
+          mediaId: mediaV,
+          language: 'en',
+          source: 'HUMAN',
+          status: 'FAILED',
+        },
+      });
+      expect(await service.scanAuto([mediaV])).toBe(0);
+      expect((await enTrack())?.source).toBe('HUMAN');
+      expect(
+        (await prisma.mediaFile.findUniqueOrThrow({ where: { id: mediaV } }))
+          .autoDubAt,
+      ).not.toBeNull();
+      await prisma.dubTrack.deleteMany({ where: { mediaId: mediaV } });
+      await prisma.subtitleTrack.deleteMany({ where: { mediaId: mediaV } });
+      await prisma.mediaFile.update({
+        where: { id: mediaV },
+        data: { autoDubAt: null },
+      });
+    });
+  });
+
   describe('audio seul et suppression du média', () => {
     it('doublage d’un audio : master audio de la langue, lisible', async () => {
       const voice = await uploadVoice(files.voice);

@@ -110,9 +110,19 @@ fois ; les enregistrements de doublage sont des médias à part, supprimés auss
 ## Doublage automatique (voix de synthèse)
 
 Décidé avec l'utilisateur : voix **générique** (homme ou femme, jamais clonée), choisie par l'église,
-déclenchée **message par message**, mention « Doublage automatique » chez les fidèles. **Publiée dès
+déclenchée **d'office pour chaque message** (décision du 2026-12-21, voir « Doublage d'office ») ou
+message par message par l'église, mention « Doublage automatique » chez les fidèles. **Publiée dès
 qu'elle est prête** (décision du 2026-12-21, `DUBBING_AI_AUTO_PUBLISH=true` par défaut) ; avec
 `DUBBING_AI_AUTO_PUBLISH=false`, l'église doit l'écouter puis la publier (`{ listened: true }`). Gratuit : tout tourne sur le serveur, rien n'est envoyé à un service.
+
+### Doublage d'office
+
+Toutes les 30 s, `scanAuto()` met en file le doublage des messages **publiés** (fr ↔ en, audio ou
+vidéo, HLS prêt) dont les sous-titres de l'autre langue sont prêts, avec la voix
+`DUBBING_AI_AUTO_VOICE` (`male` par défaut), publié dès qu'il est prêt. `media_files.auto_dub_at`
+marque le média : **une seule fois** par média, une piste supprimée par l'église n'est pas recréée
+et une voix enregistrée par l'église n'est jamais remplacée. Un brouillon est doublé à sa
+publication. `DUBBING_AI_AUTO=false` coupe le doublage d'office (l'église lance alors elle-même).
 
 ### Flux côté église
 

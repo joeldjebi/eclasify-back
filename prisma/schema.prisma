@@ -615,6 +615,8 @@ model MediaFile {
   forDubbing         Boolean    @default(false) @map("for_dubbing")
   // Doublage : variantes vidéo sans son (copie du flux image des variantes HLS, créées une seule fois), dossier silent/ du hlsPrefix
   silentVariants     Json?      @map("silent_variants")
+  // Doublage automatique mis en file d'office (une seule fois : une piste supprimée par l'église n'est pas recréée)
+  autoDubAt          DateTime?  @map("auto_dub_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

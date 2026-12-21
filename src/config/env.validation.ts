@@ -538,6 +538,17 @@ class EnvironmentVariables {
   @IsBoolean()
   DUBBING_AI_AUTO_PUBLISH: boolean = true;
 
+  /**
+   * Chaque message est doublé d'office dans l'autre langue dès que ses sous-titres traduits sont
+   * prêts (décidé le 2026-12-21) ; false : seulement à la demande de l'église
+   */
+  @IsBoolean()
+  DUBBING_AI_AUTO: boolean = true;
+
+  /** Voix du doublage lancé d'office : male ou female */
+  @IsIn(['male', 'female'])
+  DUBBING_AI_AUTO_VOICE: 'male' | 'female' = 'male';
+
   /** Volume du son d'origine sous la voix doublée, de 0 (voix seule) à 0,5 ; 0,12 = fond discret */
   @IsNumber()
   @Min(0)
@@ -689,6 +700,9 @@ export function validateEnv(config: Record<string, unknown>): Env {
   if (typeof cleaned.DUBBING_AI_AUTO_PUBLISH === 'string') {
     cleaned.DUBBING_AI_AUTO_PUBLISH =
       cleaned.DUBBING_AI_AUTO_PUBLISH === 'true';
+  }
+  if (typeof cleaned.DUBBING_AI_AUTO === 'string') {
+    cleaned.DUBBING_AI_AUTO = cleaned.DUBBING_AI_AUTO === 'true';
   }
   if (typeof cleaned.DUBBING_AI_ENABLED === 'string') {
     cleaned.DUBBING_AI_ENABLED = cleaned.DUBBING_AI_ENABLED === 'true';
