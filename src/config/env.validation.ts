@@ -469,6 +469,23 @@ class EnvironmentVariables {
   @IsString()
   SUBTITLES_TRANSLATION_MODEL: string = 'claude-opus-5-5';
 
+  /**
+   * Traducteur des sous-titres : `auto` (Claude si ANTHROPIC_API_KEY, sinon le traducteur local
+   * gratuit), `claude`, `local` (Argos Translate sur le serveur) ou `none` (langue parlée seulement).
+   */
+  @IsIn(['auto', 'claude', 'local', 'none'])
+  SUBTITLES_TRANSLATOR: 'auto' | 'claude' | 'local' | 'none' = 'auto';
+
+  /** Python de l'environnement où Argos Translate est installé (ex : /opt/argos/bin/python) */
+  @IsOptional()
+  @IsString()
+  ARGOS_PYTHON?: string;
+
+  /** Dossier des modèles Argos (fr→en, en→fr), ex : /opt/argos/packages */
+  @IsOptional()
+  @IsString()
+  ARGOS_PACKAGES_DIR?: string;
+
   /** Génération automatique : seulement les médias créés depuis N jours (0 = tous, rattrapage de l'existant) */
   @IsInt()
   @Min(0)

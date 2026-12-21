@@ -1,7 +1,8 @@
 # Sous-titres automatiques (français / anglais)
 
-Transcription de la parole **sur notre serveur** (whisper.cpp), traduction vers l'autre langue par l'API Claude
-(`@anthropic-ai/sdk`), pistes de sous-titres par (message, langue), relecture et publication par l'église.
+Transcription de la parole **sur notre serveur** (whisper.cpp), traduction vers l'autre langue **gratuite, sur notre
+serveur** (modèles Argos Translate / OPUS-MT lancés avec CTranslate2, voir plus bas) ou, si une clé est fournie, par l'API
+Claude (`@anthropic-ai/sdk`). Pistes de sous-titres par (message, langue), relecture et publication par l'église.
 Le doublage viendra plus tard : les sous-titres sont des pistes par langue (`SubtitleTrack`), un doublage aura ses
 propres pistes audio par langue, sans toucher à celles-ci.
 
@@ -19,14 +20,21 @@ propres pistes audio par langue, sans toucher à celles-ci.
 3. **Transcription** : ffmpeg extrait un WAV 16 kHz mono temporaire, `whisper-cli -l <langue du message> -oj`, le JSON
    est converti en lignes `{start, end, text}` (secondes ; segments vides ou `[BLANK_AUDIO]` écartés, textes de plus de
    200 caractères coupés, pas de chevauchement). Fichiers temporaires supprimés dans tous les cas.
-4. **Traduction** (fr vers en, ou en vers fr) : modèle `claude-opus-5-5`, `output_config.effort: "low"`, sortie
+4. **Traduction locale (par défaut, gratuite)** : `SUBTITLES_TRANSLATOR=auto` sans clé Claude, ou `local`. Les
+   sous-titres sont regroupés en phrases entières (ponctuation forte, 6 morceaux ou 450 caractères au plus), traduits par
+   `scripts/subtitles/argos_translate.py` (Python isolé `-I`, `nice -n 19`, 4 threads, JSON sur l'entrée et la sortie
+   standard), puis chaque traduction est répartie sur les temps des morceaux d'origine selon leur longueur (morceaux
+   réunis s'il y a moins de mots ; jamais de sous-titre vide). Paire de langues absente : échec définitif lisible.
+   Qualité : correcte et naturelle sur les prédications testées (références bibliques, Saint-Esprit, citations), moins
+   fine que Claude ; la relecture par l'église permet de corriger. Ordre de grandeur : une demi-seconde pour 7 phrases.
+   **Traduction par Claude** (si `ANTHROPIC_API_KEY` en mode `auto`, ou `claude`) : modèle `claude-opus-5-5`, `output_config.effort: "low"`, sortie
    structurée (`output_config.format` json_schema : `{ translations: [{ i, text }] }`), lots de 100 lignes avec 4 lignes
    de contexte de chaque côté, vérification stricte (même nombre, mêmes indices, pas de ligne vide) puis un nouvel essai,
    puis échec. Requête `client.beta.messages.create` avec `betas: ["server-side-fallback-2026-07-01"]` et
    `fallbacks: "default"` ; `stop_reason: "refusal"` est géré (un nouvel essai, puis échec lisible). Prompt système fixe
    avec `cache_control` (mis en cache d'un lot à l'autre). Erreurs typées du SDK (`RateLimitError`,
    `APIConnectionError`, `InternalServerError`, `APIError`).
-   Sans `ANTHROPIC_API_KEY`, seule la langue parlée est sous-titrée.
+   `SUBTITLES_TRANSLATOR=none` : seule la langue parlée est sous-titrée.
 5. **Pistes** : une par (média, langue), en base, lignes en JSON `{start,end,text}` (colonne `cues`). Choix : un
    message de 3 h fait environ 3 000 lignes (~300 Ko) ; le VTT est généré à la demande (millisecondes), et l'édition par
    l'église remplace simplement le JSON. Pas de fichier dans le stockage : rien à nettoyer, la suppression du média ou de
@@ -47,7 +55,10 @@ aucune erreur au démarrage, `enabled: false` dans l'état, aucun impact sur le 
 | `WHISPER_BIN` | | Chemin de `whisper-cli` |
 | `WHISPER_MODEL` | | Fichier du modèle ggml |
 | `WHISPER_THREADS` | moitié des cœurs | Threads de whisper (recommandé en production : `12`) |
-| `ANTHROPIC_API_KEY` | | Clé de l'API Claude (traduction) |
+| `SUBTITLES_TRANSLATOR` | `auto` | `auto` (Claude si clé, sinon local), `local`, `claude` ou `none` |
+| `ARGOS_PYTHON` | | Python de l'environnement de traduction locale (`/opt/argos/venv/bin/python`) |
+| `ARGOS_PACKAGES_DIR` | | Dossier des modèles fr→en et en→fr (`/opt/argos/packages`) |
+| `ANTHROPIC_API_KEY` | | Facultatif (payant) : clé de l'API Claude pour traduire à la place du traducteur local |
 | `SUBTITLES_TRANSLATION_MODEL` | `claude-opus-5-5` | Modèle de traduction |
 | `SUBTITLES_AUTO_MAX_AGE_DAYS` | `3` | Ancienneté maximale des messages traités automatiquement (`0` = tous) |
 
@@ -122,7 +133,32 @@ ANTHROPIC_API_KEY=...
 
 Redémarrer l'API. `GET /api/v1/teachings/:id/subtitles` renvoie `enabled: true` quand le binaire et le modèle sont trouvés.
 
+## Installation du traducteur local gratuit (Argos / CTranslate2, sans PyTorch)
+
+Deux modèles d'environ 65 Mo (fr→en et en→fr), deux bibliothèques Python légères. Rien n'est envoyé hors du serveur.
+
+```bash
+sudo apt install -y python3-venv unzip
+sudo mkdir -p /opt/argos/packages && cd /opt/argos
+sudo python3 -m venv venv
+sudo ./venv/bin/pip install --upgrade pip
+sudo ./venv/bin/pip install ctranslate2 sentencepiece
+for p in fr_en en_fr; do
+  sudo curl -fL -o /tmp/$p.argosmodel https://argos-net.com/v1/translate-$p-1_9.argosmodel
+  sudo unzip -q -o /tmp/$p.argosmodel -d /opt/argos/packages && sudo rm /tmp/$p.argosmodel
+done
+sudo chmod -R a+rX /opt/argos
+# Essai (doit afficher une phrase anglaise)
+echo '{"from":"fr","to":"en","texts":["Car Dieu a tant aimé le monde."]}' | \
+  ARGOS_PACKAGES_DIR=/opt/argos/packages /opt/argos/venv/bin/python -I \
+  /home/eclesify/app/api/scripts/subtitles/argos_translate.py
+```
+
+Puis dans le `.env` : `ARGOS_PYTHON=/opt/argos/venv/bin/python` et `ARGOS_PACKAGES_DIR=/opt/argos/packages`.
+
 ## Coût de la traduction
+
+Traducteur local : gratuit (calcul sur le serveur). Le reste de cette section ne concerne que Claude.
 
 Une heure de parole représente environ 9 000 mots, soit 12 000 à 15 000 jetons de texte (français) ; le JSON des
 lots, le contexte voisin et le prompt système (mis en cache) portent l'entrée à environ 30 000 à 40 000 jetons, la

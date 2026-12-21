@@ -202,6 +202,84 @@ export function applyTranslation(cues: Cue[], texts: string[]): Cue[] {
   });
 }
 
+// ── Traduction locale (Argos Translate) : phrases entières, puis répartition sur les temps ──
+
+/** Une phrase ne regroupe pas plus de sous-titres, ni plus de caractères (le traducteur coupe au-delà). */
+export const SENTENCE_MAX_CUES = 6;
+export const SENTENCE_MAX_CHARS = 450;
+
+const SENTENCE_END = /[.!?…:;»"”)]\s*$/;
+
+/**
+ * Regroupe les sous-titres en phrases (fin par une ponctuation forte, ou limites atteintes) : un
+ * traducteur phrase par phrase traduit bien mieux une phrase entière que ses morceaux.
+ * Renvoie les indices de chaque groupe, dans l'ordre.
+ */
+export function groupSentences(cues: Cue[]): number[][] {
+  const groups: number[][] = [];
+  let current: number[] = [];
+  let chars = 0;
+  cues.forEach((cue, i) => {
+    current.push(i);
+    chars += cue.text.length + 1;
+    const next = cues[i + 1];
+    const long =
+      current.length >= SENTENCE_MAX_CUES ||
+      (next !== undefined && chars + next.text.length > SENTENCE_MAX_CHARS);
+    if (!next || SENTENCE_END.test(cue.text) || long) {
+      groups.push(current);
+      current = [];
+      chars = 0;
+    }
+  });
+  return groups;
+}
+
+/**
+ * Traduction d'une phrase → sous-titres sur les temps de ses morceaux d'origine. Les mots traduits sont
+ * répartis selon la longueur des morceaux source ; s'il y a moins de mots que de morceaux, des
+ * morceaux voisins sont réunis (jamais de sous-titre vide).
+ */
+export function distributeSentence(group: Cue[], translated: string): Cue[] {
+  const words = translated.split(/\s+/).filter(Boolean);
+  if (words.length === 0 || group.length === 0) return [];
+  const parts = Math.min(group.length, words.length);
+  // Morceaux source réunis en [parts] blocs consécutifs
+  const blocks: Cue[][] = [];
+  for (let j = 0; j < parts; j++) {
+    const from = Math.floor((j * group.length) / parts);
+    const to = Math.floor(((j + 1) * group.length) / parts);
+    blocks.push(group.slice(from, to));
+  }
+  const weights = blocks.map((b) =>
+    Math.max(
+      1,
+      b.reduce((n, c) => n + c.text.length, 0),
+    ),
+  );
+  const total = weights.reduce((a, b) => a + b, 0);
+  const out: Cue[] = [];
+  let used = 0;
+  let acc = 0;
+  blocks.forEach((block, j) => {
+    acc += weights[j];
+    const left = parts - j - 1;
+    // Au moins un mot par bloc, et assez de mots pour les blocs suivants
+    let until =
+      j === parts - 1 ? words.length : Math.round((acc / total) * words.length);
+    until = Math.max(used + 1, Math.min(until, words.length - left));
+    const text = words.slice(used, until).join(' ');
+    used = until;
+    out.push(
+      ...applyTranslation(
+        [{ start: block[0].start, end: block[block.length - 1].end, text }],
+        [text],
+      ),
+    );
+  });
+  return out;
+}
+
 /** Validation d'une liste de sous-titres envoyée par l'église ; renvoie la liste nettoyée. */
 export function validateCues(
   input: Cue[],
