@@ -3,6 +3,9 @@ import {
   checkTranslation,
   makeBatches,
   parseWhisperJson,
+  isHallucination,
+  splitReadable,
+  READABLE_CHARS,
   presentSubtitles,
   splitText,
   spokenLanguage,
@@ -21,6 +24,54 @@ const whisper = (segments: Array<[number, number, string]>) =>
   });
 
 describe('Sous-titres : règles', () => {
+  describe('inventions de whisper et lisibilité (cas vus en production)', () => {
+    it('écarte les phrases inventées sur la musique ou le silence', () => {
+      for (const t of [
+        'Sous-titrage Société Radio-Canada',
+        "Sous-titrage ST' 501",
+        "Sous-titres réalisés par la communauté d'Amara.org",
+        "Merci d'avoir regardé cette vidéo !",
+        'Abonnez-vous à la chaîne !',
+        'Thank you for watching.',
+        'Subtitles by the Amara.org community',
+        'Merci d’avoir regardé',
+      ]) {
+        expect(isHallucination(t)).toBe(true);
+      }
+      for (const t of [
+        'Le Saint-Esprit veut faire une œuvre nouvelle.',
+        'Merci Seigneur pour ta grâce.',
+        'Regardez ce que dit Jean au chapitre 3.',
+      ]) {
+        expect(isHallucination(t)).toBe(false);
+      }
+      const cues = parseWhisperJson(
+        whisper([
+          [0, 12650, ' Sous-titrage Société Radio-Canada'],
+          [12650, 15000, ' Amen.'],
+        ]),
+      );
+      expect(cues).toEqual([{ start: 12.65, end: 15, text: 'Amen.' }]);
+    });
+
+    it('coupe un long segment en sous-titres lisibles, aux ponctuations', () => {
+      const text =
+        "Tenez, mon ami, toi je ne te connais pas, toi maintenant je te connais pas, c'est la fête, c'est le maman, c'est le voisin d'un côté là, je vais te soutenir, le voisin de derrière là.";
+      const parts = splitReadable(text);
+      expect(parts.length).toBeGreaterThanOrEqual(3);
+      expect(parts.every((p) => p.length <= READABLE_CHARS)).toBe(true);
+      expect(parts.join(' ')).toBe(text);
+      // Coupé après une virgule, pas au milieu d'un groupe de mots
+      expect(parts.slice(0, -1).every((p) => /[,.!?;:]$/.test(p))).toBe(true);
+
+      const cues = parseWhisperJson(whisper([[0, 25940, ` ${text}`]]));
+      expect(cues.length).toBe(parts.length);
+      expect(cues[0].start).toBe(0);
+      expect(cues.at(-1)!.end).toBe(25.94);
+      expect(cues.every((c) => c.end - c.start < 12)).toBe(true);
+    });
+  });
+
   describe('parseWhisperJson', () => {
     it('convertit les millisecondes, nettoie le texte et écarte les segments vides ou non parlés', () => {
       const cues = parseWhisperJson(

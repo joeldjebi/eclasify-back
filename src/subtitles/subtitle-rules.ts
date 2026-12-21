@@ -61,6 +61,62 @@ export function splitText(text: string, max = MAX_CUE_TEXT): string[] {
 const NON_SPEECH = /^[[(♪*].*[\])♪*]$/;
 
 /**
+ * Phrases que whisper invente sur la musique ou le silence (apprises de vieux sous-titres de
+ * télévision et de vidéos en ligne) : jamais dites dans une prédication, écartées.
+ */
+export const HALLUCINATIONS: RegExp[] = [
+  /sous-?titr\w*.{0,40}(radio-canada|amara|st['’]? ?50\d|communaut)/i,
+  /^sous-?titr\w* (par|réalisés?)\b/i,
+  /merci d['’]avoir regardé/i,
+  /n['’]oubliez pas de vous abonner|abonnez-vous( à (la|ma|notre) chaîne)?[\s.!]*$/i,
+  /amara\.org/i,
+  /^(thanks|thank you) (so much )?for watching/i,
+  /^subtitles? (by|from)\b/i,
+  /^please subscribe/i,
+];
+
+export const isHallucination = (text: string) =>
+  HALLUCINATIONS.some((re) => re.test(text.trim()));
+
+/** Sous-titre lisible : au plus 84 caractères (deux lignes courtes à l'écran). */
+export const READABLE_CHARS = 84;
+
+/**
+ * Découpe un texte en sous-titres lisibles : au plus [max] caractères, de préférence juste après une
+ * ponctuation (fin de phrase, puis virgule) quand le morceau est déjà assez long.
+ */
+export function splitReadable(text: string, max = READABLE_CHARS): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const parts: string[] = [];
+  let current: string[] = [];
+  let length = 0;
+  const flush = () => {
+    if (current.length) parts.push(current.join(' '));
+    current = [];
+    length = 0;
+  };
+  for (const word of words) {
+    if (word.length > max) {
+      flush();
+      parts.push(...splitText(word, max));
+      continue;
+    }
+    if (length && length + 1 + word.length > max) flush();
+    current.push(word);
+    length += (length ? 1 : 0) + word.length;
+    // Coupure naturelle : fin de phrase dès la moitié, virgule aux trois quarts
+    if (
+      (/[.!?…]["»”)]?$/.test(word) && length >= max * 0.5) ||
+      (/[,;:]$/.test(word) && length >= max * 0.75)
+    ) {
+      flush();
+    }
+  }
+  flush();
+  return parts;
+}
+
+/**
  * Sortie JSON de whisper-cli (`-oj`) → sous-titres. Temps en millisecondes (`offsets`), segments
  * vides ou non parlés écartés, textes trop longs coupés (durée répartie au prorata des caractères).
  */
@@ -83,7 +139,7 @@ export function parseWhisperJson(raw: string, durationSec?: number): Cue[] {
     const from = Number(segment.offsets?.from);
     const to = Number(segment.offsets?.to);
     const text = (segment.text ?? '').replace(/\s+/g, ' ').trim();
-    if (!text || NON_SPEECH.test(text)) continue;
+    if (!text || NON_SPEECH.test(text) || isHallucination(text)) continue;
     if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0) continue;
     let start = from / 1000;
     let end = Math.max(to / 1000, start + 0.5);
@@ -98,7 +154,7 @@ export function parseWhisperJson(raw: string, durationSec?: number): Cue[] {
       start = previous.end;
       if (end <= start) end = start + 0.5;
     }
-    const parts = splitText(text);
+    const parts = splitReadable(text);
     const total = parts.reduce((n, p) => n + p.length, 0);
     let cursor = start;
     parts.forEach((part, index) => {
@@ -187,7 +243,7 @@ export function checkTranslation(
 /** Traductions → sous-titres de même durée ; un texte trop long est raccourci proprement. */
 export function applyTranslation(cues: Cue[], texts: string[]): Cue[] {
   return cues.flatMap((cue, i) => {
-    const parts = splitText(texts[i]);
+    const parts = splitReadable(texts[i]);
     const total = parts.reduce((n, p) => n + p.length, 0) || 1;
     let cursor = cue.start;
     return parts.map((text, index) => {

@@ -18,8 +18,11 @@ propres pistes audio par langue, sans toucher à celles-ci.
    10 min) pour les erreurs passagères ; une erreur définitive (ex. aucune parole reconnue) échoue tout de suite.
    Le message d'erreur est lisible et traduit selon la langue de la requête.
 3. **Transcription** : ffmpeg extrait un WAV 16 kHz mono temporaire, `whisper-cli -l <langue du message> -oj`, le JSON
-   est converti en lignes `{start, end, text}` (secondes ; segments vides ou `[BLANK_AUDIO]` écartés, textes de plus de
-   200 caractères coupés, pas de chevauchement). Fichiers temporaires supprimés dans tous les cas.
+   est converti en lignes `{start, end, text}` (secondes ; segments vides ou `[BLANK_AUDIO]` écartés, pas de
+   chevauchement). Les phrases que whisper invente sur la musique ou le silence (« Sous-titrage Société Radio-Canada »,
+   « Merci d'avoir regardé », « Amara.org »…, liste `HALLUCINATIONS`) sont écartées, et chaque segment est coupé en
+   sous-titres lisibles de 84 caractères au plus, de préférence après une ponctuation, temps répartis selon la longueur
+   (même règle pour les traductions). Avec `WHISPER_VAD_MODEL`, whisper ne transcrit que les passages parlés (`--vad`). Fichiers temporaires supprimés dans tous les cas.
 4. **Traduction locale (par défaut, gratuite)** : `SUBTITLES_TRANSLATOR=auto` sans clé Claude, ou `local`. Les
    sous-titres sont regroupés en phrases entières (ponctuation forte, 6 morceaux ou 450 caractères au plus), traduits par
    `scripts/subtitles/argos_translate.py` (Python isolé `-I`, `nice -n 19`, 4 threads, JSON sur l'entrée et la sortie
@@ -55,6 +58,7 @@ aucune erreur au démarrage, `enabled: false` dans l'état, aucun impact sur le 
 | `WHISPER_BIN` | | Chemin de `whisper-cli` |
 | `WHISPER_MODEL` | | Fichier du modèle ggml |
 | `WHISPER_THREADS` | moitié des cœurs | Threads de whisper (recommandé en production : `12`) |
+| `WHISPER_VAD_MODEL` | | Facultatif : modèle de détection de parole (`/opt/whisper.cpp/models/ggml-silero-v5.1.2.bin`), recommandé |
 | `SUBTITLES_TRANSLATOR` | `auto` | `auto` (Claude si clé, sinon local), `local`, `claude` ou `none` |
 | `ARGOS_PYTHON` | | Python de l'environnement de traduction locale (`/opt/argos/venv/bin/python`) |
 | `ARGOS_PACKAGES_DIR` | | Dossier des modèles fr→en et en→fr (`/opt/argos/packages`) |
@@ -106,6 +110,7 @@ cmake --build build -j 8 --config Release     # binaire : build/bin/whisper-cli
 
 # Modèle : script fourni par le dépôt
 sh ./models/download-ggml-model.sh large-v3-turbo-q5_0   # fichier : models/ggml-large-v3-turbo-q5_0.bin
+sh ./models/download-vad-model.sh silero-v5.1.2          # détection de parole : models/ggml-silero-v5.1.2.bin
 ```
 
 Test manuel sur un extrait d'une minute, avec mesure du temps (remplacer `predication.mp3`) :

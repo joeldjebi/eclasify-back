@@ -453,6 +453,14 @@ class EnvironmentVariables {
   @IsString()
   WHISPER_MODEL?: string;
 
+  /**
+   * Modèle de détection de parole (VAD Silero, ex : ggml-silero-v5.1.2.bin) : whisper ne transcrit que
+   * les passages parlés, ce qui évite les phrases inventées sur la musique ou le silence. Facultatif.
+   */
+  @IsOptional()
+  @IsString()
+  WHISPER_VAD_MODEL?: string;
+
   /** Threads de whisper ; défaut : la moitié des cœurs du serveur */
   @IsOptional()
   @IsInt()

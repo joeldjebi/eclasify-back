@@ -42,6 +42,12 @@ export class WhisperCliEngine implements TranscriptionEngine {
     return this.config.get('WHISPER_MODEL', { infer: true });
   }
 
+  /** Détection de parole si son modèle est présent (sinon transcription de tout le son). */
+  vadArgs(): string[] {
+    const vad = this.config.get('WHISPER_VAD_MODEL', { infer: true });
+    return vad && existsSync(vad) ? ['--vad', '-vm', vad] : [];
+  }
+
   /** Défaut : la moitié des cœurs. */
   get threads(): number {
     return (
@@ -106,6 +112,7 @@ export class WhisperCliEngine implements TranscriptionEngine {
             '-of',
             out,
             '-np',
+            ...this.vadArgs(),
           ],
           { timeoutMs: TRANSCRIBE_TIMEOUT_MS },
         );
