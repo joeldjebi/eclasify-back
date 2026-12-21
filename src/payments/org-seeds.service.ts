@@ -84,7 +84,7 @@ export class OrgSeedsService {
     });
     if (roles.length === 0) {
       throw new ForbiddenException(
-        'Vous n’avez pas les droits sur les semences de cette église.',
+        'Vous n’avez pas les droits sur les dons de cette église.',
       );
     }
     return this.access.descendantIds([
@@ -202,7 +202,7 @@ export class OrgSeedsService {
     const allowed = await this.branchIds(user, organizationId);
     if (q.branchId && !allowed.includes(q.branchId)) {
       throw new ForbiddenException(
-        'Vous n’avez pas les droits sur les semences de cette branche.',
+        'Vous n’avez pas les droits sur les dons de cette branche.',
       );
     }
     const paidAt = periodFilter(q.from, q.to);

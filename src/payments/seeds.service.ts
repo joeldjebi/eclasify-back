@@ -57,7 +57,7 @@ export class SeedsService {
   private assertSeedable(kind: OrganizationKind) {
     if (kind !== OrganizationKind.CHURCH) {
       throw new BadRequestException(
-        'Les semences ne sont pas ouvertes pour ce contenu.',
+        'Les dons ne sont pas ouverts pour ce contenu.',
       );
     }
   }
@@ -69,11 +69,10 @@ export class SeedsService {
     );
     if (given.length !== 1) {
       throw new BadRequestException(
-        'Choisissez ce pour quoi vous semez : un message, un live ou une église.',
+        'Choisissez ce pour quoi vous faites un don : un message, un live ou une église.',
       );
     }
-    const notOpen =
-      'Cette église ne peut pas recevoir de semences pour le moment.';
+    const notOpen = 'Cette église ne peut pas recevoir de dons pour le moment.';
     const orgSelect = {
       id: true,
       name: true,
@@ -245,7 +244,7 @@ export class SeedsService {
         countryIso2: country.iso2,
         channel: choice.channel ?? undefined,
         reference: payment.reference,
-        description: `Semence - ${target.title}`.slice(0, 120),
+        description: `Don - ${target.title}`.slice(0, 120),
         returnUrl,
         callbackUrl,
         payer: {
@@ -313,7 +312,7 @@ export class SeedsService {
       where: { id, payerId: user.id, type: PaymentType.SEED },
       include: SEED_INCLUDE,
     });
-    if (!row) throw new NotFoundException('Cette semence est introuvable.');
+    if (!row) throw new NotFoundException('Ce don est introuvable.');
     return presentSeed(row);
   }
 

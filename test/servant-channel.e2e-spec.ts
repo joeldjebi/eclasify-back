@@ -1209,7 +1209,7 @@ describe('Chaîne du serviteur (e2e)', () => {
           .send({ amount: 1000, ...body })
           .expect(400);
         expect(res.body.message).toBe(
-          'Les semences ne sont pas ouvertes pour ce contenu.',
+          'Les dons ne sont pas ouverts pour ce contenu.',
         );
       }
     });

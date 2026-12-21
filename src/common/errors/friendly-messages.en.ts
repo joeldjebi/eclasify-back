@@ -42,8 +42,8 @@ export const EN_MESSAGES: Record<string, string> = {
   'Cette devise n’est pas acceptée par ce moyen de paiement.':
     'This currency is not accepted by this payment method.',
   'Webhook non configuré.': 'Webhook not configured.',
-  'Vous n’avez pas les droits sur les semences de cette branche.':
-    'You don’t have access to the seeds of this branch.',
+  'Vous n’avez pas les droits sur les dons de cette branche.':
+    'You don’t have access to the donations of this branch.',
   'Vous n’avez pas les droits sur les retraits de cette branche.':
     'You don’t have access to the withdrawals of this branch.',
   'Le numéro Mobile Money doit être au format international, par exemple +2250700000000.':
@@ -70,19 +70,19 @@ export const EN_MESSAGES: Record<string, string> = {
   'La période choisie est invalide.': 'The selected period is not valid.',
   'Cette demande a déjà été examinée : elle ne peut plus être annulée.':
     'This request has already been reviewed and can no longer be cancelled.',
-  'Choisissez ce pour quoi vous semez : un message, un live ou une église.':
-    'Choose what you are sowing into: a message, a live or a church.',
-  'Cette église ne peut pas recevoir de semences pour le moment.':
-    'This church can’t receive seeds right now.',
+  'Choisissez ce pour quoi vous faites un don : un message, un live ou une église.':
+    'Choose what you are giving to: a message, a live or a church.',
+  'Cette église ne peut pas recevoir de dons pour le moment.':
+    'This church can’t receive donations right now.',
   'Cette église ne peut pas recevoir de paiements pour le moment.':
     'This church can’t receive payments right now.',
   'Ce message est introuvable.': 'This message can’t be found.',
   'Cette église est introuvable.': 'This church can’t be found.',
-  'Cette semence est introuvable.': 'This seed can’t be found.',
+  'Ce don est introuvable.': 'This donation can’t be found.',
   'Le montant doit être un nombre entier.':
     'The amount must be a whole number.',
-  'Vous n’avez pas les droits sur les semences de cette église.':
-    'You don’t have access to this church’s seeds.',
+  'Vous n’avez pas les droits sur les dons de cette église.':
+    'You don’t have access to this church’s donations.',
   'Notification invalide.': 'Invalid notification.',
   'Paiement introuvable.': 'Payment not found.',
   'Montant incohérent.': 'Amount mismatch.',
@@ -581,6 +581,12 @@ export const EN_MESSAGES: Record<string, string> = {
     'This topic isn’t recognized or is no longer active.',
   'La série doit appartenir à la même branche.':
     'The series must belong to the same branch.',
+  'La liste doit contenir exactement les épisodes de la série.':
+    'The list must contain exactly the episodes of the series.',
+  'Certains épisodes ne sont pas des brouillons de cette série.':
+    'Some episodes aren’t drafts of this series.',
+  'Aucun brouillon à publier dans cette série.':
+    'There are no drafts to publish in this series.',
   "Le fichier audio n'a pas pu être traité : envoyez-en un autre.":
     'The audio file couldn’t be processed: upload another one.',
   'Le fichier audio est encore en cours de traitement.':
@@ -788,8 +794,8 @@ export const EN_MESSAGES: Record<string, string> = {
     'Only a draft can be deleted. Take published teachings down instead.',
   'Ce fichier est déjà utilisé par un autre enseignement.':
     'This file is already used by another teaching.',
-  'Les semences ne sont pas ouvertes pour ce contenu.':
-    'Seeds are not open for this content.',
+  'Les dons ne sont pas ouverts pour ce contenu.':
+    'Donations are not open for this content.',
   'Cette chaîne est celle d’un serviteur de Dieu : elle se gère depuis sa fiche de serviteur.':
     'This channel belongs to a servant of God: it is managed from the servant’s record.',
   'Vous ne pouvez pas signaler votre propre enseignement.':
@@ -1048,6 +1054,11 @@ export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
     (_, max) => `Choose ${max} reasons at most.`,
   ],
   [/^Fuseau horaire inconnu : (.+)$/, (_, tz) => `Unknown time zone: ${tz}`],
+  [
+    /^Le fichier de « (.+) » n'a pas pu être traité : remplacez-le ou retirez cet épisode\.$/,
+    (_, title) =>
+      `The file for “${title}” couldn’t be processed: replace it or remove this episode.`,
+  ],
   [
     /^Numéro invalide : (\d+) chiffres attendus pour (.+)\.$/,
     (_, digits, country) =>

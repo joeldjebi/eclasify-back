@@ -45,7 +45,7 @@ export interface CallbackResult {
 
 /** Libellé du registre par type de paiement. */
 const PAYMENT_LABELS: Partial<Record<PaymentType, string>> = {
-  [PaymentType.SEED]: 'Semence',
+  [PaymentType.SEED]: 'Don',
   [PaymentType.PURCHASE]: 'Achat',
   [PaymentType.TICKET]: 'Billet',
   [PaymentType.INTERCESSOR_OFFERING]: 'Offrande',

@@ -403,9 +403,9 @@ export function renderSeedReceipt(input: {
   const fr = input.lang === 'fr';
   const hello = COPY[input.lang].hello(input.name);
   const subject = fr
-    ? `Votre reçu de semence ${input.number}`
-    : `Your seed receipt ${input.number}`;
-  const title = fr ? 'Merci pour votre semence' : 'Thank you for your seed';
+    ? `Votre reçu de don ${input.number}`
+    : `Your donation receipt ${input.number}`;
+  const title = fr ? 'Merci pour votre don' : 'Thank you for your donation';
   const blessing = fr ? 'Que Dieu vous bénisse.' : 'God bless you.';
   const when = new Intl.DateTimeFormat(fr ? 'fr-FR' : 'en-GB', {
     dateStyle: 'long',
@@ -431,8 +431,8 @@ export function renderSeedReceipt(input: {
     paragraph(
       escapeHtml(
         fr
-          ? 'Votre semence a bien été reçue. Voici votre reçu.'
-          : 'Your seed was received. Here is your receipt.',
+          ? 'Votre don a bien été reçu. Voici votre reçu.'
+          : 'Your donation was received. Here is your receipt.',
       ),
     ),
     table,
@@ -443,8 +443,8 @@ export function renderSeedReceipt(input: {
     hello,
     '',
     fr
-      ? 'Votre semence a bien été reçue. Voici votre reçu.'
-      : 'Your seed was received. Here is your receipt.',
+      ? 'Votre don a bien été reçu. Voici votre reçu.'
+      : 'Your donation was received. Here is your receipt.',
     '',
     ...rows.map(([k, v]) => `${k} : ${v}`),
     '',

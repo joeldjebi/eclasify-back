@@ -78,7 +78,7 @@ function startFakeFineoPay() {
               direction: 'cashin',
               status: state.statusOverride.get(syncRef) ?? 'success',
               payLink: {
-                title: 'Semence',
+                title: 'Don',
                 inputs: [],
                 redirectUrl:
                   state.redirectOverride.get(syncRef) ?? link.redirectUrl,
@@ -311,7 +311,7 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
     first = { id: res.body.id, reference: res.body.reference };
     const sentToFake = fake.checkouts[0];
     expect(sentToFake.body).toMatchObject({
-      title: `Semence - Message ${tag}`,
+      title: `Don - Message ${tag}`,
       amount: 1050, // prix 1000 + frais de service 5 % (50)
       syncRef: first.reference,
       autoRedirect: true,
@@ -354,7 +354,7 @@ describe('Semences et FineoPay (e2e, faux serveur)', () => {
     extra: Record<string, unknown> = {},
   ) => ({
     syncRef,
-    title: 'Semence',
+    title: 'Don',
     paylinkCode: `LINK-${syncRef}`,
     reference: `TRX-${syncRef}`,
     clientAccount: '2250700000000',

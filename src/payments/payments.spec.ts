@@ -93,7 +93,7 @@ describe('réponses réelles de FineoPay', () => {
   it('lit le callback documenté : syncRef, transaction TRX, code du lien', () => {
     const n = parseNotification({
       syncRef: 'ECL-1',
-      title: 'Semence',
+      title: 'Don',
       paylinkCode: 'abc',
       reference: 'TRX123',
       clientAccount: '2250700000000',

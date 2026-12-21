@@ -109,7 +109,7 @@ export class ServiceFeeService {
     ) {
       throw new BadRequestException(
         type === PaymentType.SEED
-          ? 'Cette église ne peut pas recevoir de semences pour le moment.'
+          ? 'Cette église ne peut pas recevoir de dons pour le moment.'
           : 'Cette église ne peut pas recevoir de paiements pour le moment.',
       );
     }

@@ -292,7 +292,7 @@ describe('succeed() : registre', () => {
       ['W-BRANCH', 'PAYMENT_RECEIVED', 10000],
       ['W-PLATFORM', 'PLATFORM_COMMISSION', 500],
     ]);
-    expect(entries[0].description).toBe('Semence ECL-X');
+    expect(entries[0].description).toBe('Don ECL-X');
   });
 
   it('nouveau paiement, le ministère paie : +prix, −FA à la branche, +FA à la plateforme', async () => {
