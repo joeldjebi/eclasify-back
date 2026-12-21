@@ -6,6 +6,7 @@ import { LogPushSender } from './log.sender';
 import { PushAudienceService } from './push-audience';
 import { PushAutoService } from './push-auto.service';
 import { PushCompanionService } from './push-companion.service';
+import { PushCompanionStatsService } from './push-companion-stats.service';
 import { PushController } from './push.controller';
 import { PushNotifyService } from './push-notify.service';
 import { PushService } from './push.service';
@@ -41,9 +42,16 @@ export function createPushSender(config: ConfigService<Env, true>): PushSender {
     PushAudienceService,
     PushAutoService,
     PushCompanionService,
+    PushCompanionStatsService,
     PushWorker,
     PushNotifyService,
   ],
-  exports: [PUSH_SENDER, PushAudienceService, PushWorker, PushNotifyService],
+  exports: [
+    PUSH_SENDER,
+    PushAudienceService,
+    PushWorker,
+    PushNotifyService,
+    PushCompanionStatsService,
+  ],
 })
 export class PushModule {}

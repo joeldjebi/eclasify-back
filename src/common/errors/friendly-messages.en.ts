@@ -84,6 +84,7 @@ export const EN_MESSAGES: Record<string, string> = {
   'Vous n’avez pas les droits sur les dons de cette église.':
     'You don’t have access to this church’s donations.',
   'Notification invalide.': 'Invalid notification.',
+  'Dates hors de la période acceptée.': 'Dates outside the accepted period.',
   'Paiement introuvable.': 'Payment not found.',
   'Montant incohérent.': 'Amount mismatch.',
   'Notification non autorisée.': 'Notification not authorized.',

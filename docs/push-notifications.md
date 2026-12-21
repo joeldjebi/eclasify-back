@@ -25,7 +25,9 @@ jeton d'un autre fidèle.
 Préférence « recevoir les notifications » : `{ "enabled": true|false, "companion": { "popular": true|false,
 "testimony": true|false } }`. À `enabled: false`, aucune campagne n'est envoyée à ce fidèle (ses appareils
 restent enregistrés). `PUT` accepte l'un ou l'autre champ (absent : inchangé) et renvoie l'état complet ;
-`companion` règle type par type les notifications d'accompagnement (voir plus bas).
+`companion` règle type par type les notifications d'accompagnement (voir plus bas). `GET` renvoie
+aussi `lastPublicationAt` (ISO ou null) : dernière notification de publication (message, direct) reçue
+par le fidèle ; l'app ne programme pas de suggestion dans les 24 h qui suivent.
 
 ## Données reçues (`data` du message FCM)
 
@@ -121,6 +123,20 @@ Suggestions. Côté serveur en plus : fuseau du pays du fidèle, `PUSH_COMPANION
 semaine, rien dans les 24 h qui suivent une notification de publication, un envoi par fidèle et par jour
 (table `push_companion_sends`). `PUSH_COMPANION_ENABLED=false` coupe le moteur serveur (défaut : actif,
 sauf `NODE_ENV=test`).
+
+Côté app en plus : rien dans les 24 h qui suivent une notification de publication (date notée sur le
+téléphone quand un push est reçu app ouverte ou touché, et `lastPublicationAt` de `GET /me/push`), rien
+si le téléphone refuse les notifications, et rien pendant que l'app est ouverte.
+
+### Mesure
+
+- `POST /push/companion-stats` (public, 10 par minute) : compteurs anonymes de l'app, sans compte, sans
+  contenu ni besoin. `{ "platform": "ios"|"android", "items": [{ "date": "AAAA-MM-JJ", "type":
+  "resume"|"needs", "sent": 0-5, "opened": 0-5 }] }` (62 lignes au plus ; dates des 30 derniers jours).
+  Ajoutés à la table `push_companion_app_stats` (jour, type, plateforme).
+- `GET /admin/push/companion-stats?days=30` (Super Admin, 1 à 90 jours) : `{ days, types: [{ type, source:
+  "server"|"app", sent, opened, rate }] }`. Serveur : un envoi par ligne `push_companion_sends`, ouvert si
+  le fidèle a ouvert la campagne. Console : Notifications push → Suggestions automatiques.
 
 ## Acceptation des CGU et de la politique de confidentialité
 

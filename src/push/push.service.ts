@@ -3,13 +3,17 @@ import { isAppLanguage } from '../common/i18n/language';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushPreferenceDto, RegisterDeviceDto } from './push.dto';
 import { COMPANION_TYPES } from './push-companion.rules';
+import { PushCompanionStatsService } from './push-companion-stats.service';
 
 /** Appareils conservés par fidèle (les plus anciens sont retirés). */
 export const MAX_DEVICES_PER_USER = 10;
 
 @Injectable()
 export class PushService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly companionStats: PushCompanionStatsService,
+  ) {}
 
   /**
    * Enregistre (ou rafraîchit) un appareil. Idempotent par jeton : un jeton déjà connu change de
@@ -57,7 +61,12 @@ export class PushService {
       where: { id: userId },
       select: { pushEnabled: true, pushCompanionMuted: true },
     });
-    return preferenceOf(user.pushEnabled, user.pushCompanionMuted);
+    const last = await this.companionStats.lastPublicationAt(userId);
+    return {
+      ...preferenceOf(user.pushEnabled, user.pushCompanionMuted),
+      // L'app ne programme pas de suggestion dans les 24 h qui suivent
+      lastPublicationAt: last?.toISOString() ?? null,
+    };
   }
 
   async setPreference(userId: string, dto: PushPreferenceDto) {

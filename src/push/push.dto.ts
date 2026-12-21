@@ -1,8 +1,14 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsOptional,
+  Matches,
+  Max,
+  Min,
   IsString,
   IsUUID,
   MaxLength,
@@ -66,4 +72,46 @@ export class PushPreferenceDto {
 export class PushOpenedDto {
   @IsUUID()
   campaignId!: string;
+}
+
+/** Compteur d'un jour et d'un type de suggestion programmée par l'app. */
+export class CompanionAppStatItemDto {
+  /** Date locale du téléphone */
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  date!: string;
+
+  @IsIn(['resume', 'needs'])
+  type!: 'resume' | 'needs';
+
+  /** Au plus une suggestion par jour et par téléphone : de petits nombres */
+  @IsInt()
+  @Min(0)
+  @Max(5)
+  sent!: number;
+
+  @IsInt()
+  @Min(0)
+  @Max(5)
+  opened!: number;
+}
+
+/** Compteurs anonymes envoyés par l'app (sans compte, sans contenu ni besoin). */
+export class CompanionAppStatsDto {
+  @IsIn(['ios', 'android'])
+  platform!: 'ios' | 'android';
+
+  @IsArray()
+  @ArrayMaxSize(62)
+  @ValidateNested({ each: true })
+  @Type(() => CompanionAppStatItemDto)
+  items!: CompanionAppStatItemDto[];
+}
+
+export class CompanionStatsQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(90)
+  days?: number;
 }

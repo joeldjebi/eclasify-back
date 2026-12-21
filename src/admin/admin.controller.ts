@@ -71,6 +71,8 @@ import {
   TestSendDto,
 } from './dto/communications.dto';
 import { PushCampaignsService } from './push-campaigns.service';
+import { PushCompanionStatsService } from '../push/push-companion-stats.service';
+import { CompanionStatsQueryDto } from '../push/push.dto';
 import {
   CreatePushCampaignDto,
   PushAudienceRequestDto,
@@ -456,12 +458,21 @@ export class AdminCommunicationsController {
 @SuperAdmin()
 @Controller('admin/push')
 export class AdminPushController {
-  constructor(private readonly push: PushCampaignsService) {}
+  constructor(
+    private readonly push: PushCampaignsService,
+    private readonly companionStatsService: PushCompanionStatsService,
+  ) {}
 
   /** Fonction disponible ? `{ available, driver }` (available=false : identifiants Firebase manquants). */
   @Get('status')
   status() {
     return this.push.status();
+  }
+
+  /** Suggestions automatiques (accompagnement) : envois et ouvertures par type, serveur et app. */
+  @Get('companion-stats')
+  companionStats(@Query() q: CompanionStatsQueryDto) {
+    return this.companionStatsService.summary(q.days ?? 30);
   }
 
   /** Villes des églises, pour le choix de l'audience. */

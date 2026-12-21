@@ -1787,6 +1787,21 @@ model PushCompanionSend {
   @@map("push_companion_sends")
 }
 
+/// Suggestions programmées par l'app (reprendre, pour ce que vous vivez) : compteurs anonymes
+/// envoyés par les téléphones, sans compte ni contenu.
+model PushCompanionAppStat {
+  id        String   @id @default(uuid()) @db.Uuid
+  day       String   @db.VarChar(10) // AAAA-MM-JJ, date locale du téléphone
+  type      String   @db.VarChar(20) // resume | needs
+  platform  String   @db.VarChar(10) // ios | android
+  sent      Int      @default(0)
+  opened    Int      @default(0)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([day, type, platform])
+  @@map("push_companion_app_stats")
+}
+
 model PushCampaignOpen {
   id         String   @id @default(uuid()) @db.Uuid
   campaignId String   @map("campaign_id") @db.Uuid
