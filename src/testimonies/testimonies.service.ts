@@ -106,6 +106,26 @@ export class TestimoniesService {
     return items.filter((i) => i !== null);
   }
 
+  /**
+   * « Voir tout » de « Ce message a touché des vies » : tous les témoignages publiés, toutes églises
+   * et chaînes confondues, du plus récent au plus ancien (ceux d'un message devenu invisible sont écartés).
+   */
+  async listAll(query: CursorQueryDto, viewer?: AuthUser) {
+    const rows = await this.prisma.testimony.findMany({
+      where: publishedTestimony(),
+      select: publicSelect,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: query.limit + 1,
+      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
+    });
+    const page = rows.slice(0, query.limit);
+    return {
+      items: await this.present(page, viewer?.id),
+      nextCursor:
+        rows.length > query.limit ? (page[page.length - 1]?.id ?? null) : null,
+    };
+  }
+
   /** Témoignages publiés d'une prédication, du plus récent au plus ancien. */
   async listForTeaching(
     teachingId: string,

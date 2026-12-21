@@ -3,7 +3,10 @@ import * as request from 'supertest';
 import { App } from 'supertest/types';
 import { TokenService } from '../src/auth/token.service';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { TestimoniesService } from '../src/testimonies/testimonies.service';
+import {
+  publishedTestimony,
+  TestimoniesService,
+} from '../src/testimonies/testimonies.service';
 import {
   createTestApp,
   loginSuperAdmin,
@@ -677,6 +680,35 @@ describe("Ce message m'a aidé et témoignages (e2e)", () => {
       expect(second.body.items).toHaveLength(1);
       expect(second.body.items[0].id).not.toBe(first.body.items[0].id);
       expect(second.body.nextCursor).toBeNull();
+    });
+
+    it('« Voir tout » : tous les témoignages publiés, du plus récent au plus ancien, par pages', async () => {
+      const all: TestimonyPublic[] = [];
+      let cursor: string | null = null;
+      do {
+        const res = await api()
+          .get('/api/v1/testimonies')
+          .query({ limit: 2, ...(cursor ? { cursor } : {}) })
+          .expect(200);
+        const items = res.body.items as TestimonyPublic[];
+        expect(items.length).toBeLessThanOrEqual(2);
+        all.push(...items);
+        cursor = res.body.nextCursor as string | null;
+      } while (cursor);
+      const ids = all.map((t) => t.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      const published = await prisma.testimony.count({
+        where: { AND: [publishedTestimony(), { id: { in: ids } }] },
+      });
+      expect(published).toBe(ids.length);
+      const dates = all.map((t) => new Date(t.createdAt).getTime());
+      expect([...dates].sort((a, b) => b - a)).toEqual(dates);
+      // Plus large que la vitrine (pas de limite par église)
+      const featured = await api()
+        .get('/api/v1/testimonies/featured')
+        .query({ limit: 30 })
+        .expect(200);
+      expect(all.length).toBeGreaterThanOrEqual(featured.body.items.length);
     });
 
     it('besoins « Pour ce que vous vivez »', async () => {

@@ -43,7 +43,8 @@ type Counts = { carried: number; answered: number };
 
 /** Bloc « Prière » de l'accueil : visages montrés et témoignages proposés. */
 const HIGHLIGHT_FACES = 4;
-const HIGHLIGHT_TESTIMONIES = 6;
+/** Accueil : 10 cartes au plus ; le 11e, s'il existe, fait apparaître « Voir tout » dans l'app. */
+const HIGHLIGHT_TESTIMONIES = 11;
 
 /** Témoignages visibles publiquement : consentis, approuvés, non masqués. */
 const publicTestimony: Prisma.PrayerTestimonyWhereInput = {

@@ -204,6 +204,16 @@ export class TestimoniesController {
     return this.testimonies.listForTeaching(id, query, user);
   }
 
+  /** Tous les témoignages publiés, du plus récent au plus ancien : `{ items, nextCursor }`. */
+  @Public()
+  @Get('testimonies')
+  listAll(
+    @Query() query: CursorQueryDto,
+    @CurrentUser() user: AuthUser | undefined,
+  ) {
+    return this.testimonies.listAll(query, user);
+  }
+
   /** Témoignages récents, au plus 2 par église, ordre renouvelé chaque jour. */
   @Public()
   @Get('testimonies/featured')
