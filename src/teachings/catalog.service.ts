@@ -170,7 +170,12 @@ export const publicTeachingSelect = {
       dubTracks: {
         where: { status: DubStatus.READY, published: true },
         orderBy: { language: 'asc' },
-        select: { language: true, downloadPath: true, downloadSizeBytes: true },
+        select: {
+          language: true,
+          source: true,
+          downloadPath: true,
+          downloadSizeBytes: true,
+        },
       },
       subtitleTracks: {
         where: { published: true },

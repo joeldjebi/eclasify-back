@@ -2285,7 +2285,7 @@ model SubtitleTrack {
   @@map("subtitle_tracks")
 }
 
-// ── Doublage humain : piste audio fournie par l'église dans l'autre langue du message ──
+// ── Doublage : piste audio fournie par l'église (HUMAN) ou voix de synthèse lisant les sous-titres traduits (AI) ──
 
 enum DubStatus {
   PROCESSING // en file ou en cours (une seule à la fois, reprise après redémarrage)
@@ -2298,8 +2298,11 @@ model DubTrack {
   id                String    @id @default(uuid()) @db.Uuid
   mediaId           String    @map("media_id") @db.Uuid
   language          String    @db.VarChar(2)
-  source            String    @default("HUMAN") @db.VarChar(10) // HUMAN (un futur « AI » est prévu)
+  source            String    @default("HUMAN") @db.VarChar(10) // HUMAN (fichier de l'église) ou AI (voix de synthèse)
   sourceMediaId     String?   @map("source_media_id") @db.Uuid // fichier audio envoyé par l'église (forDubbing)
+  voice             String?   @db.VarChar(10) // AI : male ou female (voix générique, jamais clonée)
+  subtitlesAt       DateTime? @map("subtitles_at") // AI : version (updatedAt) des sous-titres lus
+  fastShare         Float?    @map("fast_share") // AI : part de phrases accélérées pour tenir dans le temps
   status            DubStatus @default(PROCESSING)
   error             String?   @db.VarChar(500)
   published         Boolean   @default(false)

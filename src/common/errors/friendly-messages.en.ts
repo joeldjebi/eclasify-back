@@ -516,6 +516,22 @@ export const EN_MESSAGES: Record<string, string> = {
     'Processing the track failed. Try again later.',
   'Un enregistrement de doublage doit être un fichier audio.':
     'A dubbing recording must be an audio file.',
+  // ── Doublage automatique ──
+  'Le doublage automatique n’est pas disponible pour le moment.':
+    'Automatic dubbing isn’t available right now.',
+  'Une voix enregistrée par l’église existe déjà pour cette langue : supprimez-la avant de lancer le doublage automatique.':
+    'A voice recorded by the church already exists for this language: delete it before starting automatic dubbing.',
+  'Le calage ne s’applique qu’à une voix enregistrée par l’église.':
+    'Timing adjustment only applies to a voice recorded by the church.',
+  'Écoutez le doublage automatique avant de le publier.':
+    'Listen to the automatic dubbing before publishing it.',
+  'La voix de synthèse n’est pas installée sur le serveur.':
+    'The synthetic voice isn’t installed on the server.',
+  'Les sous-titres de cette langue sont vides : rien à lire.':
+    'The subtitles in this language are empty: nothing to read.',
+  'La voix de synthèse a échoué.': 'The synthetic voice failed.',
+  'La voix de synthèse n’est pas lisible.':
+    'The synthetic voice output can’t be read.',
   // ── Sous-titres automatiques ──
   'Cette langue de sous-titres n’existe pas.':
     'This subtitle language doesn’t exist.',
@@ -857,6 +873,16 @@ const PERIODS_EN: Record<string, string> = { minute: 'minute', heure: 'hour' };
 
 /** Messages français à valeur variable → anglais. */
 export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
+  [
+    /^Les sous-titres en (\S+) ne sont pas encore prêts : le doublage automatique lit leur traduction\.$/,
+    (_, lang) =>
+      `The ${lang === 'français' ? 'French' : 'English'} subtitles aren’t ready yet: automatic dubbing reads their translation.`,
+  ],
+  [
+    /^Les sous-titres en (\S+) n’existent plus : générez-les avant le doublage automatique\.$/,
+    (_, lang) =>
+      `The ${lang === 'français' ? 'French' : 'English'} subtitles no longer exist: generate them before automatic dubbing.`,
+  ],
   [
     /^Vous prêchez dans l’église (.+) : votre ministère passe par cette église, sur pro\.eclesify\.com\.$/,
     (_, church) =>

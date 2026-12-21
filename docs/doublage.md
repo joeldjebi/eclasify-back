@@ -1,9 +1,13 @@
-# Doublage humain (étape 2)
+# Doublage (étape 2) : humain et automatique
 
-Une église peut fournir, pour un message, une **piste audio dans l'autre langue** (fr ↔ en) : la
-voix de l'interprète du culte, ou un enregistrement fait après coup. Les fidèles peuvent alors
-écouter ou regarder le message dans cette langue. Pas de doublage par IA dans cette étape (la
-colonne `source` vaut `HUMAN` ; un futur `AI` est prévu).
+Une église peut proposer un message dans **l'autre langue** (fr ↔ en), de deux façons :
+
+- **Doublage humain** (`source = HUMAN`) : elle fournit une piste audio, la voix de l'interprète du
+  culte ou un enregistrement fait après coup.
+- **Doublage automatique** (`source = AI`) : une voix de synthèse gratuite, installée sur notre
+  serveur (Kokoro), lit les sous-titres traduits du message. Voir « Doublage automatique » plus bas.
+
+Les fidèles peuvent alors écouter ou regarder le message dans cette langue.
 
 Règles : une piste par (message, langue), langue ≠ langue originale (`Teaching.language`, fr ou en
 seulement) ; les statistiques d'écoute, semences, téléchargements restent attachés au message.
@@ -102,3 +106,73 @@ fois ; les enregistrements de doublage sont des médias à part, supprimés auss
 - File = table `dub_tracks` (statut `PROCESSING` = en file ou en cours) : une piste à la fois,
   reprise automatique après redémarrage, 3 essais espacés de 5 min × n pour les pannes passagères.
 - Désactivé en `NODE_ENV=test` (comme les sous-titres) ; moteur remplaçable (`DUBBING_ENGINE`).
+
+## Doublage automatique (voix de synthèse)
+
+Décidé avec l'utilisateur : voix **générique** (homme ou femme, jamais clonée), choisie par l'église,
+déclenchée **message par message**, **jamais publiée sans écoute** de l'église, mention « Doublage
+automatique » chez les fidèles. Gratuit : tout tourne sur le serveur, rien n'est envoyé à un service.
+
+### Flux côté église
+
+1. Les **sous-titres de la langue du doublage** doivent exister (traduction automatique, relue ou
+   non) : la voix lit exactement ce texte. Une église qui corrige la traduction dans l'éditeur de
+   sous-titres corrige donc aussi le doublage (après relance).
+2. `POST /api/v1/teachings/:id/dubs/:lang/auto` `{ voice: "male" | "female" }` → piste `AI` en
+   `PROCESSING`, `published: false`. Relance possible (autre voix, sous-titres corrigés) : la piste
+   repasse non publiée jusqu'à la nouvelle écoute. 409 si une voix enregistrée par l'église existe
+   déjà pour cette langue (jamais écrasée), 400 si les sous-titres ne sont pas prêts.
+3. Prête : l'église écoute `previewUrl`, puis `POST …/:lang/publish` `{ listened: true }` (400 sans
+   `listened`). `PATCH` (calage) est refusé pour une voix de synthèse.
+4. `GET …/dubs` : `auto = { enabled, voices, language, subtitlesReady }` ; chaque piste porte
+   `voice`, `fastShare` (part de phrases accélérées, 0 à 1) et `outdated` (sous-titres modifiés
+   depuis ce doublage : à relancer pour entendre la correction).
+
+Public : `audioTracks[].automatic` vaut `true` pour une voix de synthèse (les apps affichent
+« Doublage automatique »).
+
+### Fabrication de la voix (`src/dubbing/ai-voice.ts`)
+
+1. Les sous-titres sont réunis en **phrases entières** (même regroupement que la traduction) : une
+   voix lit mal des morceaux de 84 caractères.
+2. `scripts/dubbing/kokoro_tts.py` (Python isolé `-I`, `nice -n 19`, `KOKORO_THREADS` cœurs) lit
+   chaque phrase : PCM 16 bits mono 24 kHz, par lots de 150 phrases.
+3. Chaque phrase commence quand l'orateur la dit (début de son premier sous-titre). Trop longue pour
+   sa place (jusqu'à la phrase suivante) : accélérée au plus de **×1,25** (`atempo`) ; le retard
+   restant se rattrape aux silences suivants. Jamais deux phrases l'une sur l'autre.
+4. Assemblage en flux sur toute la durée du message, puis **son d'origine en fond** à
+   `DUBBING_AI_BACKGROUND_VOLUME` (0,12 par défaut : musique et ambiance de l'église restent
+   audibles, très bas ; 0 = voix seule). Le reste est la chaîne du doublage humain (calage à la
+   durée exacte, normalisation −16 LUFS, HLS, fichier hors ligne).
+
+Voix (choisies à l'écoute le 2026-12-21, Kokoro v1.0) :
+
+| Langue du doublage | Homme | Femme |
+|---|---|---|
+| Anglais | `bm_george` (britannique) | `af_bella` |
+| Français | mélange 50 % `ff_siwis` + 50 % `am_michael` (Kokoro n'a pas de voix d'homme française) | `ff_siwis` |
+
+Débit 0,95. Durée de calcul mesurée sur un Mac M1 Pro : environ 8 s pour 30 s de parole (4 cœurs).
+
+### Installation sur le serveur (une fois)
+
+Modèle Kokoro v1.0 (licence Apache 2.0), environ 330 Mo :
+
+```bash
+sudo mkdir -p /opt/kokoro/models && cd /opt/kokoro
+sudo python3 -m venv venv
+sudo ./venv/bin/pip install --upgrade pip
+sudo ./venv/bin/pip install kokoro-onnx soundfile
+sudo curl -fL -o models/kokoro-v1.0.onnx https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx
+sudo curl -fL -o models/voices-v1.0.bin https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin
+sudo chmod -R a+rX /opt/kokoro
+# Essai (doit afficher {"items": [{"file": ..., "seconds": ...}]})
+mkdir -p /tmp/kokoro-essai && echo '{"lang":"en-gb","voices":[["bm_george",1]],"speed":0.95,"out":"/tmp/kokoro-essai","texts":["God has not forgotten your name."]}' | \
+  KOKORO_MODELS_DIR=/opt/kokoro/models /opt/kokoro/venv/bin/python -I \
+  /home/eclesify/app/api/scripts/dubbing/kokoro_tts.py
+```
+
+Puis dans le `.env` : `KOKORO_PYTHON=/opt/kokoro/venv/bin/python` et
+`KOKORO_MODELS_DIR=/opt/kokoro/models`, et redémarrer l'API. Sans ces deux réglages, le doublage
+automatique se déclare indisponible (`auto.enabled = false`, `POST …/auto` en 503) ; le doublage
+humain n'est pas touché.

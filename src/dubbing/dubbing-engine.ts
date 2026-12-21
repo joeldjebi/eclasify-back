@@ -59,8 +59,10 @@ export interface DubRenderInput {
     /** Variantes vidéo sans son déjà créées (null : à créer, une seule fois par média) */
     silentVariants: SilentVariant[] | null;
   };
-  /** Clé de stockage de l'enregistrement fourni par l'église */
-  sourceKey: string;
+  /** Clé de stockage de l'enregistrement fourni par l'église (doublage humain) */
+  sourceKey?: string;
+  /** Voix déjà fabriquée sur cette machine (doublage automatique) : utilisée à la place de sourceKey */
+  sourceFile?: string;
 }
 
 export interface DubRenderResult {
@@ -87,7 +89,7 @@ export const DUBBING_ENGINE = Symbol('DUBBING_ENGINE');
 const PLAYLIST_TYPE = 'application/vnd.apple.mpegurl';
 
 /** Télécharge une variante HLS (playlist, fichier d'initialisation, segments) dans `dir`. */
-async function fetchVariant(
+export async function fetchVariant(
   storage: StorageService,
   keyPrefix: string,
   id: string,
@@ -147,8 +149,12 @@ export class FfmpegDubbingEngine implements DubbingEngine {
       const target = await this.targetDuration(media, silent, silentLocal);
 
       // 3. Voix calée (décalage), normalisée, à la durée du média
-      const source = join(dir, 'source');
-      await this.storage.download(input.sourceKey, source);
+      let source = input.sourceFile;
+      if (!source) {
+        if (!input.sourceKey) throw new Error('Aucune voix à doubler.');
+        source = join(dir, 'source');
+        await this.storage.download(input.sourceKey, source);
+      }
       const wav = join(dir, 'voice.wav');
       const threads = this.config.get('FFMPEG_THREADS', { infer: true });
       await runLowPriority(

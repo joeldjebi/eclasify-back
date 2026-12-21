@@ -1,4 +1,13 @@
-import { IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsUUID,
+  Max,
+  Min,
+} from 'class-validator';
+import { AI_VOICES, AiVoice } from '../ai-voice-rules';
 import { MAX_OFFSET_MS } from '../dubbing-rules';
 
 export class PutDubDto {
@@ -20,4 +29,17 @@ export class PatchDubDto {
   @Min(-MAX_OFFSET_MS)
   @Max(MAX_OFFSET_MS)
   offsetMs!: number;
+}
+
+export class AutoDubDto {
+  /** Voix de synthèse générique : male ou female */
+  @IsIn(AI_VOICES)
+  voice!: AiVoice;
+}
+
+export class PublishDubDto {
+  /** Doublage automatique : l'église confirme l'avoir écouté (obligatoire pour le publier) */
+  @IsOptional()
+  @IsBoolean()
+  listened?: boolean;
 }

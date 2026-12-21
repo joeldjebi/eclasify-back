@@ -15,10 +15,18 @@ import {
   AuthUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
-import { PatchDubDto, PutDubDto } from './dto/dubbing.dto';
+import {
+  AutoDubDto,
+  PatchDubDto,
+  PublishDubDto,
+  PutDubDto,
+} from './dto/dubbing.dto';
 import { DubbingService, parseDubLanguage } from './dubbing.service';
 
-/** Doublage humain d'un enseignement : une piste audio par langue (fr ou en), fournie par l'église. */
+/**
+ * Doublage d'un enseignement : une piste audio par langue (fr ou en), fournie par l'église ou lue par
+ * une voix de synthèse à partir des sous-titres traduits (doublage automatique).
+ */
 @ApiTags('Doublage')
 @ApiBearerAuth()
 @Controller('teachings/:id/dubs')
@@ -51,6 +59,26 @@ export class DubbingController {
     );
   }
 
+  /**
+   * Doublage automatique : une voix de synthèse (male, female) lit les sous-titres de la langue.
+   * Relance possible (autre voix, sous-titres corrigés) ; jamais publié avant écoute.
+   */
+  @Post(':lang/auto')
+  @HttpCode(200)
+  auto(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('lang') lang: string,
+    @Body() dto: AutoDubDto,
+  ) {
+    return this.dubbing.generateAuto(
+      user.id,
+      id,
+      parseDubLanguage(lang),
+      dto.voice,
+    );
+  }
+
   /** Retraite la piste avec un nouveau décalage. */
   @Patch(':lang')
   patch(
@@ -73,8 +101,15 @@ export class DubbingController {
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Param('lang') lang: string,
+    @Body() dto: PublishDubDto,
   ) {
-    return this.dubbing.setPublished(user.id, id, parseDubLanguage(lang), true);
+    return this.dubbing.setPublished(
+      user.id,
+      id,
+      parseDubLanguage(lang),
+      true,
+      dto.listened === true,
+    );
   }
 
   @Post(':lang/unpublish')

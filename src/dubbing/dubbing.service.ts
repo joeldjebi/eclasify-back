@@ -11,6 +11,9 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { AccessService, ALL_ROLES } from '../access/access.service';
 import { toEnglish } from '../common/errors/friendly-messages';
 import { currentLanguage } from '../common/i18n/request-language';
@@ -24,13 +27,22 @@ import {
 } from '../generated/prisma/client';
 import { StoredVariant } from '../media/hls/hls-encoder';
 import { HlsPlaylistService } from '../media/hls/hls-playlist.service';
+import { AUDIO_STANDARD_ID } from '../media/hls/hls-plan';
 import { PUBLISHER_ROLES } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { Cue } from '../subtitles/subtitle-rules';
 import { isManager } from '../teachings/teaching-access';
+import { AI_VOICE_ENGINE, AiVoiceEngine } from './ai-voice';
+import {
+  AI_VOICES,
+  AiVoice,
+  DUB_SOURCE_AI,
+  DUB_SOURCE_HUMAN,
+} from './ai-voice-rules';
 import { deleteDubSourceMedia } from './dub-cleanup';
 import { DubbingError } from './dubbing-error';
-import { DUBBING_ENGINE, DubbingEngine } from './dubbing-engine';
+import { DUBBING_ENGINE, DubbingEngine, fetchVariant } from './dubbing-engine';
 import {
   checkDubDuration,
   DubLanguage,
@@ -51,10 +63,16 @@ export function parseDubLanguage(lang: string): DubLanguage {
   return lang;
 }
 
+const LANGUAGE_NAMES: Record<DubLanguage, string> = {
+  fr: 'français',
+  en: 'anglais',
+};
+
 /**
- * Doublage humain : l'église fournit une piste audio (voix de l'interprète) dans l'autre langue du
- * message. File de tâches persistée dans DubTrack (une à la fois, reprise après redémarrage),
- * calage et normalisation de la voix, encodage HLS audio, gestion par l'église.
+ * Doublage d'un message dans l'autre langue (fr ↔ en). Humain : l'église fournit une piste audio
+ * (voix de l'interprète). Automatique : une voix de synthèse lit les sous-titres traduits, et la
+ * piste n'est publiée qu'après écoute par l'église. File de tâches persistée dans DubTrack (une à
+ * la fois, reprise après redémarrage), calage et normalisation de la voix, encodage HLS audio.
  */
 @Injectable()
 export class DubbingService
@@ -71,7 +89,17 @@ export class DubbingService
     private readonly hls: HlsPlaylistService,
     private readonly config: ConfigService<Env, true>,
     @Inject(DUBBING_ENGINE) private readonly engine: DubbingEngine,
+    @Inject(AI_VOICE_ENGINE) private readonly aiVoice: AiVoiceEngine,
   ) {}
+
+  /** Doublage automatique possible : doublage actif, DUBBING_AI_ENABLED et voix de synthèse installée. */
+  async aiEnabled(): Promise<boolean> {
+    return (
+      this.config.get('DUBBING_AI_ENABLED', { infer: true }) &&
+      this.aiVoice.isAvailable() &&
+      (await this.enabled())
+    );
+  }
 
   /** Fonction active : DUBBING_ENABLED et ffmpeg présent. */
   async enabled(): Promise<boolean> {
@@ -141,6 +169,7 @@ export class DubbingService
             id: true,
             kind: true,
             status: true,
+            durationSec: true,
             hlsStatus: true,
             hlsPrefix: true,
             hlsVariants: true,
@@ -159,6 +188,7 @@ export class DubbingService
         error: null,
       },
     });
+    let workDir: string | null = null;
     try {
       const { media } = track;
       if (
@@ -171,7 +201,26 @@ export class DubbingService
           false,
         );
       }
-      if (!track.sourceMedia) {
+      const hlsVariants = (media.hlsVariants as StoredVariant[] | null) ?? [];
+      const auto = track.source === DUB_SOURCE_AI;
+      let sourceFile: string | undefined;
+      let aiInfo: { subtitlesAt: Date; fastShare: number } | null = null;
+      if (auto) {
+        workDir = await mkdtemp(join(tmpdir(), 'eclesify-ai-dub-'));
+        const built = await this.buildAiVoice(
+          {
+            id: media.id,
+            hlsPrefix: media.hlsPrefix,
+            hlsVariants,
+            durationSec: media.durationSec,
+          },
+          track.language as DubLanguage,
+          track.voice === 'male' ? 'male' : 'female',
+          workDir,
+        );
+        sourceFile = built.file;
+        aiInfo = { subtitlesAt: built.subtitlesAt, fastShare: built.fastShare };
+      } else if (!track.sourceMedia) {
         throw new DubbingError(
           'L’enregistrement de la voix n’est plus disponible.',
           false,
@@ -180,13 +229,14 @@ export class DubbingService
       const result = await this.engine.render({
         language: track.language,
         version,
-        offsetMs: track.offsetMs,
-        sourceKey: track.sourceMedia.originalPath,
+        offsetMs: auto ? 0 : track.offsetMs,
+        sourceKey: track.sourceMedia?.originalPath,
+        sourceFile,
         media: {
           id: media.id,
           kind: media.kind,
           hlsPrefix: media.hlsPrefix,
-          hlsVariants: (media.hlsVariants as StoredVariant[] | null) ?? [],
+          hlsVariants,
           silentVariants: media.silentVariants as SilentVariant[] | null,
         },
       });
@@ -216,6 +266,12 @@ export class DubbingService
             downloadSizeBytes: result.download
               ? BigInt(result.download.size)
               : null,
+            ...(aiInfo
+              ? {
+                  subtitlesAt: aiInfo.subtitlesAt,
+                  fastShare: aiInfo.fastShare,
+                }
+              : {}),
             finishedAt: new Date(),
           },
         }),
@@ -228,7 +284,81 @@ export class DubbingService
       }
     } catch (error) {
       await this.fail(trackId, error);
+    } finally {
+      if (workDir) await rm(workDir, { recursive: true, force: true });
     }
+  }
+
+  /**
+   * Voix de synthèse : lit les sous-titres de la langue du doublage (traduits, éventuellement relus
+   * par l'église), avec le son d'origine en fond.
+   */
+  private async buildAiVoice(
+    media: {
+      id: string;
+      hlsPrefix: string;
+      hlsVariants: StoredVariant[];
+      durationSec: number | null;
+    },
+    language: DubLanguage,
+    voice: AiVoice,
+    dir: string,
+  ) {
+    if (!this.aiVoice.isAvailable()) {
+      throw new DubbingError(
+        'La voix de synthèse n’est pas installée sur le serveur.',
+        false,
+      );
+    }
+    const subtitles = await this.prisma.subtitleTrack.findUnique({
+      where: { mediaId_language: { mediaId: media.id, language } },
+      select: { cues: true, updatedAt: true },
+    });
+    const cues = (subtitles?.cues as Cue[] | null) ?? [];
+    if (!subtitles || cues.length === 0) {
+      throw new DubbingError(
+        `Les sous-titres en ${LANGUAGE_NAMES[language]} n’existent plus : générez-les avant le doublage automatique.`,
+        false,
+      );
+    }
+    if (!media.durationSec) {
+      throw new DubbingError(
+        'La durée du message est inconnue : le doublage est impossible.',
+        false,
+      );
+    }
+    // Son d'origine en fond : variante audio standard du HLS (petite, déjà découpée)
+    let background: string | null = null;
+    if (
+      media.hlsVariants.some(
+        (v) => v.set === 'audio' && v.id === AUDIO_STANDARD_ID,
+      )
+    ) {
+      background = await fetchVariant(
+        this.storage,
+        `${media.hlsPrefix}audio/`,
+        AUDIO_STANDARD_ID,
+        join(dir, 'original'),
+      ).catch((error: unknown) => {
+        this.logger.warn(
+          `Doublage automatique : son d'origine indisponible (${String(error)}), voix seule.`,
+        );
+        return null;
+      });
+    }
+    const built = await this.aiVoice.build({
+      cues,
+      language,
+      voice,
+      totalSec: media.durationSec,
+      dir,
+      background,
+    });
+    return {
+      file: built.file,
+      fastShare: built.fastShare,
+      subtitlesAt: subtitles.updatedAt,
+    };
   }
 
   private warnDelete(key: string, error: unknown) {
@@ -322,14 +452,35 @@ export class DubbingService
       published: boolean;
       durationSec: number | null;
       offsetMs: number;
+      voice: string | null;
+      subtitlesAt: Date | null;
+      fastShare: number | null;
       updatedAt: Date;
     },
     mediaId: string,
     isVideo: boolean,
+    subtitlesUpdatedAt: Map<string, Date>,
   ) {
+    const auto = track.source === DUB_SOURCE_AI;
+    const current = subtitlesUpdatedAt.get(track.language);
     return {
       language: track.language,
       source: track.source,
+      /** Doublage automatique : voix de synthèse (male, female), sinon null */
+      voice: auto ? track.voice : null,
+      /** Automatique : les sous-titres ont changé depuis ce doublage (le relancer pour les entendre) */
+      outdated: Boolean(
+        auto &&
+        track.status === DubStatus.READY &&
+        track.subtitlesAt &&
+        current &&
+        current.getTime() > track.subtitlesAt.getTime(),
+      ),
+      /** Automatique : part de phrases accélérées pour tenir dans le temps (0 à 1) */
+      fastShare:
+        auto && track.fastShare !== null
+          ? Math.round(track.fastShare * 100) / 100
+          : null,
       status: track.status,
       error:
         track.status === DubStatus.READY || !track.error
@@ -359,16 +510,39 @@ export class DubbingService
 
   async overview(userId: string, teachingId: string) {
     const { teaching, media } = await this.mediaOf(userId, teachingId, false);
-    const tracks = await this.prisma.dubTrack.findMany({
-      where: { mediaId: media.id },
-      orderBy: { language: 'asc' },
-    });
+    const [tracks, subtitles] = await Promise.all([
+      this.prisma.dubTrack.findMany({
+        where: { mediaId: media.id },
+        orderBy: { language: 'asc' },
+      }),
+      this.prisma.subtitleTrack.findMany({
+        where: { mediaId: media.id, cuesCount: { gt: 0 } },
+        select: { language: true, updatedAt: true },
+      }),
+    ]);
+    const subtitlesUpdatedAt = new Map(
+      subtitles.map((t) => [t.language, t.updatedAt]),
+    );
+    const original = dubOriginalLanguage(teaching.language) ?? 'fr';
+    const target: DubLanguage = original === 'fr' ? 'en' : 'fr';
     return {
       enabled: await this.enabled(),
-      originalLanguage: dubOriginalLanguage(teaching.language) ?? 'fr',
+      originalLanguage: original,
       mediaDurationSec: media.durationSec,
+      /** Doublage automatique : voix proposées et sous-titres de la langue cible prêts (il les lit) */
+      auto: {
+        enabled: await this.aiEnabled(),
+        voices: AI_VOICES,
+        language: target,
+        subtitlesReady: subtitlesUpdatedAt.has(target),
+      },
       tracks: tracks.map((t) =>
-        this.present(t, media.id, media.kind === MediaKind.VIDEO),
+        this.present(
+          t,
+          media.id,
+          media.kind === MediaKind.VIDEO,
+          subtitlesUpdatedAt,
+        ),
       ),
     };
   }
@@ -472,6 +646,10 @@ export class DubbingService
     });
     if (existing?.status === DubStatus.PROCESSING) throw this.inProgress();
     const data = {
+      source: DUB_SOURCE_HUMAN,
+      voice: null,
+      subtitlesAt: null,
+      fastShare: null,
       sourceMediaId: source.id,
       status: DubStatus.PROCESSING,
       error: null,
@@ -507,6 +685,99 @@ export class DubbingService
     return this.overview(userId, teachingId);
   }
 
+  /**
+   * Lance (ou relance) le doublage automatique d'une langue : une voix de synthèse lit les sous-titres
+   * de cette langue. La piste n'est jamais publiée d'office : l'église l'écoute puis la publie.
+   */
+  async generateAuto(
+    userId: string,
+    teachingId: string,
+    language: DubLanguage,
+    voice: AiVoice,
+  ) {
+    const { teaching, media } = await this.mediaOf(userId, teachingId, true);
+    if (!(await this.aiEnabled())) {
+      throw new ServiceUnavailableException(
+        'Le doublage automatique n’est pas disponible pour le moment.',
+      );
+    }
+    const original = dubOriginalLanguage(teaching.language);
+    if (!original) {
+      throw new BadRequestException(
+        'Le doublage ne gère que les messages en français ou en anglais.',
+      );
+    }
+    if (language === original) {
+      throw new BadRequestException(
+        'Le doublage doit être dans l’autre langue du message.',
+      );
+    }
+    if (
+      media.status !== MediaStatus.READY ||
+      media.hlsStatus !== HlsStatus.READY ||
+      (media.kind !== MediaKind.AUDIO && media.kind !== MediaKind.VIDEO)
+    ) {
+      throw new BadRequestException(
+        'Le message est encore en cours d’optimisation : réessayez dans quelques minutes.',
+      );
+    }
+    if (!media.durationSec) {
+      throw new BadRequestException(
+        'La durée du message est inconnue : le doublage est impossible.',
+      );
+    }
+    const subtitles = await this.prisma.subtitleTrack.findUnique({
+      where: { mediaId_language: { mediaId: media.id, language } },
+      select: { cuesCount: true },
+    });
+    if (!subtitles || subtitles.cuesCount === 0) {
+      throw new BadRequestException(
+        `Les sous-titres en ${LANGUAGE_NAMES[language]} ne sont pas encore prêts : le doublage automatique lit leur traduction.`,
+      );
+    }
+    const existing = await this.prisma.dubTrack.findUnique({
+      where: { mediaId_language: { mediaId: media.id, language } },
+    });
+    if (existing?.status === DubStatus.PROCESSING) throw this.inProgress();
+    if (existing && existing.source !== DUB_SOURCE_AI) {
+      throw new ConflictException(
+        'Une voix enregistrée par l’église existe déjà pour cette langue : supprimez-la avant de lancer le doublage automatique.',
+      );
+    }
+    const data = {
+      source: DUB_SOURCE_AI,
+      voice,
+      sourceMediaId: null,
+      status: DubStatus.PROCESSING,
+      error: null,
+      // Jamais publié sans écoute de l'église ; une nouvelle version retire l'ancienne
+      published: false,
+      offsetMs: 0,
+      durationSec: null,
+      attempts: 0,
+      runAfter: new Date(),
+      startedAt: null,
+      finishedAt: null,
+    };
+    if (existing) {
+      const { count } = await this.prisma.dubTrack.updateMany({
+        where: { id: existing.id, status: { not: DubStatus.PROCESSING } },
+        data,
+      });
+      if (count === 0) throw this.inProgress();
+    } else {
+      try {
+        await this.prisma.dubTrack.create({
+          data: { mediaId: media.id, language, ...data },
+        });
+      } catch {
+        throw this.inProgress();
+      }
+    }
+    void this.runPending().catch(() => undefined);
+    return this.overview(userId, teachingId);
+  }
+
   /** Nouveau décalage : la piste est retraitée à partir de l'enregistrement. */
   async setOffset(
     userId: string,
@@ -517,6 +788,11 @@ export class DubbingService
     const { media } = await this.mediaOf(userId, teachingId, true);
     const track = await this.track(media.id, language);
     if (track.status === DubStatus.PROCESSING) throw this.inProgress();
+    if (track.source === DUB_SOURCE_AI) {
+      throw new BadRequestException(
+        'Le calage ne s’applique qu’à une voix enregistrée par l’église.',
+      );
+    }
     if (!track.sourceMediaId) {
       throw new BadRequestException(
         'L’enregistrement n’est plus disponible : envoyez-le de nouveau.',
@@ -549,6 +825,7 @@ export class DubbingService
     teachingId: string,
     language: DubLanguage,
     published: boolean,
+    listened = false,
   ) {
     const { media } = await this.mediaOf(userId, teachingId, true);
     const track = await this.track(media.id, language);
@@ -556,6 +833,12 @@ export class DubbingService
     if (published && track.status !== DubStatus.READY) {
       throw new BadRequestException(
         'Cette piste n’est pas prête : relancez son traitement avant de la publier.',
+      );
+    }
+    // Jamais publié sans écoute de l'église : l'écran ne le propose qu'après l'écoute
+    if (published && track.source === DUB_SOURCE_AI && !listened) {
+      throw new BadRequestException(
+        'Écoutez le doublage automatique avant de le publier.',
       );
     }
     await this.prisma.dubTrack.update({

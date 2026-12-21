@@ -11,6 +11,11 @@ import * as request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import {
+  AI_VOICE_ENGINE,
+  KokoroVoiceEngine,
+  TTS_SAMPLE_RATE,
+} from '../src/dubbing/ai-voice';
 import { DubbingError } from '../src/dubbing/dubbing-error';
 import {
   DUBBING_ENGINE,
@@ -65,6 +70,38 @@ class GatedEngine implements DubbingEngine {
   }
 }
 let engine: GatedEngine;
+
+/** Faux Kokoro : un son par phrase (0,25 s par mot, 3 s au plus), écrit comme le vrai script. */
+const ttsCalls: Array<{ lang: string; voices: [string, number][] }> = [];
+const fakeTts = (input: string) => {
+  const req = JSON.parse(input) as {
+    lang: string;
+    voices: [string, number][];
+    out: string;
+    texts: string[];
+  };
+  ttsCalls.push({ lang: req.lang, voices: req.voices });
+  const items = req.texts.map((text, i) => {
+    if (!text.trim()) return { file: null, seconds: 0 };
+    const seconds = Math.min(3, 0.25 * text.split(/\s+/).length);
+    const n = Math.round(seconds * TTS_SAMPLE_RATE);
+    const buf = Buffer.alloc(n * 2);
+    for (let k = 0; k < n; k++) {
+      buf.writeInt16LE(
+        Math.round(8000 * Math.sin((2 * Math.PI * 220 * k) / TTS_SAMPLE_RATE)),
+        k * 2,
+      );
+    }
+    const file = join(req.out, `${i}.pcm`);
+    writeFileSync(file, buf);
+    return { file, seconds: n / TTS_SAMPLE_RATE };
+  });
+  return Promise.resolve({
+    code: 0,
+    stdout: JSON.stringify({ items }),
+    stderr: '',
+  });
+};
 
 describe('Doublage humain (e2e, ffmpeg réel)', () => {
   let app: INestApplication<App>;
@@ -239,6 +276,12 @@ describe('Doublage humain (e2e, ffmpeg réel)', () => {
         },
         inject: [StorageService, ConfigService],
       })
+      .overrideProvider(AI_VOICE_ENGINE)
+      .useFactory({
+        factory: (c: ConfigService) =>
+          new KokoroVoiceEngine(c as never, fakeTts),
+        inject: [ConfigService],
+      })
       .compile();
     app = moduleRef.createNestApplication<INestApplication<App>>();
     configureApp(app);
@@ -330,6 +373,12 @@ describe('Doublage humain (e2e, ffmpeg réel)', () => {
       enabled: true,
       originalLanguage: 'fr',
       mediaDurationSec: 14,
+      auto: {
+        enabled: true,
+        voices: ['male', 'female'],
+        language: 'en',
+        subtitlesReady: false,
+      },
       tracks: [],
     });
     const detail = (
@@ -865,6 +914,195 @@ describe('Doublage humain (e2e, ffmpeg réel)', () => {
       expect(detail.audioTracks).toHaveLength(1);
       // L'original, lui, est intact
       expect((await getText(detail.hlsUrl)).text).toBe(originalMasterBefore);
+    });
+  });
+
+  describe('doublage automatique (voix de synthèse)', () => {
+    const cues = [
+      { start: 0.5, end: 2.5, text: 'Beloved, this morning' },
+      { start: 2.5, end: 4, text: 'I want to speak to you about faith.' },
+      { start: 5, end: 8, text: 'God has not forgotten your name.' },
+      {
+        start: 12.5,
+        end: 13.5,
+        text: 'So do not give up, lift up your eyes and look to the Lord who helps you.',
+      },
+    ];
+    const auto = (voice: string, lang = 'en') =>
+      api()
+        .post(dubs(teachingV, `/${lang}/auto`))
+        .set(bearer(pastor))
+        .send({ voice });
+
+    it('refus clairs : sous-titres absents, voix inconnue, langue d’origine, inconnu', async () => {
+      const res = await auto('male').expect(400);
+      expect(res.body.message).toBe(
+        'Les sous-titres en anglais ne sont pas encore prêts : le doublage automatique lit leur traduction.',
+      );
+      await auto('robot').expect(400);
+      await auto('male', 'fr').expect(400);
+      await api()
+        .post(dubs(teachingV, '/en/auto'))
+        .set(bearer(stranger))
+        .send({ voice: 'male' })
+        .expect(403);
+      const en = await api()
+        .post(dubs(teachingV, '/en/auto'))
+        .set({ ...bearer(pastor), 'Accept-Language': 'en' })
+        .send({ voice: 'male' })
+        .expect(400);
+      expect(en.body.message).toBe(
+        'The English subtitles aren’t ready yet: automatic dubbing reads their translation.',
+      );
+    });
+
+    it('lit les sous-titres traduits, jamais publié avant écoute, puis publié et lisible', async () => {
+      await prisma.subtitleTrack.create({
+        data: {
+          mediaId: mediaV,
+          language: 'en',
+          source: 'TRANSLATION',
+          translated: true,
+          published: true,
+          cues,
+          cuesCount: cues.length,
+        },
+      });
+      const overview = await api()
+        .get(dubs(teachingV))
+        .set(bearer(pastor))
+        .expect(200);
+      expect(overview.body.auto.subtitlesReady).toBe(true);
+
+      ttsCalls.length = 0;
+      const started = await auto('male').expect(200);
+      expect(started.body.tracks).toEqual([
+        expect.objectContaining({
+          language: 'en',
+          source: 'AI',
+          voice: 'male',
+          status: 'PROCESSING',
+          published: false,
+        }),
+      ]);
+      await auto('female').expect(409); // déjà en cours
+      await settle();
+
+      // Voix anglaise d'homme choisie à l'écoute, phrases entières
+      expect(ttsCalls[0]).toEqual({
+        lang: 'en-gb',
+        voices: [['bm_george', 1]],
+      });
+      const ready = (
+        await api().get(dubs(teachingV)).set(bearer(pastor)).expect(200)
+      ).body.tracks[0];
+      expect(ready).toMatchObject({
+        source: 'AI',
+        voice: 'male',
+        status: 'READY',
+        error: null,
+        published: false,
+        outdated: false,
+      });
+      expect(ready.fastShare).toBeGreaterThan(0); // la dernière phrase a dû accélérer
+      expect(ready.previewUrl).toMatch(/\/en-video\/master\.m3u8$/);
+
+      // Pas encore pour les fidèles
+      let detail = (
+        await api().get(`/api/v1/catalog/teachings/${teachingV}`).expect(200)
+      ).body;
+      expect(detail.audioTracks).toHaveLength(1);
+
+      // Pas de calage pour une voix de synthèse ; publication seulement après écoute
+      await api()
+        .patch(dubs(teachingV, '/en'))
+        .set(bearer(pastor))
+        .send({ offsetMs: 500 })
+        .expect(400);
+      const refused = await api()
+        .post(dubs(teachingV, '/en/publish'))
+        .set(bearer(pastor))
+        .expect(400);
+      expect(refused.body.message).toBe(
+        'Écoutez le doublage automatique avant de le publier.',
+      );
+      await api()
+        .post(dubs(teachingV, '/en/publish'))
+        .set(bearer(pastor))
+        .send({ listened: true })
+        .expect(200);
+
+      detail = (
+        await api().get(`/api/v1/catalog/teachings/${teachingV}`).expect(200)
+      ).body;
+      expect(detail.audioTracks).toHaveLength(2);
+      expect(detail.audioTracks[0]).toMatchObject({ automatic: false });
+      const en = detail.audioTracks[1];
+      expect(en).toMatchObject({
+        language: 'en',
+        dubbed: true,
+        automatic: true,
+      });
+      const probe = await probeJson(
+        en.hlsUrl,
+        'stream=codec_type:format=duration',
+      );
+      const types = probe.streams.map((s) => s.codec_type);
+      expect(types).toContain('audio');
+      expect(types).toContain('video');
+      expect(Math.abs(Number(probe.format.duration) - 14)).toBeLessThan(0.6);
+    });
+
+    it('sous-titres corrigés : piste signalée « outdated », relance avec une autre voix', async () => {
+      await prisma.subtitleTrack.update({
+        where: { mediaId_language: { mediaId: mediaV, language: 'en' } },
+        data: { source: 'EDITED', cues: cues.slice(0, 3), cuesCount: 3 },
+      });
+      const before = (
+        await api().get(dubs(teachingV)).set(bearer(pastor)).expect(200)
+      ).body.tracks[0];
+      expect(before.outdated).toBe(true);
+
+      const restarted = await auto('female').expect(200);
+      // Nouvelle version : retirée des fidèles jusqu'à la prochaine écoute
+      expect(restarted.body.tracks[0]).toMatchObject({
+        voice: 'female',
+        status: 'PROCESSING',
+        published: false,
+      });
+      await settle();
+      const after = (
+        await api().get(dubs(teachingV)).set(bearer(pastor)).expect(200)
+      ).body.tracks[0];
+      expect(after).toMatchObject({
+        status: 'READY',
+        voice: 'female',
+        outdated: false,
+      });
+      expect(ttsCalls[ttsCalls.length - 1]).toEqual({
+        lang: 'en-us',
+        voices: [['af_bella', 1]],
+      });
+    });
+
+    it('une voix enregistrée par l’église n’est jamais écrasée par la voix de synthèse', async () => {
+      const track = await prisma.dubTrack.findFirstOrThrow({
+        where: { mediaId: mediaV, language: 'en' },
+      });
+      await prisma.dubTrack.update({
+        where: { id: track.id },
+        data: { source: 'HUMAN' },
+      });
+      await auto('male').expect(409);
+      await prisma.dubTrack.update({
+        where: { id: track.id },
+        data: { source: 'AI' },
+      });
+      await api()
+        .delete(dubs(teachingV, '/en'))
+        .set(bearer(pastor))
+        .expect(200);
+      await prisma.subtitleTrack.deleteMany({ where: { mediaId: mediaV } });
     });
   });
 

@@ -4,6 +4,7 @@ import {
   IsEnum,
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
@@ -504,6 +505,33 @@ class EnvironmentVariables {
   @IsBoolean()
   DUBBING_ENABLED: boolean = true;
 
+  // ── Doublage automatique (voix de synthèse Kokoro sur le serveur, gratuite) ──
+  /** Actif par défaut ; indisponible (auto.enabled=false) si Kokoro n'est pas installé */
+  @IsBoolean()
+  DUBBING_AI_ENABLED: boolean = true;
+
+  /** Python de l'environnement où kokoro-onnx est installé (ex : /opt/kokoro/venv/bin/python) */
+  @IsOptional()
+  @IsString()
+  KOKORO_PYTHON?: string;
+
+  /** Dossier du modèle Kokoro v1.0 (kokoro-v1.0.onnx, voices-v1.0.bin), ex : /opt/kokoro/models */
+  @IsOptional()
+  @IsString()
+  KOKORO_MODELS_DIR?: string;
+
+  /** Cœurs utilisés par la voix de synthèse (priorité basse) */
+  @IsInt()
+  @Min(1)
+  @Max(64)
+  KOKORO_THREADS: number = 4;
+
+  /** Volume du son d'origine sous la voix doublée, de 0 (voix seule) à 0,5 ; 0,12 = fond discret */
+  @IsNumber()
+  @Min(0)
+  @Max(0.5)
+  DUBBING_AI_BACKGROUND_VOLUME: number = 0.12;
+
   // ── Partages et classements ──
   /** Adresse publique des liens de partage (sans « / » final) ; par défaut PUBLIC_API_URL + « /s » */
   @IsOptional()
@@ -645,6 +673,9 @@ export function validateEnv(config: Record<string, unknown>): Env {
   }
   if (typeof cleaned.DUBBING_ENABLED === 'string') {
     cleaned.DUBBING_ENABLED = cleaned.DUBBING_ENABLED === 'true';
+  }
+  if (typeof cleaned.DUBBING_AI_ENABLED === 'string') {
+    cleaned.DUBBING_AI_ENABLED = cleaned.DUBBING_AI_ENABLED === 'true';
   }
   if (typeof cleaned.HLS_ENABLED === 'string') {
     cleaned.HLS_ENABLED = cleaned.HLS_ENABLED === 'true';

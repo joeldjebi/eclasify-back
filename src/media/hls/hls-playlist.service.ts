@@ -201,6 +201,8 @@ export class HlsPlaylistService {
     hasPlayableMedia: boolean,
     dubs: Array<{
       language: string;
+      /** HUMAN ou AI ; absent = HUMAN */
+      source?: string;
       downloadPath: string | null;
       downloadSizeBytes: bigint | null;
     }>,
@@ -216,6 +218,8 @@ export class HlsPlaylistService {
         label: label(language),
         original: true,
         dubbed: false,
+        /** Voix de synthèse : les apps affichent « Doublage automatique » */
+        automatic: false,
         hlsUrl: playback.hlsUrl,
         audioHlsUrl: playback.audioHlsUrl,
         downloadUrl: playback.downloadUrl,
@@ -229,6 +233,7 @@ export class HlsPlaylistService {
         label: label(dub.language),
         original: false,
         dubbed: true,
+        automatic: dub.source === 'AI',
         hlsUrl: this.dubUrl(
           media.id,
           dub.language,
