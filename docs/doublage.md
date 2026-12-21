@@ -173,6 +173,12 @@ mkdir -p /tmp/kokoro-essai && echo '{"lang":"en-gb","voices":[["bm_george",1]],"
 ```
 
 Puis dans le `.env` : `KOKORO_PYTHON=/opt/kokoro/venv/bin/python` et
-`KOKORO_MODELS_DIR=/opt/kokoro/models`, et redémarrer l'API. Sans ces deux réglages, le doublage
+`KOKORO_MODELS_DIR=/opt/kokoro/models`, et redémarrer l'API.
+
+Si l'essai échoue avec `libespeak-ng.so: failed to map segment from shared object`, `/tmp` est
+monté « noexec » (cas de notre serveur) : la prononciation y copie espeak-ng avant de le charger.
+Donner un dossier temporaire exécutable, accessible à l'utilisateur de l'API :
+`KOKORO_TMPDIR=/home/eclesify/app/kokoro-tmp` (créé par le script s'il manque), et ajouter
+`KOKORO_TMPDIR=…` devant la commande d'essai. Sans ces deux réglages, le doublage
 automatique se déclare indisponible (`auto.enabled = false`, `POST …/auto` en 503) ; le doublage
 humain n'est pas touché.

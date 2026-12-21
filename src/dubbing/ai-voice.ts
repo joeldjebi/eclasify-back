@@ -237,6 +237,7 @@ export class KokoroVoiceEngine implements AiVoiceEngine {
 
   /** Python isolé (-I), en priorité basse, sans les variables de l'API. */
   private run(input: string) {
+    const tmpDir = this.config.get('KOKORO_TMPDIR', { infer: true });
     return new Promise<{ code: number; stdout: string; stderr: string }>(
       (resolve, reject) => {
         const child = spawn(
@@ -247,6 +248,8 @@ export class KokoroVoiceEngine implements AiVoiceEngine {
               PATH: process.env.PATH ?? '/usr/bin:/bin',
               HOME: tmpdir(),
               KOKORO_MODELS_DIR: this.models as string,
+              // Dossier où espeak-ng peut être chargé (/tmp du serveur monté « noexec »)
+              ...(tmpDir ? { KOKORO_TMPDIR: tmpDir, TMPDIR: tmpDir } : {}),
               KOKORO_THREADS: String(
                 this.config.get('KOKORO_THREADS', { infer: true }),
               ),

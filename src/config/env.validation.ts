@@ -520,6 +520,14 @@ class EnvironmentVariables {
   @IsString()
   KOKORO_MODELS_DIR?: string;
 
+  /**
+   * Dossier temporaire où un fichier peut être exécuté (la prononciation y charge espeak-ng) : à
+   * renseigner si /tmp est monté « noexec », ex : /home/eclesify/app/kokoro-tmp
+   */
+  @IsOptional()
+  @IsString()
+  KOKORO_TMPDIR?: string;
+
   /** Cœurs utilisés par la voix de synthèse (priorité basse) */
   @IsInt()
   @Min(1)

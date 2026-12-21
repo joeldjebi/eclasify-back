@@ -3,6 +3,9 @@
 onnxruntime via kokoro-onnx, sur le serveur, sans service en ligne ni PyTorch.
 
 Modèles dans KOKORO_MODELS_DIR : kokoro-v1.0.onnx et voices-v1.0.bin.
+KOKORO_TMPDIR (facultatif) : dossier temporaire où l'on peut exécuter un fichier. La prononciation
+(phonemizer) y copie la bibliothèque espeak-ng puis la charge : impossible dans un /tmp monté
+« noexec » (cas du serveur).
 
 Appelé par l'API (src/dubbing/ai-voice.ts) :
   entrée standard : {"lang": "fr-fr", "voices": [["ff_siwis", 0.5], ["am_michael", 0.5]],
@@ -16,8 +19,16 @@ Avec --check : 0 si le modèle se charge, 3 sinon.
 import json
 import os
 import sys
+import tempfile
 
 SAMPLE_RATE = 24000
+
+
+def use_tmpdir():
+    path = os.environ.get("KOKORO_TMPDIR", "")
+    if path:
+        os.makedirs(path, exist_ok=True)
+        tempfile.tempdir = path
 
 
 def load():
@@ -48,6 +59,7 @@ def style(kokoro, voices):
 
 
 def main():
+    use_tmpdir()
     if "--check" in sys.argv:
         try:
             sys.exit(0 if load() is not None else 3)
