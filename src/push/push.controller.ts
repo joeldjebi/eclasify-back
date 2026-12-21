@@ -49,7 +49,7 @@ export class PushController {
 
   @Put('me/push')
   setPreference(@CurrentUser() user: AuthUser, @Body() dto: PushPreferenceDto) {
-    return this.push.setPreference(user.id, dto.enabled);
+    return this.push.setPreference(user.id, dto);
   }
 
   /** L'app signale l'ouverture d'une notification (campaignId reçu dans `data`). */

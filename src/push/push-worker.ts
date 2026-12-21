@@ -11,6 +11,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushAudience, PushAudienceService } from './push-audience';
 import { PushAutoService } from './push-auto.service';
+import { PushCompanionService } from './push-companion.service';
 import { personalize, pushData } from './push-text';
 import { PUSH_SENDER, PushSender } from './push.types';
 
@@ -41,6 +42,7 @@ export class PushWorker
     private readonly prisma: PrismaService,
     private readonly audience: PushAudienceService,
     private readonly auto: PushAutoService,
+    private readonly companion: PushCompanionService,
     private readonly config: ConfigService<Env, true>,
     @Inject(PUSH_SENDER) private readonly sender: PushSender,
   ) {}
@@ -89,6 +91,8 @@ export class PushWorker
     while (!this.stopped) {
       // Notifications automatiques (publications, lives) : créent des campagnes déjà figées
       await this.auto.scan();
+      // Accompagnement (populaire, témoignages) : au plus une passe toutes les 5 min
+      await this.companion.scan();
       await this.promoteScheduled();
       await this.materializeNext();
       const worked = await this.sendBatch();

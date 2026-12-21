@@ -323,7 +323,7 @@ export class PushCampaignsService {
     // Les messages ciblés (commandes boutique) ne sont jamais listés : ce ne sont pas des campagnes
     if (query.kind === 'manual') where.kind = 'MANUAL';
     else if (query.kind === 'auto') {
-      where.kind = { in: ['AUTO', 'AUTO_DISCOVERY'] };
+      where.kind = { in: ['AUTO', 'AUTO_DISCOVERY', 'COMPANION'] };
     } else where.kind = { not: 'TRANSACTIONAL' };
     if (query.status) where.status = query.status;
     const q = query.q?.trim();

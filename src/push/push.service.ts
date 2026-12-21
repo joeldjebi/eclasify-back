@@ -1,7 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { isAppLanguage } from '../common/i18n/language';
 import { PrismaService } from '../prisma/prisma.service';
-import { RegisterDeviceDto } from './push.dto';
+import { PushPreferenceDto, RegisterDeviceDto } from './push.dto';
+import { COMPANION_TYPES } from './push-companion.rules';
 
 /** Appareils conservés par fidèle (les plus anciens sont retirés). */
 export const MAX_DEVICES_PER_USER = 10;
@@ -50,20 +51,35 @@ export class PushService {
     await this.prisma.pushDevice.deleteMany({ where: { token, userId } });
   }
 
+  /** « Recevoir les notifications » et, type par type, les notifications d'accompagnement. */
   async preference(userId: string) {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { pushEnabled: true },
+      select: { pushEnabled: true, pushCompanionMuted: true },
     });
-    return { enabled: user.pushEnabled };
+    return preferenceOf(user.pushEnabled, user.pushCompanionMuted);
   }
 
-  async setPreference(userId: string, enabled: boolean) {
-    await this.prisma.user.update({
+  async setPreference(userId: string, dto: PushPreferenceDto) {
+    const current = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      data: { pushEnabled: enabled },
+      select: { pushCompanionMuted: true },
     });
-    return { enabled };
+    const muted = new Set(current.pushCompanionMuted);
+    for (const type of COMPANION_TYPES) {
+      const on = dto.companion?.[type];
+      if (on === true) muted.delete(type);
+      if (on === false) muted.add(type);
+    }
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...(dto.enabled !== undefined ? { pushEnabled: dto.enabled } : {}),
+        pushCompanionMuted: [...muted].sort(),
+      },
+      select: { pushEnabled: true, pushCompanionMuted: true },
+    });
+    return preferenceOf(user.pushEnabled, user.pushCompanionMuted);
   }
 
   /** Ouverture d'une notification : comptée une seule fois par fidèle et par campagne. */
@@ -85,4 +101,14 @@ export class PushService {
     }
     return { recorded: created.count > 0 };
   }
+}
+
+/** Réponse de GET / PUT me/push. */
+export function preferenceOf(enabled: boolean, muted: string[]) {
+  return {
+    enabled,
+    companion: Object.fromEntries(
+      COMPANION_TYPES.map((t) => [t, !muted.includes(t)]),
+    ) as Record<(typeof COMPANION_TYPES)[number], boolean>,
+  };
 }

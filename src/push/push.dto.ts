@@ -1,4 +1,4 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsIn,
@@ -7,6 +7,7 @@ import {
   IsUUID,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
 const trim = () =>
@@ -39,9 +40,27 @@ export class RegisterDeviceDto {
   appVersion?: string;
 }
 
-export class PushPreferenceDto {
+/** Notifications d'accompagnement envoyées par le serveur, type par type (absent : inchangé). */
+export class PushCompanionPreferenceDto {
+  @IsOptional()
   @IsBoolean()
-  enabled!: boolean;
+  popular?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  testimony?: boolean;
+}
+
+export class PushPreferenceDto {
+  /** Absent : inchangé (seuls les types d'accompagnement sont modifiés). */
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PushCompanionPreferenceDto)
+  companion?: PushCompanionPreferenceDto;
 }
 
 export class PushOpenedDto {

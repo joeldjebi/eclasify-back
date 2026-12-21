@@ -182,6 +182,8 @@ model User {
   deletedAt           DateTime?  @map("deleted_at") // anonymisation effectuée
   // Le fidèle accepte les notifications push (false : aucune campagne ne lui est envoyée)
   pushEnabled         Boolean    @default(true) @map("push_enabled")
+  // Notifications d'accompagnement coupées par le fidèle (types : popular, testimony)
+  pushCompanionMuted  String[]   @default([]) @map("push_companion_muted")
   // Acceptation des CGU et de la politique de confidentialité (app mobile, à la première connexion)
   termsAcceptedAt     DateTime?  @map("terms_accepted_at")
   termsVersion        String?    @map("terms_version") @db.VarChar(20)
@@ -224,6 +226,7 @@ model User {
   authTokens                 AuthToken[]
   mailCampaigns              MailCampaign[]
   pushDevices                PushDevice[]
+  pushCompanionSends         PushCompanionSend[]
   pushCampaigns              PushCampaign[]
   pushOpens                  PushCampaignOpen[]
   teachingImpacts            TeachingImpact[]
@@ -1703,6 +1706,7 @@ enum PushCampaignKind {
   MANUAL // envoyée depuis la console Super Admin
   AUTO // automatique : publication / live d'une église ou d'un prédicateur suivi
   AUTO_DISCOVERY // automatique : fidèle sans abonnement, églises/prédicateurs les plus suivis
+  COMPANION // accompagnement : message populaire chez ses églises, témoignages sur un message écouté
   TRANSACTIONAL // message à un seul fidèle (ex : commande boutique) ; absent de la liste du Super Admin
 }
 
@@ -1765,6 +1769,24 @@ model PushDelivery {
 }
 
 // Ouverture d'une notification par un fidèle (une seule par campagne et par fidèle)
+// Notification d'accompagnement envoyée : une par fidèle et par jour (date locale), jamais deux
+// fois le même contenu. Sert aussi au plafond de la semaine et aux ouvertures par type.
+model PushCompanionSend {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  localDate  String   @map("local_date") @db.VarChar(10) // AAAA-MM-JJ dans le fuseau du fidèle
+  type       String   @db.VarChar(20) // popular | testimony
+  contentId  String   @map("content_id") @db.Uuid // enseignement annoncé
+  campaignId String?  @map("campaign_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, localDate])
+  @@index([userId, createdAt])
+  @@map("push_companion_sends")
+}
+
 model PushCampaignOpen {
   id         String   @id @default(uuid()) @db.Uuid
   campaignId String   @map("campaign_id") @db.Uuid

@@ -45,7 +45,7 @@ describe('PushCampaignsService.list', () => {
     );
     const args = findMany.mock.calls[0][0] as Record<string, unknown>;
     expect(args.where).toEqual({
-      kind: { in: ['AUTO', 'AUTO_DISCOVERY'] },
+      kind: { in: ['AUTO', 'AUTO_DISCOVERY', 'COMPANION'] },
       status: 'DONE',
       OR: [
         { title: { contains: 'culte', mode: 'insensitive' } },

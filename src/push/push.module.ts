@@ -5,6 +5,7 @@ import { FcmPushSender } from './fcm.sender';
 import { LogPushSender } from './log.sender';
 import { PushAudienceService } from './push-audience';
 import { PushAutoService } from './push-auto.service';
+import { PushCompanionService } from './push-companion.service';
 import { PushController } from './push.controller';
 import { PushNotifyService } from './push-notify.service';
 import { PushService } from './push.service';
@@ -39,6 +40,7 @@ export function createPushSender(config: ConfigService<Env, true>): PushSender {
     PushService,
     PushAudienceService,
     PushAutoService,
+    PushCompanionService,
     PushWorker,
     PushNotifyService,
   ],

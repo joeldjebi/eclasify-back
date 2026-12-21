@@ -22,8 +22,10 @@ propriétaire. 10 appareils au maximum par fidèle (les plus anciens sont retir�
 jeton d'un autre fidèle.
 
 ### `GET /me/push` · `PUT /me/push`
-Préférence « recevoir les notifications » : `{ "enabled": true|false }`. À `false`, aucune campagne
-n'est envoyée à ce fidèle (ses appareils restent enregistrés).
+Préférence « recevoir les notifications » : `{ "enabled": true|false, "companion": { "popular": true|false,
+"testimony": true|false } }`. À `enabled: false`, aucune campagne n'est envoyée à ce fidèle (ses appareils
+restent enregistrés). `PUT` accepte l'un ou l'autre champ (absent : inchangé) et renvoie l'état complet ;
+`companion` règle type par type les notifications d'accompagnement (voir plus bas).
 
 ## Données reçues (`data` du message FCM)
 
@@ -95,7 +97,30 @@ locale d'un live dont l'id figure dans la route `eclesify://app/live/<id>` d'un 
 afficher le push seul au premier plan).
 
 Historique Super Admin : badge « Automatique » et filtre Toutes / Manuelles / Automatiques
-(`GET /admin/push/campaigns?kind=manual|auto`) ; champ `kind` : `MANUAL`, `AUTO`, `AUTO_DISCOVERY`.
+(`GET /admin/push/campaigns?kind=manual|auto`) ; champ `kind` : `MANUAL`, `AUTO`, `AUTO_DISCOVERY`,
+`COMPANION`.
+
+## Notifications d'accompagnement
+
+Envoyées même quand personne ne publie, sans action du Super Admin. Deux moteurs se partagent les
+jours (date locale, jours depuis le 1er janvier 1970) pour qu'un fidèle en reçoive au plus une par jour :
+
+- **Serveur, jours impairs** (`src/push/push-companion.*`, campagnes `COMPANION`) :
+  - `popular` — « Le plus écouté cette semaine à {église} » : église ou serviteur suivi, message pas
+    encore écouté ;
+  - `testimony` — « Ce message a touché des vies » : nouveaux témoignages publiés sur un message écouté
+    jusqu'au bout.
+- **App, un jour pair sur deux** (`lib/core/push/companion_*.dart`, notifications locales, sans compte ni
+  réseau) : « Reprendre » (message commencé il y a 1 à 7 jours) et « Pour ce que vous vivez » (les besoins
+  restent sur le téléphone ; le texte ne les nomme pas).
+
+Règles communes : heure tirée au hasard (mais stable pour un fidèle et un jour) dans 7 h – 9 h,
+12 h – 14 h ou 18 h – 20 h ; jamais deux fois le même contenu ; tirage pondéré par le taux d'ouverture
+de chaque type (un type jamais ouvert devient rare) ; chaque type se coupe dans Profil → Notifications →
+Suggestions. Côté serveur en plus : fuseau du pays du fidèle, `PUSH_COMPANION_MAX_PER_WEEK` (2) par
+semaine, rien dans les 24 h qui suivent une notification de publication, un envoi par fidèle et par jour
+(table `push_companion_sends`). `PUSH_COMPANION_ENABLED=false` coupe le moteur serveur (défaut : actif,
+sauf `NODE_ENV=test`).
 
 ## Acceptation des CGU et de la politique de confidentialité
 

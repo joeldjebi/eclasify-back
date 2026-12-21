@@ -308,6 +308,20 @@ class EnvironmentVariables {
   @Max(100)
   PUSH_AUTO_DISCOVERY_TOP: number = 10;
 
+  /**
+   * Notifications d'accompagnement (le plus écouté chez ses églises, témoignages sur un message
+   * écouté). Par défaut : actives partout sauf en tests.
+   */
+  @IsOptional()
+  @IsBoolean()
+  PUSH_COMPANION_ENABLED?: boolean;
+
+  /** Plafond d'accompagnement envoyé par le serveur, par fidèle et par semaine (l'app en envoie autant) */
+  @IsInt()
+  @Min(0)
+  @Max(7)
+  PUSH_COMPANION_MAX_PER_WEEK: number = 2;
+
   // ── Suppression de compte ──
   /** Délai de grâce avant l'anonymisation d'un compte dont la suppression est demandée, en jours */
   @IsInt()
@@ -597,6 +611,9 @@ export function validateEnv(config: Record<string, unknown>): Env {
   }
   if (typeof cleaned.PUSH_AUTO_ENABLED === 'string') {
     cleaned.PUSH_AUTO_ENABLED = cleaned.PUSH_AUTO_ENABLED === 'true';
+  }
+  if (typeof cleaned.PUSH_COMPANION_ENABLED === 'string') {
+    cleaned.PUSH_COMPANION_ENABLED = cleaned.PUSH_COMPANION_ENABLED === 'true';
   }
   if (typeof cleaned.SUBTITLES_ENABLED === 'string') {
     cleaned.SUBTITLES_ENABLED = cleaned.SUBTITLES_ENABLED === 'true';
