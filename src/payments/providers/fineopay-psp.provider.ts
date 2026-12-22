@@ -15,6 +15,7 @@ import {
   NotificationRequest,
   PaymentChannel,
   PaymentProvider,
+  parseCurrencies,
   ProviderBalance,
 } from './payment-provider';
 
@@ -34,6 +35,16 @@ export class FineoPayPspProvider implements PaymentProvider {
 
   isConfigured(): boolean {
     return this.client.isConfigured();
+  }
+
+  /** FineoPay encaisse dans la devise du compte marchand (FINEOPAY_CURRENCIES, XOF par défaut). */
+  supportsCurrency(currencyCode: string): boolean {
+    const accepted = parseCurrencies(
+      this.config?.get('FINEOPAY_CURRENCIES', { infer: true }),
+    );
+    return (
+      accepted.includes('*') || accepted.includes(currencyCode.toUpperCase())
+    );
   }
 
   /** Vrai si le secret de signature des webhooks est renseigné. */

@@ -30,7 +30,8 @@ describe('Transactions et bilan financier — Super Admin (e2e)', () => {
   const CUR = letters();
   const CUR2 =
     `${CUR[0]}${CUR[2]}${CUR[1]}` === CUR ? 'QQQ' : `${CUR[1]}${CUR[0]}Q`;
-  const ISO2 = letters().slice(0, 2);
+  // « Q… » : jamais un vrai pays de la base (CI, FR)
+  const ISO2 = `Q${letters()[0]}`;
   const ISO2B = `${ISO2[1]}${ISO2[0]}` === ISO2 ? 'QX' : `${ISO2[1]}${ISO2[0]}`;
 
   let superAdmin: string;

@@ -11,6 +11,9 @@ process.env.STORAGE_LOCAL_PATH = join(tmpdir(), 'eclesify-test-storage');
 process.env.RANKINGS_CACHE_TTL_SEC = '0';
 // HLS désactivé par défaut dans les tests (conversions plus lourdes) ; test/hls.e2e-spec.ts l'active
 process.env.HLS_ENABLED = 'false';
+// Devises fictives par test (bilans isolés) : toutes encaissables par le faux FineoPay
+// (le refus d'une devise non prise en charge est couvert par checkout-currency.spec.ts)
+process.env.FINEOPAY_CURRENCIES = '*';
 // Verrou de conversion propre aux tests (ne gêne pas une API de développement qui convertirait en même temps)
 process.env.MEDIA_LOCK_PATH = join(tmpdir(), 'eclesify-test-conversion.lock');
 // File des campagnes e-mail : arrêtée par défaut (test/communications.e2e-spec.ts l'active),

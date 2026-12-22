@@ -20,7 +20,7 @@ describe('Authentification (e2e)', () => {
   it('refuse un pays inconnu ou inactif', () =>
     api()
       .post('/api/v1/auth/otp/request')
-      .send({ country: 'FR', phone: '0600000000' })
+      .send({ country: 'XX', phone: '0600000000' })
       .expect(400));
 
   it('refuse un numéro de mauvaise longueur', () =>

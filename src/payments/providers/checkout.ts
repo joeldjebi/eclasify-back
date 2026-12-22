@@ -9,6 +9,8 @@ import { PaymentProviderRegistry } from './payment-provider.registry';
 
 export const UNAVAILABLE =
   'Le paiement n’est pas disponible pour le moment. Réessayez dans un instant.';
+export const CURRENCY_UNAVAILABLE =
+  'Le paiement en ligne n’est pas encore disponible dans ce pays.';
 export const CHANNEL_REQUIRED = 'Choisissez un moyen de paiement.';
 export const CHANNEL_UNAVAILABLE =
   'Ce moyen de paiement n’est pas disponible pour le moment. Choisissez-en un autre.';
@@ -26,10 +28,26 @@ export interface CheckoutChoice {
  */
 export async function resolveCheckout(
   registry: PaymentProviderRegistry,
-  country: { paymentProvider?: ProviderCode | null; iso2?: string },
+  country: {
+    paymentProvider?: ProviderCode | null;
+    iso2?: string;
+    currencyCode?: string;
+  },
   channel: string | undefined,
 ): Promise<CheckoutChoice> {
   const provider = registry.forCountry(country);
+  // Devise non encaissable par l'agrégateur (ex. EUR chez FineoPay, compte en XOF) : refus net,
+  // jamais un débit du même montant dans une autre devise
+  if (
+    country.currencyCode &&
+    provider.supportsCurrency &&
+    !provider.supportsCurrency(country.currencyCode)
+  ) {
+    throw new HttpException(
+      CURRENCY_UNAVAILABLE,
+      HttpStatus.UNPROCESSABLE_ENTITY,
+    );
+  }
   if (!provider.isConfigured()) {
     throw new HttpException(UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
   }

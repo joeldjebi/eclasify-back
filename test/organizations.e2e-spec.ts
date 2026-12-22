@@ -73,7 +73,7 @@ describe('Organisations, branches et rôles (e2e)', () => {
     await api()
       .post('/api/v1/organizations')
       .set(bearer(pastor))
-      .send({ country: 'FR', name: 'Ministère X' })
+      .send({ country: 'XX', name: 'Ministère X' })
       .expect(400);
 
     const res = await api()

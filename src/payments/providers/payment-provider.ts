@@ -81,6 +81,20 @@ export interface PaymentProvider {
   getBalances(): Promise<ProviderBalance[] | null>;
   /** Canaux ACTIFS proposables au fidèle ([] si l'agrégateur n'en expose pas) */
   listChannels(countryIso2?: string): Promise<PaymentChannel[]>;
+  /** Vrai si l'agrégateur encaisse dans cette devise (ISO 4217) ; absent = toutes */
+  supportsCurrency?(currencyCode: string): boolean;
+}
+
+/** « XOF, xaf » → ['XOF', 'XAF'] ; « * » → ['*'] (toutes) ; vide ou absent → [fallback]. */
+export function parseCurrencies(
+  raw: string | undefined | null,
+  fallback = 'XOF',
+): string[] {
+  const list = (raw ?? '')
+    .split(',')
+    .map((c) => c.trim().toUpperCase())
+    .filter((c) => c === '*' || /^[A-Z]{3}$/.test(c));
+  return list.length ? list : [fallback];
 }
 
 /** Erreur d'un agrégateur dont le message peut être montré tel quel au fidèle (en français). */

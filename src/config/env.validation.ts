@@ -660,6 +660,14 @@ class EnvironmentVariables {
   @Max(1440)
   FINEOPAY_PENDING_TTL_MINUTES: number = 120;
 
+  /**
+   * Devises encaissables par FineoPay, séparées par des virgules (devise du compte marchand).
+   * FineoPay ignore la devise envoyée : un pays dans une autre devise (ex. EUR) est refusé au
+   * paiement plutôt que débité en XOF.
+   */
+  @IsString()
+  FINEOPAY_CURRENCIES: string = 'XOF';
+
   /** Adresse du site des fidèles (retour du paiement), sans « / » final */
   @IsString()
   PUBLIC_WEB_URL: string = 'https://eclesify.com';

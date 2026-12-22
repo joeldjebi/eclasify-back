@@ -27,6 +27,8 @@ export const DEFAULT_MESSAGES_EN: Record<number, string> = {
 export const EN_MESSAGES: Record<string, string> = {
   // ── Semences et paiements ──
   'Choisissez un moyen de paiement.': 'Choose a payment method.',
+  'Le paiement en ligne n’est pas encore disponible dans ce pays.':
+    'Online payment is not available in this country yet.',
   'Ce moyen de paiement n’est pas disponible pour le moment. Choisissez-en un autre.':
     'This payment method is not available right now. Please choose another one.',
   'FineoPay PSP n’est pas configuré sur le serveur (clé API ou adresse manquante). Configurez-le avant de l’activer dans un pays.':

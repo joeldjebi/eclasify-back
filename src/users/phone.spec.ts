@@ -21,3 +21,25 @@ describe('toE164', () => {
     expect(toE164(input, ci)).toBeNull();
   });
 });
+
+describe('toE164 (France : 9 chiffres, préfixe national « 0 »)', () => {
+  const fr = { phoneCode: '+33', phoneLength: 9 };
+
+  it.each([
+    ['06 12 34 56 78', '+33612345678'],
+    ['0612345678', '+33612345678'],
+    ['612345678', '+33612345678'],
+    ['+33 6 12 34 56 78', '+33612345678'],
+    ['+33 06 12 34 56 78', '+33612345678'],
+    ['33612345678', '+33612345678'],
+  ])('normalise %s', (input, expected) => {
+    expect(toE164(input, fr)).toBe(expected);
+  });
+
+  it.each([['06 12 34 56'], ['16 12 34 56 78 9'], ['+225 07 00 00 00 00']])(
+    'refuse %s',
+    (input) => {
+      expect(toE164(input, fr)).toBeNull();
+    },
+  );
+});
