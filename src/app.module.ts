@@ -29,6 +29,7 @@ import { SocialModule } from './social/social.module';
 import { ExternalImageModule } from './common/external-image/external-image.module';
 import { StorageModule } from './storage/storage.module';
 import { DubbingModule } from './dubbing/dubbing.module';
+import { ImportsModule } from './imports/imports.module';
 import { SubtitlesModule } from './subtitles/subtitles.module';
 import { TeachingsModule } from './teachings/teachings.module';
 import { TestimoniesModule } from './testimonies/testimonies.module';
@@ -60,6 +61,7 @@ import { UsersModule } from './users/users.module';
     TeachingsModule,
     SubtitlesModule,
     DubbingModule,
+    ImportsModule,
     PlaybackModule,
     ThemesModule,
     SocialModule,

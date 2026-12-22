@@ -545,6 +545,31 @@ class EnvironmentVariables {
   @IsBoolean()
   DUBBING_AI_AUTO: boolean = true;
 
+  // ── Import d'enseignements existants (podcast RSS, liste de liens) ──
+
+  /** Tâche de fond d'import (téléchargement des épisodes, synchronisation des podcasts) */
+  @IsBoolean()
+  IMPORTS_ENABLED: boolean = true;
+
+  /**
+   * Autorise les adresses du réseau local (127.0.0.1, 10.x…) : tests uniquement. En production,
+   * un lien vers le réseau interne du serveur est toujours refusé.
+   */
+  @IsBoolean()
+  IMPORT_ALLOW_PRIVATE_HOSTS: boolean = false;
+
+  /** Intervalle de synchronisation des podcasts (nouveaux épisodes), en heures */
+  @IsInt()
+  @Min(1)
+  @Max(168)
+  IMPORT_SYNC_HOURS: number = 6;
+
+  /** Durée maximale du téléchargement d'un épisode, en minutes */
+  @IsInt()
+  @Min(1)
+  @Max(180)
+  IMPORT_DOWNLOAD_TIMEOUT_MIN: number = 30;
+
   /** Voix du doublage lancé d'office : male ou female */
   @IsIn(['male', 'female'])
   DUBBING_AI_AUTO_VOICE: 'male' | 'female' = 'male';
@@ -711,6 +736,13 @@ export function validateEnv(config: Record<string, unknown>): Env {
   }
   if (typeof cleaned.DUBBING_AI_AUTO === 'string') {
     cleaned.DUBBING_AI_AUTO = cleaned.DUBBING_AI_AUTO === 'true';
+  }
+  for (const key of [
+    'IMPORTS_ENABLED',
+    'IMPORT_ALLOW_PRIVATE_HOSTS',
+  ] as const) {
+    if (typeof cleaned[key] === 'string')
+      cleaned[key] = cleaned[key] === 'true';
   }
   if (typeof cleaned.DUBBING_AI_ENABLED === 'string') {
     cleaned.DUBBING_AI_ENABLED = cleaned.DUBBING_AI_ENABLED === 'true';

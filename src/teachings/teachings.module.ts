@@ -32,6 +32,6 @@ import { TeachingsService } from './teachings.service';
     AudienceService,
   ],
   // Présentation des enseignements (historique, J'aime, classements, pages Pasteur)
-  exports: [CatalogService, EngagementModule],
+  exports: [CatalogService, EngagementModule, TeachingsService],
 })
 export class TeachingsModule {}

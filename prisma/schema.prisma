@@ -252,6 +252,7 @@ model User {
   teachingReports            TeachingReport[]        @relation("TeachingReporter")
   servantKycReviewed         ServantKyc[]            @relation("ServantKycReviewer")
   prayerTestimonyReports     PrayerTestimonyReport[]
+  importSources              ImportSource[]
 
   @@index([deletionScheduledAt])
   @@map("users")
@@ -472,6 +473,7 @@ model Organization {
   servantChannel  ServantProfile?        @relation("ServantChannel")
   products        Product[]
   orders          Order[]
+  importSources   ImportSource[]
 
   @@index([verificationStatus])
   @@index([kind, verificationStatus])
@@ -525,6 +527,7 @@ model Branch {
   productStocks ProductStock[]
   orders        Order[]
   lives         LiveStream[]
+  importSources ImportSource[]
 
   @@index([organizationId])
   @@index([parentId])
@@ -2470,4 +2473,77 @@ model TeachingReport {
   @@unique([teachingId, reporterId])
   @@index([teachingId, createdAt])
   @@map("teaching_reports")
+}
+
+// ── Import d'enseignements existants (podcast RSS, liste de liens) ──
+
+enum ImportSourceKind {
+  RSS // flux de podcast : propriété vérifiée par un code dans sa description, synchronisé
+  LINKS // liste de liens (Excel/CSV collé) : droits attestés par le pasteur
+}
+
+enum ImportItemStatus {
+  PENDING // en file
+  IMPORTING // téléchargement et création du brouillon en cours
+  DONE // brouillon créé (teachingId)
+  FAILED // abandonné (motif dans error)
+  SKIPPED // ignoré (épisode sans fichier audio ou vidéo)
+}
+
+/**
+ * Source d'import d'une branche : un podcast (RSS) ou une liste de liens.
+ */
+model ImportSource {
+  id               String           @id @default(uuid()) @db.Uuid
+  organizationId   String           @map("organization_id") @db.Uuid
+  branchId         String           @map("branch_id") @db.Uuid
+  createdById      String           @map("created_by_id") @db.Uuid
+  kind             ImportSourceKind
+  url              String?          @db.VarChar(1000) // flux RSS
+  title            String?          @db.VarChar(300)
+  imageUrl         String?          @map("image_url") @db.VarChar(1000)
+  verificationCode String           @map("verification_code") @db.VarChar(40)
+  verifiedAt       DateTime?        @map("verified_at") // propriété prouvée (RSS) ou droits attestés (liens)
+  autoSync         Boolean          @default(true) @map("auto_sync") // nouveaux épisodes importés d'office
+  language         String           @default("fr") @db.VarChar(5)
+  lastSyncAt       DateTime?        @map("last_sync_at")
+  lastError        String?          @map("last_error") @db.VarChar(500)
+  isActive         Boolean          @default(true) @map("is_active")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  createdBy    User         @relation(fields: [createdById], references: [id])
+  items        ImportItem[]
+
+  @@unique([branchId, url])
+  @@index([isActive, verifiedAt])
+  @@map("import_sources")
+}
+
+/**
+ * Épisode ou lien à importer : devient un brouillon d'enseignement.
+ */
+model ImportItem {
+  id          String           @id @default(uuid()) @db.Uuid
+  sourceId    String           @map("source_id") @db.Uuid
+  externalId  String           @map("external_id") @db.VarChar(1000) // guid de l'épisode, ou lien
+  title       String           @db.VarChar(300)
+  description String?
+  preachedOn  DateTime?        @map("preached_on") @db.Date
+  mediaUrl    String?          @map("media_url") @db.VarChar(2000)
+  coverUrl    String?          @map("cover_url") @db.VarChar(2000)
+  status      ImportItemStatus @default(PENDING)
+  error       String?          @db.VarChar(500)
+  attempts    Int              @default(0)
+  teachingId  String?          @map("teaching_id") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  source ImportSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, externalId])
+  @@index([status, createdAt])
+  @@map("import_items")
 }

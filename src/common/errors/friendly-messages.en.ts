@@ -612,6 +612,32 @@ export const EN_MESSAGES: Record<string, string> = {
     'The audio file is still being processed.',
   'Ajoutez un fichier audio avant de publier.':
     'Add an audio file before publishing.',
+  // ── Import d'enseignements ──
+  'Seul un podcast se vérifie.': 'Only a podcast can be verified.',
+  'Confirmez que votre ministère détient les droits sur ces enseignements.':
+    'Confirm that your ministry owns the rights to these teachings.',
+  'Import introuvable.': 'Import not found.',
+  'Collez le lien complet du flux RSS (https://…).':
+    'Paste the full RSS feed link (https://…).',
+  'Chaque lien doit commencer par https://':
+    'Each link must start with https://',
+  'Ce lien n’est pas valide.': 'This link is not valid.',
+  'Seuls les liens http et https sont acceptés.':
+    'Only http and https links are accepted.',
+  'Ce lien n’est pas accepté.': 'This link is not accepted.',
+  'Ce site est introuvable. Vérifiez le lien.':
+    'This site could not be found. Check the link.',
+  'Le téléchargement a pris trop de temps.': 'The download took too long.',
+  'Fichier introuvable à cette adresse.': 'No file found at this address.',
+  'Accès refusé : le fichier doit être public (partagé à « Tous les utilisateurs disposant du lien »).':
+    'Access denied: the file must be public (shared with “Anyone with the link”).',
+  'Redirection invalide.': 'Invalid redirect.',
+  'Trop de redirections.': 'Too many redirects.',
+  'Ce flux est trop volumineux.': 'This feed is too large.',
+  'Ce lien ne mène pas à un flux de podcast (RSS).':
+    'This link does not lead to a podcast (RSS) feed.',
+  'Ce lien ne mène pas à un flux de podcast (RSS). Copiez le lien « RSS » donné par votre hébergeur de podcast.':
+    'This link does not lead to a podcast (RSS) feed. Copy the “RSS” link given by your podcast host.',
   'Indiquez la date du message au format AAAA-MM-JJ.':
     'Enter the message date in the YYYY-MM-DD format.',
   'theme : slug de thème invalide.': 'This topic isn’t recognized.',
@@ -1081,6 +1107,19 @@ export const EN_PATTERNS: Array<[RegExp, (...m: string[]) => string]> = [
   [
     /^Choisissez (\d+) raisons au maximum\.$/,
     (_, max) => `Choose ${max} reasons at most.`,
+  ],
+  [
+    /^Code (\S+) introuvable dans le podcast\..*$/,
+    (_, code) =>
+      `Code ${code} not found in the podcast. Add it to its description at your podcast host, save, then try again (the feed may take a few minutes to update).`,
+  ],
+  [
+    /^Le site ne répond pas \((.*)\)\.$/,
+    (_, why) => `The site is not responding (${why}).`,
+  ],
+  [
+    /^Le site a répondu une erreur \(HTTP (\d+)\)\.$/,
+    (_, status) => `The site returned an error (HTTP ${status}).`,
   ],
   [/^Fuseau horaire inconnu : (.+)$/, (_, tz) => `Unknown time zone: ${tz}`],
   [
