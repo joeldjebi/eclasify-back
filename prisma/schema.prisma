@@ -706,36 +706,40 @@ enum TeachingStatus {
 }
 
 model Teaching {
-  id                String         @id @default(uuid()) @db.Uuid
-  branchId          String         @map("branch_id") @db.Uuid
-  preacherId        String         @map("preacher_id") @db.Uuid
-  createdById       String         @map("created_by_id") @db.Uuid
-  seriesId          String?        @map("series_id") @db.Uuid
-  episodeNumber     Int?           @map("episode_number")
-  batchDraftId      String?        @map("batch_draft_id") @db.Uuid // épisode d'un envoi groupé pas encore envoyé
-  title             String
-  description       String?
-  language          String         @default("fr") @db.VarChar(5) // langue du message (fr, en)
+  id                  String         @id @default(uuid()) @db.Uuid
+  branchId            String         @map("branch_id") @db.Uuid
+  preacherId          String         @map("preacher_id") @db.Uuid
+  createdById         String         @map("created_by_id") @db.Uuid
+  seriesId            String?        @map("series_id") @db.Uuid
+  episodeNumber       Int?           @map("episode_number")
+  batchDraftId        String?        @map("batch_draft_id") @db.Uuid // épisode d'un envoi groupé pas encore envoyé
+  title               String
+  description         String?
+  language            String         @default("fr") @db.VarChar(5) // langue du message (fr, en)
   // Jour où le message a été prêché (culte, réunion…) ; distinct de la date de publication
-  preachedOn        DateTime?      @map("preached_on") @db.Date
-  bibleReferences   String[]       @map("bible_references")
-  mediaId           String?        @map("media_id") @db.Uuid
-  coverId           String?        @map("cover_id") @db.Uuid
-  status            TeachingStatus @default(DRAFT)
-  scheduledAt       DateTime?      @map("scheduled_at")
-  publishedAt       DateTime?      @map("published_at")
-  approvedById      String?        @map("approved_by_id") @db.Uuid
-  approvedAt        DateTime?      @map("approved_at")
-  reviewNote        String?        @map("review_note") // motif de refus par l'église mère
-  commentsEnabled   Boolean        @default(true) @map("comments_enabled") // les fidèles peuvent commenter
+  preachedOn          DateTime?      @map("preached_on") @db.Date
+  bibleReferences     String[]       @map("bible_references")
+  mediaId             String?        @map("media_id") @db.Uuid
+  // Message hébergé sur YouTube, lu avec le lecteur officiel intégré, à la place d'un fichier (exclusif avec mediaId)
+  youtubeVideoId      String?        @map("youtube_video_id") @db.VarChar(11)
+  // Durée de la vidéo YouTube, remontée par le lecteur à la première lecture (pas de fichier à analyser)
+  externalDurationSec Int?           @map("external_duration_sec")
+  coverId             String?        @map("cover_id") @db.Uuid
+  status              TeachingStatus @default(DRAFT)
+  scheduledAt         DateTime?      @map("scheduled_at")
+  publishedAt         DateTime?      @map("published_at")
+  approvedById        String?        @map("approved_by_id") @db.Uuid
+  approvedAt          DateTime?      @map("approved_at")
+  reviewNote          String?        @map("review_note") // motif de refus par l'église mère
+  commentsEnabled     Boolean        @default(true) @map("comments_enabled") // les fidèles peuvent commenter
   // Masqué par le Super Admin (modération plateforme) : absent du catalogue, des classements et des partages
-  hiddenByAdmin     Boolean        @default(false) @map("hidden_by_admin")
-  adminHiddenReason String?        @map("admin_hidden_reason") @db.VarChar(500)
-  adminHiddenAt     DateTime?      @map("admin_hidden_at")
+  hiddenByAdmin       Boolean        @default(false) @map("hidden_by_admin")
+  adminHiddenReason   String?        @map("admin_hidden_reason") @db.VarChar(500)
+  adminHiddenAt       DateTime?      @map("admin_hidden_at")
   // Notification push automatique de publication prise en charge (une seule fois)
-  autoPushedAt      DateTime?      @map("auto_pushed_at")
-  createdAt         DateTime       @default(now()) @map("created_at")
-  updatedAt         DateTime       @updatedAt @map("updated_at")
+  autoPushedAt        DateTime?      @map("auto_pushed_at")
+  createdAt           DateTime       @default(now()) @map("created_at")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
 
   branch           Branch                   @relation(fields: [branchId], references: [id])
   preacher         User                     @relation("TeachingPreacher", fields: [preacherId], references: [id])

@@ -610,6 +610,10 @@ export const EN_MESSAGES: Record<string, string> = {
     'The audio file couldn’t be processed: upload another one.',
   'Le fichier audio est encore en cours de traitement.':
     'The audio file is still being processed.',
+  "Ce lien YouTube n'est pas reconnu. Collez le lien de la vidéo (youtube.com/watch?v=… ou youtu.be/…).":
+    'This YouTube link is not recognized. Paste the video link (youtube.com/watch?v=… or youtu.be/…).',
+  'Ce lien YouTube ne désigne pas une vidéo : collez le lien d’une vidéo précise (youtube.com/watch?v=… ou youtu.be/…), pas celui d’une chaîne ou d’une playlist.':
+    'This YouTube link is not a video: paste the link of a specific video (youtube.com/watch?v=… or youtu.be/…), not a channel or playlist.',
   'Ajoutez un fichier audio avant de publier.':
     'Add an audio file before publishing.',
   // ── Import d'enseignements ──

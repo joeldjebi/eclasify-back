@@ -43,6 +43,7 @@ import { liveOrganizationIds } from '../lives/live-presenter';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { presentSubtitles } from '../subtitles/subtitle-rules';
+import { youtubeWatchUrl } from './youtube';
 import { preacherSelect, presentPreacher } from '../users/preacher';
 import {
   coverImageSelect,
@@ -95,7 +96,11 @@ export const visibleTeaching = (): Prisma.TeachingWhereInput => ({
   status: TeachingStatus.PUBLISHED,
   hiddenByAdmin: false,
   publishedAt: { lte: new Date() },
-  media: { status: MediaStatus.READY },
+  // Fichier traité, ou vidéo YouTube lue avec le lecteur intégré
+  OR: [
+    { media: { status: MediaStatus.READY } },
+    { youtubeVideoId: { not: null } },
+  ],
   branch: {
     isActive: true,
     organization: { verificationStatus: VerificationStatus.VERIFIED },
@@ -132,6 +137,8 @@ export const publicTeachingSelect = {
   episodeNumber: true,
   publishedAt: true,
   commentsEnabled: true,
+  youtubeVideoId: true,
+  externalDurationSec: true,
   preacher: { select: preacherSelect },
   themes: teachingThemesSelect,
   _count: { select: { likes: true, comments: { where: countedComments } } },
@@ -252,7 +259,17 @@ export class CatalogService {
       helpedCount: number;
     },
   ) {
-    const { media, cover, series, themes, _count, preacher, ...rest } = row;
+    const {
+      media,
+      cover,
+      series,
+      themes,
+      _count,
+      preacher,
+      youtubeVideoId,
+      externalDurationSec,
+      ...rest
+    } = row;
     const lang = currentLanguage();
     // Contenu d'une chaîne de serviteur : `servant`, et nom + photo du serviteur à la place de
     // l'« église » pour les versions de l'app qui ne connaissent pas encore ce champ
@@ -299,12 +316,20 @@ export class CatalogService {
       commentCount: rest.commentsEnabled ? _count.comments : 0,
       series: seriesInfo,
       branch: { ...rest.branch, organization },
-      mediaKind: media?.kind ?? 'AUDIO',
-      durationSec: media?.durationSec ?? null,
+      mediaKind: youtubeVideoId ? 'VIDEO' : (media?.kind ?? 'AUDIO'),
+      durationSec: media?.durationSec ?? externalDurationSec ?? null,
+      /**
+       * Vidéo YouTube (null sinon) : à lire avec le lecteur YouTube intégré ; pas de lien de
+       * lecture Eclesify, de hors ligne, de doublage ni de sous-titres pour ce message
+       */
+      youtube: youtubeVideoId
+        ? { videoId: youtubeVideoId, url: youtubeWatchUrl(youtubeVideoId) }
+        : null,
       ...(await resolveCover(this.storage, {
         teaching: cover,
         series: series?.cover,
         video: media,
+        youtubeVideoId,
         logoUrl: organization.logoUrl,
       })),
       ...(withStream && media?.streamPath
@@ -688,10 +713,13 @@ export class CatalogService {
   private async visibleDuration(teachingId: string) {
     const teaching = await this.prisma.teaching.findFirst({
       where: { AND: [visibleTeaching(), { id: teachingId }] },
-      select: { media: { select: { durationSec: true } } },
+      select: {
+        externalDurationSec: true,
+        media: { select: { durationSec: true } },
+      },
     });
     if (!teaching) throw new NotFoundException('Enseignement introuvable.');
-    return teaching.media?.durationSec ?? null;
+    return teaching.media?.durationSec ?? teaching.externalDurationSec ?? null;
   }
 
   /**

@@ -46,6 +46,8 @@ export const adminTeachingSelect = {
   hiddenByAdmin: true,
   adminHiddenReason: true,
   adminHiddenAt: true,
+  youtubeVideoId: true,
+  externalDurationSec: true,
   preacher: { select: preacherSelect },
   branch: {
     select: {
@@ -96,7 +98,8 @@ function hiddenReasons(t: AdminTeachingRow): string[] {
   else if (!t.publishedAt || t.publishedAt > new Date())
     reasons.push('SCHEDULED');
   if (t.hiddenByAdmin) reasons.push('HIDDEN_BY_ADMIN');
-  if (t.media?.status !== MediaStatus.READY) reasons.push('MEDIA_NOT_READY');
+  if (t.media?.status !== MediaStatus.READY && !t.youtubeVideoId)
+    reasons.push('MEDIA_NOT_READY');
   if (!t.branch.isActive) reasons.push('BRANCH_INACTIVE');
   if (t.branch.organization.verificationStatus !== VerificationStatus.VERIFIED)
     reasons.push('ORGANIZATION_NOT_VERIFIED');
@@ -125,6 +128,8 @@ export class AdminTeachingsService {
       preacher,
       featured,
       branch,
+      youtubeVideoId,
+      externalDurationSec,
       ...rest
     } = t;
     const { servantChannel, ...orgFields } = branch.organization;
@@ -152,13 +157,16 @@ export class AdminTeachingsService {
       organization,
       series: series ? { id: series.id, title: series.title } : null,
       themes: themes.map((x) => x.theme),
-      mediaKind: media?.kind ?? null,
-      mediaStatus: media?.status ?? null,
-      durationSec: media?.durationSec ?? null,
+      mediaKind: youtubeVideoId ? 'VIDEO' : (media?.kind ?? null),
+      mediaStatus: youtubeVideoId ? 'READY' : (media?.status ?? null),
+      durationSec: media?.durationSec ?? externalDurationSec ?? null,
+      /** Vidéo YouTube lue avec le lecteur intégré (null : fichier Eclesify) */
+      youtubeVideoId,
       ...(await resolveCover(this.storage, {
         teaching: cover,
         series: series?.cover,
         video: media,
+        youtubeVideoId,
         logoUrl: organization.logoUrl,
       })),
       /** Visible dans l'app (catalogue, classements, partages) */

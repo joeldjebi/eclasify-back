@@ -72,10 +72,19 @@ export class CreateTeachingDto {
   @MaxLength(80, { each: true })
   bibleReferences?: string[];
 
-  /** Audio de l'enseignement (média AUDIO) */
+  /** Audio ou vidéo de l'enseignement (média AUDIO ou VIDEO) ; remplace un lien YouTube */
   @IsOptional()
   @IsUUID()
-  mediaId?: string;
+  mediaId?: string | null;
+
+  /**
+   * Lien d'une vidéo YouTube, lue avec le lecteur officiel intégré, à la place d'un fichier
+   * (remplace le fichier) ; null ou vide pour le retirer
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(600)
+  youtubeUrl?: string | null;
 
   /** Image de couverture (média IMAGE) ; null pour la retirer */
   @IsOptional()

@@ -35,6 +35,11 @@ import {
   fetchText,
   kindOfMime,
 } from './remote-fetch';
+import {
+  isYoutubeHost,
+  youtubeVideoIdOf,
+  youtubeWatchUrl,
+} from '../teachings/youtube';
 
 const TICK_MS = 15_000;
 /** Tentatives d'un épisode avant abandon (erreurs passagères : réseau, site saturé) */
@@ -228,7 +233,7 @@ export class ImportsService
         items: {
           create: rows.map((r) => ({
             externalId: r.url.trim().slice(0, 1000),
-            title: r.title.trim().slice(0, 200),
+            title: (r.title ?? '').trim().slice(0, 200),
             description: r.description?.trim().slice(0, 5000) || null,
             preachedOn: r.preachedOn
               ? new Date(`${r.preachedOn.slice(0, 10)}T00:00:00.000Z`)
@@ -436,6 +441,48 @@ export class ImportsService
     return done;
   }
 
+  /** Titre public d'une vidéo YouTube (oEmbed officiel), sinon un titre neutre à modifier. */
+  private async youtubeTitle(videoId: string): Promise<string> {
+    try {
+      const json = await fetchText(
+        `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(youtubeWatchUrl(videoId))}`,
+        this.fetchOptions(),
+        200_000,
+      );
+      const title = (JSON.parse(json) as { title?: unknown }).title;
+      if (typeof title === 'string' && title.trim().length >= 2) {
+        return title.trim().slice(0, 200);
+      }
+    } catch {
+      // Vidéo privée ou YouTube injoignable : titre neutre, modifiable dans le brouillon
+    }
+    return 'Vidéo YouTube';
+  }
+
+  /** Titre, description, langue et date du brouillon créé pour un message importé. */
+  private draftFields(
+    item: {
+      title: string;
+      description: string | null;
+      preachedOn: Date | null;
+    },
+    source: SourceRow,
+  ) {
+    return {
+      title: item.title.length >= 2 ? item.title : `${item.title} —`,
+      description: item.description ?? undefined,
+      language: source.language as ContentLanguage,
+      preachedOn: item.preachedOn?.toISOString().slice(0, 10),
+    };
+  }
+
+  private async markDone(itemId: string, teachingId: string) {
+    await this.prisma.importItem.update({
+      where: { id: itemId },
+      data: { status: ImportItemStatus.DONE, teachingId, error: null },
+    });
+  }
+
   private async importOne(
     item: {
       id: string;
@@ -452,6 +499,32 @@ export class ImportsService
     try {
       if (!item.mediaUrl) {
         throw new ImportError('Épisode sans fichier audio ou vidéo.');
+      }
+      // Vidéo YouTube : rien n'est téléchargé, le message se lit avec le lecteur YouTube intégré
+      const youtubeVideoId = youtubeVideoIdOf(item.mediaUrl);
+      if (youtubeVideoId) {
+        if (!item.title) {
+          item = { ...item, title: await this.youtubeTitle(youtubeVideoId) };
+        }
+        const coverId = item.coverUrl
+          ? await this.importCover(item.coverUrl, source, dir)
+          : null;
+        const teaching = await this.teachings.create(
+          source.createdById,
+          source.branchId,
+          {
+            ...this.draftFields(item, source),
+            youtubeUrl: youtubeWatchUrl(youtubeVideoId),
+            coverId: coverId ?? undefined,
+          },
+        );
+        await this.markDone(item.id, teaching.id);
+        return;
+      }
+      if (isYoutubeHost(item.mediaUrl)) {
+        throw new ImportError(
+          'Ce lien YouTube ne désigne pas une vidéo : collez le lien d’une vidéo précise (youtube.com/watch?v=… ou youtu.be/…), pas celui d’une chaîne ou d’une playlist.',
+        );
       }
       const timeoutMs =
         this.config.get('IMPORT_DOWNLOAD_TIMEOUT_MIN', { infer: true }) *
@@ -488,22 +561,12 @@ export class ImportsService
         source.createdById,
         source.branchId,
         {
-          title: item.title.length >= 2 ? item.title : `${item.title} —`,
-          description: item.description ?? undefined,
-          language: source.language as ContentLanguage,
-          preachedOn: item.preachedOn?.toISOString().slice(0, 10),
+          ...this.draftFields(item, source),
           mediaId: media.id,
           coverId: coverId ?? undefined,
         },
       );
-      await this.prisma.importItem.update({
-        where: { id: item.id },
-        data: {
-          status: ImportItemStatus.DONE,
-          teachingId: teaching.id,
-          error: null,
-        },
-      });
+      await this.markDone(item.id, teaching.id);
     } catch (error) {
       const retryable =
         error instanceof ImportError

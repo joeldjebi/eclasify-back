@@ -1,5 +1,6 @@
 import { MediaKind, Prisma } from '../generated/prisma/client';
 import { StorageService } from '../storage/storage.service';
+import { youtubeThumbnailUrl } from './youtube';
 
 /**
  * Image d'illustration (« pochette ») d'un enseignement ou d'une série, choisie côté
@@ -54,6 +55,8 @@ export type CoverCandidates = {
   series?: CoverImage | null;
   /** Média vidéo dont une image a été extraite */
   video?: VideoThumbnail | null;
+  /** Vidéo YouTube de l'enseignement : sa miniature publique */
+  youtubeVideoId?: string | null;
   /** Logo du ministère, déjà présenté en lien de lecture */
   logoUrl?: string | null;
 };
@@ -74,7 +77,7 @@ export const hasVideoThumbnail = (media: VideoThumbnail | null | undefined) =>
 
 /**
  * Ordre de secours : couverture de l'enseignement → couverture de la série →
- * image extraite de la vidéo → logo du ministère → aucune.
+ * image extraite de la vidéo (ou miniature YouTube) → logo du ministère → aucune.
  */
 export async function resolveCover(
   storage: StorageService,
@@ -102,6 +105,10 @@ export async function resolveCover(
       coverWideUrl: await sign(video.thumbnailPath),
       coverSource: 'video',
     };
+  }
+  if (candidates.youtubeVideoId) {
+    const url = youtubeThumbnailUrl(candidates.youtubeVideoId);
+    return { coverUrl: url, coverWideUrl: url, coverSource: 'video' };
   }
   if (candidates.logoUrl) {
     return {

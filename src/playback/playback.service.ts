@@ -9,6 +9,7 @@ import {
   LIVE_SYNC_WINDOW_MS,
   nextListenedSec,
 } from './playback-rules';
+import { acceptableExternalDuration } from '../teachings/youtube';
 
 const progressSelect = {
   teachingId: true,
@@ -31,6 +32,23 @@ export class PlaybackService {
     private readonly qualifiedListens: QualifiedListensService,
   ) {}
 
+  /** Première durée remontée par le lecteur YouTube : enregistrée pour les statistiques. */
+  private async learnExternalDuration(
+    teachingId: string,
+    teaching: { youtubeVideoId: string | null },
+    reported: number | undefined,
+  ): Promise<number | null> {
+    const durationSec = teaching.youtubeVideoId
+      ? acceptableExternalDuration(reported)
+      : null;
+    if (!durationSec) return null;
+    await this.prisma.teaching.updateMany({
+      where: { id: teachingId, externalDurationSec: null },
+      data: { externalDurationSec: durationSec },
+    });
+    return durationSec;
+  }
+
   /**
    * Enregistre la position (la plus récente l'emporte). Compte aussi une écoute qualifiée
    * (≥ 25 % de la durée ou ≥ 10 min, une par fidèle, enseignement et jour).
@@ -38,20 +56,29 @@ export class PlaybackService {
   async saveProgress(userId: string, teachingId: string, dto: SaveProgressDto) {
     const teaching = await this.prisma.teaching.findFirst({
       where: { AND: [visibleTeaching(), { id: teachingId }] },
-      select: { media: { select: { durationSec: true } } },
+      select: {
+        youtubeVideoId: true,
+        externalDurationSec: true,
+        media: { select: { durationSec: true } },
+      },
     });
     if (!teaching) throw new NotFoundException('Enseignement introuvable.');
+    // Vidéo YouTube : pas de fichier analysé, la durée vient du lecteur (retenue une seule fois)
+    const knownDurationSec =
+      teaching.media?.durationSec ??
+      teaching.externalDurationSec ??
+      (await this.learnExternalDuration(teachingId, teaching, dto.durationSec));
     await this.qualifiedListens.record(
       teachingId,
       { userId },
       dto.positionSec,
-      teaching.media?.durationSec,
+      knownDurationSec,
     );
 
     const now = new Date();
     const sent = dto.updatedAt ? new Date(dto.updatedAt) : now;
     const updatedAt = sent > now ? now : sent;
-    const durationSec = dto.durationSec || teaching.media?.durationSec || null;
+    const durationSec = dto.durationSec || knownDurationSec || null;
     const positionSec = durationSec
       ? Math.min(dto.positionSec, durationSec)
       : dto.positionSec;
@@ -72,7 +99,7 @@ export class PlaybackService {
       lastSyncAt: existing?.listenedSyncedAt,
       now,
       live: now.getTime() - updatedAt.getTime() <= LIVE_SYNC_WINDOW_MS,
-      durationSec: teaching.media?.durationSec,
+      durationSec: knownDurationSec,
     });
     const listened = { listenedSec, listenedSyncedAt: now };
 

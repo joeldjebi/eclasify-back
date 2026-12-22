@@ -394,6 +394,7 @@ export class AdminStatsService {
         id: true,
         title: true,
         hiddenByAdmin: true,
+        youtubeVideoId: true,
         media: { select: { kind: true } },
         preacher: { select: { id: true, firstName: true, lastName: true } },
         branch: {
@@ -412,7 +413,7 @@ export class AdminStatsService {
           id: t.id,
           title: t.title,
           hiddenByAdmin: t.hiddenByAdmin,
-          mediaKind: t.media?.kind ?? 'AUDIO',
+          mediaKind: t.youtubeVideoId ? 'VIDEO' : (t.media?.kind ?? 'AUDIO'),
           preacher: t.preacher,
           organization: t.branch.organization,
           listens: r.listens,

@@ -41,10 +41,12 @@ export class LinkRowDto {
   })
   url!: string;
 
+  /** Titre du message ; facultatif pour une vidéo YouTube (son titre est repris) */
+  @IsOptional()
   @IsString()
   @MinLength(2)
   @MaxLength(200)
-  title!: string;
+  title?: string;
 
   @IsOptional()
   @IsString()

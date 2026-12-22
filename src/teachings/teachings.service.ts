@@ -41,6 +41,7 @@ import {
   OrganizationTeachingsQueryDto,
 } from './dto/teachings-query.dto';
 import { isManager } from './teaching-access';
+import { requireYoutubeVideoId } from './youtube';
 
 const teachingInclude = {
   preacher: {
@@ -206,6 +207,7 @@ export class TeachingsService {
         teaching: cover,
         series: series?.cover,
         video: media,
+        youtubeVideoId: rest.youtubeVideoId,
         logoUrl,
       })),
     };
@@ -443,7 +445,7 @@ export class TeachingsService {
         episodeNumber: dto.seriesId ? dto.episodeNumber : null,
         preachedOn: toDay(dto.preachedOn),
         bibleReferences: dto.bibleReferences ?? [],
-        mediaId: dto.mediaId,
+        ...contentSource(dto),
         coverId: dto.coverId,
         commentsEnabled: dto.commentsEnabled,
         themes: themeIds?.length
@@ -482,7 +484,15 @@ export class TeachingsService {
       teaching.branch.organizationId,
       dto,
     );
-    const { themeIds: requested, preachedOn, ...fields } = dto;
+    const {
+      themeIds: requested,
+      preachedOn,
+      youtubeUrl: _youtubeUrl,
+      mediaId: _mediaId,
+      ...fields
+    } = dto;
+    void _youtubeUrl;
+    void _mediaId;
     const themeIds = await this.checkThemes(requested, teachingId);
     // Détaché de sa série : il n'a plus de numéro d'épisode
     if (dto.seriesId === null) fields.episodeNumber = null;
@@ -490,6 +500,7 @@ export class TeachingsService {
       where: { id: teachingId },
       data: {
         ...fields,
+        ...contentSource(dto),
         preachedOn: toDay(preachedOn),
         // Remplace la liste des thèmes quand elle est fournie
         themes: themeIds
@@ -753,7 +764,7 @@ export class TeachingsService {
     branchId: string,
     organizationId: string,
     dto: {
-      mediaId?: string;
+      mediaId?: string | null;
       coverId?: string | null;
       seriesId?: string | null;
     },
@@ -815,12 +826,12 @@ export class TeachingsService {
     if (!teaching.branch.isActive) {
       throw new BadRequestException('Cette branche est désactivée.');
     }
-    if (!teaching.media) {
+    if (!teaching.media && !teaching.youtubeVideoId) {
       throw new BadRequestException(
         'Ajoutez un fichier audio avant de publier.',
       );
     }
-    if (teaching.media.status !== MediaStatus.READY) {
+    if (teaching.media && teaching.media.status !== MediaStatus.READY) {
       throw new BadRequestException(
         teaching.media.status === MediaStatus.FAILED
           ? "Le fichier audio n'a pas pu être traité : envoyez-en un autre."
@@ -832,4 +843,25 @@ export class TeachingsService {
     }
     return org;
   }
+}
+
+/**
+ * Contenu du message : un fichier OU une vidéo YouTube. Envoyer l'un retire l'autre ;
+ * rien n'est modifié si aucun des deux n'est fourni.
+ */
+function contentSource(dto: {
+  mediaId?: string | null;
+  youtubeUrl?: string | null;
+}): { mediaId?: string | null; youtubeVideoId?: string | null } {
+  if (dto.youtubeUrl !== undefined) {
+    const youtubeVideoId = requireYoutubeVideoId(dto.youtubeUrl);
+    if (youtubeVideoId) return { youtubeVideoId, mediaId: null };
+    if (dto.mediaId === undefined) return { youtubeVideoId: null };
+  }
+  if (dto.mediaId !== undefined) {
+    return dto.mediaId
+      ? { mediaId: dto.mediaId, youtubeVideoId: null }
+      : { mediaId: null };
+  }
+  return {};
 }
