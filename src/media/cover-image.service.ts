@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { MediaKind } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
-import { createImageVariants } from './cover-images';
+import { createImageVariants, createPosterVariant } from './cover-images';
 
 /**
  * Prépare une image choisie comme couverture (enseignement ou série) :
@@ -44,5 +44,32 @@ export class CoverImageService {
       );
     }
     await this.prisma.mediaFile.update({ where: { id: mediaId }, data: paths });
+  }
+
+  /** Crée l'affiche verticale (800×1200) d'une image si elle manque. */
+  async ensurePoster(mediaId: string): Promise<void> {
+    const media = await this.prisma.mediaFile.findUnique({
+      where: { id: mediaId },
+      select: { kind: true, originalPath: true, thumbnailPosterPath: true },
+    });
+    if (!media || media.kind !== MediaKind.IMAGE || media.thumbnailPosterPath)
+      return;
+    let path: string;
+    try {
+      path = await createPosterVariant(this.storage, media.originalPath);
+    } catch (error) {
+      this.logger.warn(
+        `Affiche ${mediaId} illisible : ${
+          error instanceof Error ? error.message.slice(0, 300) : String(error)
+        }`,
+      );
+      throw new BadRequestException(
+        "Image de l'affiche illisible ou corrompue : choisissez-en une autre.",
+      );
+    }
+    await this.prisma.mediaFile.update({
+      where: { id: mediaId },
+      data: { thumbnailPosterPath: path },
+    });
   }
 }

@@ -444,6 +444,8 @@ model Organization {
   financialMode          FinancialMode      @default(DECENTRALIZED) @map("financial_mode")
   parentSharePercent     Decimal?           @map("parent_share_percent") @db.Decimal(5, 2) // mode SHARED : part de l'église mère
   requireContentApproval Boolean            @default(false) @map("require_content_approval")
+  // Films, documentaires, dramas : premier contenu validé par le Super Admin (les suivants sont publiés directement)
+  filmsApprovedAt        DateTime?          @map("films_approved_at")
   subtitlesAutoPublish   Boolean            @default(true) @map("subtitles_auto_publish") // sous-titres générés publiés sans relecture
   // Lives publiés sans validation par l'équipe Eclesify (décision du Super Admin, auditée)
   liveTrusted            Boolean            @default(false) @map("live_trusted")
@@ -593,6 +595,7 @@ model MediaFile {
   videoPath           String?     @map("video_path") // vidéo compressée (MP4 480p)
   thumbnailPath       String?     @map("thumbnail_path") // image 16:9 (1280×720, JPEG) : image extraite d'une vidéo, ou couverture recadrée
   thumbnailSquarePath String?     @map("thumbnail_square_path") // image carrée (1000×1000, JPEG) : audio, séries, écran verrouillé
+  thumbnailPosterPath String?     @map("thumbnail_poster_path") // affiche verticale (800×1200, JPEG) : films, documentaires, dramas
   mimeType            String      @map("mime_type")
   sizeBytes           BigInt      @map("size_bytes")
   durationSec         Int?        @map("duration_sec")
@@ -632,7 +635,9 @@ model MediaFile {
   uploadedBy        User?                  @relation("MediaUploader", fields: [uploadedById], references: [id])
   teachingsMedia    Teaching[]             @relation("TeachingMedia")
   teachingsCover    Teaching[]             @relation("TeachingCover")
-  seriesCover       Series[]
+  teachingsPoster   Teaching[]             @relation("TeachingPoster")
+  seriesCover       Series[]               @relation("SeriesCover")
+  seriesPoster      Series[]               @relation("SeriesPoster")
   documents         OrganizationDocument[]
   collectionCovers  FeaturedCollection[]
   kycSelfies        IntercessorKyc[]       @relation("KycSelfie")
@@ -650,23 +655,51 @@ model MediaFile {
 enum SeriesType {
   SERIES
   PODCAST
+  DRAMA // série de fiction en épisodes (vidéo)
+}
+
+/// Genre d'un contenu : message (prédication, par défaut), film, documentaire, épisode de drama.
+/// Films, documentaires et dramas : vidéo, ministères seulement, droits attestés, mention d'âge.
+enum ContentGenre {
+  MESSAGE
+  FILM
+  DOCUMENTARY
+  DRAMA
+}
+
+/// Mention d'âge d'un film, d'un documentaire ou d'un drama.
+enum AgeRating {
+  ALL
+  AGE_12
+  AGE_16
+}
+
+/// Modèle d'accès d'un contenu. Gratuit seulement pour l'instant ; chaque ministère pourra plus
+/// tard choisir payant, abonnement… (valeurs à ajouter ici).
+enum ContentAccess {
+  FREE
 }
 
 model Series {
-  id          String     @id @default(uuid()) @db.Uuid
-  branchId    String     @map("branch_id") @db.Uuid
-  type        SeriesType @default(SERIES)
+  id          String        @id @default(uuid()) @db.Uuid
+  branchId    String        @map("branch_id") @db.Uuid
+  type        SeriesType    @default(SERIES)
   title       String
+  // Drama : mention d'âge et affiche verticale (2:3)
+  ageRating   AgeRating?    @map("age_rating")
+  posterId    String?       @map("poster_id") @db.Uuid
+  access      ContentAccess @default(FREE)
   description String?
-  language    String     @default("fr") @db.VarChar(5) // langue du contenu (fr, en)
-  coverId     String?    @map("cover_id") @db.Uuid
+  language    String        @default("fr") @db.VarChar(5) // langue du contenu (fr, en)
+  coverId     String?       @map("cover_id") @db.Uuid
   // Créée depuis l'envoi groupé et pas encore envoyée : invisible dans l'app (même par lien direct)
-  isDraft     Boolean    @default(false) @map("is_draft")
-  createdAt   DateTime   @default(now()) @map("created_at")
-  updatedAt   DateTime   @updatedAt @map("updated_at")
+  isDraft     Boolean       @default(false) @map("is_draft")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
 
   branch      Branch             @relation(fields: [branchId], references: [id])
-  cover       MediaFile?         @relation(fields: [coverId], references: [id])
+  cover       MediaFile?         @relation("SeriesCover", fields: [coverId], references: [id])
+  poster      MediaFile?         @relation("SeriesPoster", fields: [posterId], references: [id])
   teachings   Teaching[]
   batchDrafts SeriesBatchDraft[]
   shares      Share[]
@@ -725,6 +758,15 @@ model Teaching {
   // Durée de la vidéo YouTube, remontée par le lecteur à la première lecture (pas de fichier à analyser)
   externalDurationSec Int?           @map("external_duration_sec")
   coverId             String?        @map("cover_id") @db.Uuid
+  // Film, documentaire, drama : genre, mention d'âge, affiche verticale (2:3), accès, droits
+  genre               ContentGenre   @default(MESSAGE)
+  ageRating           AgeRating?     @map("age_rating")
+  posterId            String?        @map("poster_id") @db.Uuid
+  access              ContentAccess  @default(FREE)
+  rightsAttestedAt    DateTime?      @map("rights_attested_at") // le ministère atteste détenir les droits de diffusion
+  rightsAttestedById  String?        @map("rights_attested_by_id") @db.Uuid
+  // Premier film d'un ministère : publié mais invisible tant que le Super Admin ne l'a pas validé
+  awaitingFilmReview  Boolean        @default(false) @map("awaiting_film_review")
   status              TeachingStatus @default(DRAFT)
   scheduledAt         DateTime?      @map("scheduled_at")
   publishedAt         DateTime?      @map("published_at")
@@ -749,6 +791,7 @@ model Teaching {
   batchDraft       SeriesBatchDraft?        @relation(fields: [batchDraftId], references: [id], onDelete: SetNull)
   media            MediaFile?               @relation("TeachingMedia", fields: [mediaId], references: [id])
   cover            MediaFile?               @relation("TeachingCover", fields: [coverId], references: [id])
+  poster           MediaFile?               @relation("TeachingPoster", fields: [posterId], references: [id])
   listens          Listen[]
   qualifiedListens QualifiedListen[]
   likes            Like[]
@@ -768,6 +811,7 @@ model Teaching {
   @@index([branchId, status, publishedAt])
   @@index([preacherId])
   @@index([batchDraftId])
+  @@index([genre])
   @@map("teachings")
 }
 

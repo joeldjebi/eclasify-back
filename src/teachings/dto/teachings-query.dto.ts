@@ -21,7 +21,12 @@ import {
 } from '../../common/dto/sort-query';
 import { SEED_PATTERN } from '../../common/utils/seeded-order';
 import { DEVICE_ID_PATTERN } from '../../engagement/visitor-hasher';
-import { MediaKind, TeachingStatus } from '../../generated/prisma/client';
+import {
+  ContentGenre,
+  MediaKind,
+  SeriesType,
+  TeachingStatus,
+} from '../../generated/prisma/client';
 import {
   CONTENT_LANGUAGES,
   type ContentLanguage,
@@ -124,6 +129,11 @@ export class BranchTeachingsQueryDto extends PaginationQueryDto {
   @IsIn(TEACHING_MEDIA_FILTERS)
   kind?: TeachingMediaFilter;
 
+  /** Genre : MESSAGE, FILM, DOCUMENTARY ou DRAMA */
+  @IsOptional()
+  @IsEnum(ContentGenre)
+  genre?: ContentGenre;
+
   /** createdAt (par défaut), updatedAt, publishedAt, title, episodeNumber */
   @IsOptional()
   @IsIn(TEACHING_SORTS)
@@ -185,7 +195,32 @@ export class PublicTeachingsQueryDto extends PaginationQueryDto {
   @LanguageFilterField()
   language?: ContentLanguage;
 
+  /** Genre : MESSAGE, FILM, DOCUMENTARY ou DRAMA ; sans valeur, tous les genres */
+  @IsOptional()
+  @IsEnum(ContentGenre)
+  genre?: ContentGenre;
+
   /** Ordre aléatoire stable (ignoré avec seriesId : les épisodes restent dans l'ordre ; ignoré avec search : pertinence) */
+  @SeedField()
+  seed?: string;
+}
+
+/** Séries publiques (ex : les dramas), de la plus récente à la plus ancienne. */
+export class PublicSeriesQueryDto extends PaginationQueryDto {
+  /** SERIES, PODCAST ou DRAMA ; sans valeur, tous les types */
+  @IsOptional()
+  @IsEnum(SeriesType)
+  type?: SeriesType;
+
+  @IsOptional()
+  @IsUUID()
+  organizationId?: string;
+
+  /** Langue du contenu (fr, en) ; sans valeur, toutes les langues */
+  @LanguageFilterField()
+  language?: ContentLanguage;
+
+  /** Ordre aléatoire stable ; sans graine, les plus récentes d'abord */
   @SeedField()
   seed?: string;
 }

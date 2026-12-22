@@ -25,6 +25,7 @@ import {
   ListenDto,
   PublicOrganizationQueryDto,
   PublicOrganizationsQueryDto,
+  PublicSeriesQueryDto,
   PublicTeachingsQueryDto,
   QualifyListenDto,
 } from './dto/teachings-query.dto';
@@ -70,6 +71,12 @@ export class CatalogController {
     @CurrentUser() user: AuthUser | undefined,
   ) {
     return this.catalog.findTeaching(id, user?.id);
+  }
+
+  /** Séries publiques avec filtres (ex : `type=DRAMA`), les plus récentes d'abord. */
+  @Get('series')
+  listSeries(@Query() query: PublicSeriesQueryDto) {
+    return this.catalog.listSeries(query);
   }
 
   @Get('series/:id')

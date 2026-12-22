@@ -10,9 +10,12 @@ import { paginate } from '../common/dto/pagination-query.dto';
 import { searchWords } from '../common/dto/sort-query';
 import {
   BranchRoleType,
+  ContentGenre,
   MediaKind,
   MediaStatus,
+  OrganizationKind,
   Prisma,
+  SeriesType,
   TeachingStatus,
   VerificationStatus,
 } from '../generated/prisma/client';
@@ -29,7 +32,13 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { MAX_THEMES_PER_TEACHING } from '../themes/default-themes';
-import { coverImageSelect, resolveCover, videoThumbnailSelect } from './cover';
+import {
+  coverImageSelect,
+  posterImageSelect,
+  resolveCover,
+  resolvePoster,
+  videoThumbnailSelect,
+} from './cover';
 import {
   CreateTeachingDto,
   PublishTeachingDto,
@@ -61,6 +70,7 @@ const teachingInclude = {
       title: true,
       type: true,
       cover: { select: coverImageSelect },
+      poster: { select: posterImageSelect },
     },
   },
   media: {
@@ -73,6 +83,7 @@ const teachingInclude = {
     },
   },
   cover: { select: { id: true, status: true, ...coverImageSelect } },
+  poster: { select: { id: true, status: true, ...posterImageSelect } },
   branch: {
     select: {
       id: true,
@@ -120,6 +131,7 @@ function teachingFilters(
   if (query.preacherId) and.push({ preacherId: query.preacherId });
   if (query.kind === 'NONE') and.push({ mediaId: null });
   else if (query.kind) and.push({ media: { kind: query.kind } });
+  if (query.genre) and.push({ genre: query.genre });
   return { AND: and };
 }
 
@@ -177,7 +189,7 @@ export class TeachingsService {
    * (coverUrl carrée, coverWideUrl 16:9, coverSource = origine de l'image).
    */
   private async present(row: TeachingRow) {
-    const { media, cover, series, branch, themes, ...rest } = row;
+    const { media, cover, poster, series, branch, themes, ...rest } = row;
     const { logoUrl } = await presentOrganizationLogo(
       this.storage,
       branch.organization,
@@ -198,6 +210,12 @@ export class TeachingsService {
           }
         : null,
       cover: cover ? { id: cover.id, status: cover.status } : null,
+      poster: poster ? { id: poster.id, status: poster.status } : null,
+      /** Affiche verticale (film, documentaire, drama) : celle du contenu, sinon celle du drama */
+      posterUrl: await resolvePoster(this.storage, {
+        teaching: poster,
+        series: series?.poster,
+      }),
       branch: {
         id: branch.id,
         name: branch.name,
@@ -421,6 +439,13 @@ export class TeachingsService {
     await this.checkPreacher(userId, myRoles, branchId, preacherId);
     await this.checkLinks(branchId, branch.organizationId, dto);
     const themeIds = await this.checkThemes(dto.themeIds);
+    const film = await this.filmFields(
+      userId,
+      branch.organizationId,
+      dto,
+      dto.seriesId ?? null,
+      ContentGenre.MESSAGE,
+    );
     // Langue : celle choisie, sinon celle de la série, sinon fr (valeur par défaut en base)
     const language =
       dto.language ??
@@ -447,6 +472,10 @@ export class TeachingsService {
         bibleReferences: dto.bibleReferences ?? [],
         ...contentSource(dto),
         coverId: dto.coverId,
+        posterId: dto.posterId,
+        ageRating: dto.ageRating,
+        access: dto.access,
+        ...film,
         commentsEnabled: dto.commentsEnabled,
         themes: themeIds?.length
           ? { create: themeIds.map((themeId) => ({ themeId })) }
@@ -489,10 +518,21 @@ export class TeachingsService {
       preachedOn,
       youtubeUrl: _youtubeUrl,
       mediaId: _mediaId,
+      genre: _genre,
+      rightsAttested: _rightsAttested,
       ...fields
     } = dto;
     void _youtubeUrl;
     void _mediaId;
+    void _genre;
+    void _rightsAttested;
+    const film = await this.filmFields(
+      userId,
+      teaching.branch.organizationId,
+      dto,
+      dto.seriesId !== undefined ? dto.seriesId : teaching.seriesId,
+      teaching.genre,
+    );
     const themeIds = await this.checkThemes(requested, teachingId);
     // Détaché de sa série : il n'a plus de numéro d'épisode
     if (dto.seriesId === null) fields.episodeNumber = null;
@@ -501,6 +541,7 @@ export class TeachingsService {
       data: {
         ...fields,
         ...contentSource(dto),
+        ...film,
         preachedOn: toDay(preachedOn),
         // Remplace la liste des thèmes quand elle est fournie
         themes: themeIds
@@ -576,6 +617,8 @@ export class TeachingsService {
 
     const needsApproval =
       org.requireContentApproval && !myRoles.includes(BranchRoleType.ORG_ADMIN);
+    // Premier film du ministère : publié mais invisible jusqu'à la validation du Super Admin
+    const awaitingFilmReview = needsFilmReview(teaching.genre, org);
 
     const updated = await this.prisma.teaching.update({
       where: { id: teachingId },
@@ -590,6 +633,7 @@ export class TeachingsService {
             scheduledAt: dto.scheduledAt ?? null,
             publishedAt: dto.scheduledAt ?? new Date(),
             reviewNote: null,
+            awaitingFilmReview,
           },
       include: teachingInclude,
     });
@@ -606,7 +650,7 @@ export class TeachingsService {
   /** Valider un enseignement en attente (administrateur de l'organisation). */
   async approve(userId: string, teachingId: string) {
     const teaching = await this.loadPending(userId, teachingId);
-    await this.checkPublishable(teachingId);
+    const org = await this.checkPublishable(teachingId);
     const now = new Date();
     const publishedAt =
       teaching.scheduledAt && teaching.scheduledAt > now
@@ -620,6 +664,7 @@ export class TeachingsService {
         approvedById: userId,
         approvedAt: now,
         reviewNote: null,
+        awaitingFilmReview: needsFilmReview(teaching.genre, org),
       },
       include: teachingInclude,
     });
@@ -760,12 +805,74 @@ export class TeachingsService {
   }
 
   /** Audio, couverture et série doivent appartenir à la même organisation / branche. */
+  /**
+   * Genre et attestation des droits. DRAMA : déduit d'une série DRAMA (et réservé à ses épisodes) ;
+   * quitter un drama ramène l'épisode au genre MESSAGE. Films, documentaires, dramas : ministères seulement.
+   */
+  private async filmFields(
+    userId: string,
+    organizationId: string,
+    dto: { genre?: ContentGenre; rightsAttested?: boolean; seriesId?: string | null },
+    seriesId: string | null,
+    current: ContentGenre,
+  ): Promise<{
+    genre?: ContentGenre;
+    rightsAttestedAt?: Date | null;
+    rightsAttestedById?: string | null;
+  }> {
+    const data: {
+      genre?: ContentGenre;
+      rightsAttestedAt?: Date | null;
+      rightsAttestedById?: string | null;
+    } = {};
+    const seriesType = seriesId
+      ? (
+          await this.prisma.series.findUnique({
+            where: { id: seriesId },
+            select: { type: true },
+          })
+        )?.type
+      : undefined;
+    let genre = dto.genre;
+    if (seriesType === SeriesType.DRAMA) {
+      genre = ContentGenre.DRAMA;
+    } else if (genre === ContentGenre.DRAMA) {
+      throw new BadRequestException(
+        'Un épisode de drama doit appartenir à un drama.',
+      );
+    } else if (
+      genre === undefined &&
+      dto.seriesId !== undefined &&
+      current === ContentGenre.DRAMA
+    ) {
+      genre = ContentGenre.MESSAGE;
+    }
+    if (genre !== undefined && genre !== current) data.genre = genre;
+    if (genre && genre !== ContentGenre.MESSAGE) {
+      const org = await this.prisma.organization.findUniqueOrThrow({
+        where: { id: organizationId },
+        select: { kind: true },
+      });
+      if (org.kind !== OrganizationKind.CHURCH) {
+        throw new BadRequestException(
+          'Les films, documentaires et dramas sont réservés aux ministères.',
+        );
+      }
+    }
+    if (dto.rightsAttested !== undefined) {
+      data.rightsAttestedAt = dto.rightsAttested ? new Date() : null;
+      data.rightsAttestedById = dto.rightsAttested ? userId : null;
+    }
+    return data;
+  }
+
   private async checkLinks(
     branchId: string,
     organizationId: string,
     dto: {
       mediaId?: string | null;
       coverId?: string | null;
+      posterId?: string | null;
       seriesId?: string | null;
     },
   ) {
@@ -795,6 +902,20 @@ export class TeachingsService {
       // Versions carrée et 16:9 de la pochette (créées une seule fois)
       await this.covers.ensureVariants(cover.id);
     }
+    if (dto.posterId) {
+      const poster = await this.prisma.mediaFile.findUnique({
+        where: { id: dto.posterId },
+      });
+      if (
+        !poster ||
+        poster.organizationId !== organizationId ||
+        poster.kind !== MediaKind.IMAGE
+      ) {
+        throw new BadRequestException("Image de l'affiche invalide.");
+      }
+      // Affiche verticale 2:3 (créée une seule fois)
+      await this.covers.ensurePoster(poster.id);
+    }
     if (dto.seriesId) {
       const series = await this.prisma.series.findUnique({
         where: { id: dto.seriesId },
@@ -814,6 +935,7 @@ export class TeachingsService {
       include: {
         media: true,
         cover: true,
+        series: { select: { type: true } },
         branch: { include: { organization: true } },
       },
     });
@@ -841,6 +963,31 @@ export class TeachingsService {
     if (teaching.cover && teaching.cover.status !== MediaStatus.READY) {
       throw new BadRequestException("L'image de couverture n'est pas prête.");
     }
+    if (teaching.genre !== ContentGenre.MESSAGE) {
+      if (teaching.media?.kind !== MediaKind.VIDEO && !teaching.youtubeVideoId) {
+        throw new BadRequestException(
+          'Un film, un documentaire ou un drama doit être une vidéo.',
+        );
+      }
+      if (!teaching.ageRating) {
+        throw new BadRequestException(
+          "Choisissez la mention d'âge avant de publier.",
+        );
+      }
+      if (!teaching.rightsAttestedAt) {
+        throw new BadRequestException(
+          'Attestez que votre ministère détient les droits de diffusion avant de publier.',
+        );
+      }
+      if (
+        teaching.genre === ContentGenre.DRAMA &&
+        teaching.series?.type !== SeriesType.DRAMA
+      ) {
+        throw new BadRequestException(
+          'Un épisode de drama doit appartenir à un drama.',
+        );
+      }
+    }
     return org;
   }
 }
@@ -864,4 +1011,12 @@ function contentSource(dto: {
       : { mediaId: null };
   }
   return {};
+}
+
+/** Premier film, documentaire ou drama d'un ministère : invisible tant que le Super Admin ne l'a pas validé. */
+function needsFilmReview(
+  genre: ContentGenre,
+  org: { filmsApprovedAt: Date | null },
+): boolean {
+  return genre !== ContentGenre.MESSAGE && !org.filmsApprovedAt;
 }

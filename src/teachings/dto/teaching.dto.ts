@@ -6,6 +6,7 @@ import {
   IsArray,
   IsBoolean,
   IsDate,
+  IsEnum,
   IsIn,
   IsInt,
   IsISO8601,
@@ -16,6 +17,11 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import {
+  AgeRating,
+  ContentAccess,
+  ContentGenre,
+} from '../../generated/prisma/client';
 import {
   CONTENT_LANGUAGES,
   type ContentLanguage,
@@ -103,6 +109,37 @@ export class CreateTeachingDto {
   @IsOptional()
   @IsBoolean()
   commentsEnabled?: boolean;
+
+  /**
+   * Genre : MESSAGE (par défaut), FILM, DOCUMENTARY, DRAMA (épisode d'une série DRAMA, déduit
+   * de la série). Films, documentaires et dramas : vidéo, ministères seulement.
+   */
+  @IsOptional()
+  @IsEnum(ContentGenre)
+  genre?: ContentGenre;
+
+  /** Mention d'âge (obligatoire pour publier un film, un documentaire ou un drama) ; null pour l'effacer */
+  @IsOptional()
+  @IsEnum(AgeRating)
+  ageRating?: AgeRating | null;
+
+  /** Affiche verticale (média IMAGE, recadrée en 2:3) ; null pour la retirer */
+  @IsOptional()
+  @IsUUID()
+  posterId?: string | null;
+
+  /** Modèle d'accès : gratuit seulement pour l'instant */
+  @IsOptional()
+  @IsEnum(ContentAccess)
+  access?: ContentAccess;
+
+  /**
+   * Le ministère atteste détenir les droits de diffusion (obligatoire pour publier un film, un
+   * documentaire ou un drama) ; false pour retirer l'attestation
+   */
+  @IsOptional()
+  @IsBoolean()
+  rightsAttested?: boolean;
 }
 
 export class UpdateTeachingDto extends PartialType(CreateTeachingDto) {}
@@ -113,6 +150,14 @@ export class PublishTeachingDto {
   @Type(() => Date)
   @IsDate()
   scheduledAt?: Date;
+}
+
+/** Refus d'un film par le Super Admin (motif transmis au ministère). */
+export class RejectFilmDto {
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  note!: string;
 }
 
 export class RejectTeachingDto {

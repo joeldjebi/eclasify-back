@@ -5,7 +5,9 @@ import { searchWords } from '../common/dto/sort-query';
 import {
   MediaKind,
   MediaStatus,
+  OrganizationKind,
   Prisma,
+  SeriesType,
   TeachingStatus,
 } from '../generated/prisma/client';
 import { CoverImageService } from '../media/cover-image.service';
@@ -16,7 +18,12 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { firstVideoEpisode } from './catalog.service';
-import { coverImageSelect, resolveCover } from './cover';
+import {
+  coverImageSelect,
+  posterImageSelect,
+  resolveCover,
+  resolvePoster,
+} from './cover';
 import {
   CreateSeriesDto,
   ReorderEpisodesDto,
@@ -28,6 +35,7 @@ import { MANAGER_ROLES } from './teaching-access';
 const seriesInclude = {
   _count: { select: { teachings: true } },
   cover: { select: coverImageSelect },
+  poster: { select: posterImageSelect },
   teachings: firstVideoEpisode(),
   branch: {
     select: { organization: { select: organizationDisplaySelect } },
@@ -48,13 +56,15 @@ export class SeriesService {
 
   /** Série vue du back-office, avec la pochette que verra l'app (série → 1er épisode vidéo → logo). */
   private async present(row: SeriesRow) {
-    const { cover, teachings, branch, ...rest } = row;
+    const { cover, poster, teachings, branch, ...rest } = row;
     const { logoUrl } = await presentOrganizationLogo(
       this.storage,
       branch.organization,
     );
     return {
       ...rest,
+      /** Affiche verticale (drama) ; null sans affiche */
+      posterUrl: await resolvePoster(this.storage, { series: poster }),
       ...(await resolveCover(this.storage, {
         series: cover,
         video: teachings[0]?.media,
@@ -221,6 +231,8 @@ export class SeriesService {
   async create(userId: string, branchId: string, dto: CreateSeriesDto) {
     await this.access.assertBranchRole(userId, branchId, MANAGER_ROLES);
     await this.checkCover(branchId, dto.coverId);
+    await this.checkPoster(branchId, dto.posterId);
+    if (dto.type === SeriesType.DRAMA) await this.checkMinistry(branchId);
     const { draft, ...fields } = dto;
     const series = await this.prisma.series.create({
       data: { ...fields, isDraft: draft ?? false, branchId },
@@ -246,6 +258,10 @@ export class SeriesService {
     });
     await this.access.assertBranchRole(userId, series.branchId, MANAGER_ROLES);
     await this.checkCover(series.branchId, dto.coverId);
+    await this.checkPoster(series.branchId, dto.posterId);
+    if (dto.type === SeriesType.DRAMA && series.type !== SeriesType.DRAMA) {
+      await this.checkMinistry(series.branchId);
+    }
     const updated = await this.prisma.series.update({
       where: { id: seriesId },
       data: dto,
@@ -279,5 +295,38 @@ export class SeriesService {
       throw new BadRequestException('Image de couverture invalide.');
     }
     await this.covers.ensureVariants(cover.id);
+  }
+
+  /** Affiche verticale d'un drama : image prête de la même organisation ; sa version 2:3 est créée. */
+  private async checkPoster(branchId: string, posterId?: string | null) {
+    if (!posterId) return;
+    const branch = await this.prisma.branch.findUniqueOrThrow({
+      where: { id: branchId },
+    });
+    const poster = await this.prisma.mediaFile.findUnique({
+      where: { id: posterId },
+    });
+    if (
+      !poster ||
+      poster.organizationId !== branch.organizationId ||
+      poster.kind !== MediaKind.IMAGE ||
+      poster.status !== MediaStatus.READY
+    ) {
+      throw new BadRequestException("Image de l'affiche invalide.");
+    }
+    await this.covers.ensurePoster(poster.id);
+  }
+
+  /** Films, documentaires et dramas : réservés aux ministères (pas aux chaînes de serviteur). */
+  private async checkMinistry(branchId: string) {
+    const branch = await this.prisma.branch.findUniqueOrThrow({
+      where: { id: branchId },
+      select: { organization: { select: { kind: true } } },
+    });
+    if (branch.organization.kind !== OrganizationKind.CHURCH) {
+      throw new BadRequestException(
+        'Les films, documentaires et dramas sont réservés aux ministères.',
+      );
+    }
   }
 }

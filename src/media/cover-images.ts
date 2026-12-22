@@ -158,3 +158,26 @@ export async function createImageVariants(
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+/** Affiche verticale (films, documentaires, dramas) : 2:3. */
+export const POSTER_WIDTH = 800;
+export const POSTER_HEIGHT = 1200;
+
+/** Affiche verticale d'une image déjà dans le stockage, recadrée au centre ; renvoie son chemin. */
+export async function createPosterVariant(
+  storage: StorageService,
+  originalPath: string,
+): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'eclesify-poster-'));
+  try {
+    const input = join(dir, `original${extname(originalPath)}`);
+    await storage.download(originalPath, input);
+    const output = join(dir, 'thumbnail-poster.jpg');
+    await renderJpeg(input, output, POSTER_WIDTH, POSTER_HEIGHT);
+    const path = `${mediaBasePath(originalPath)}thumbnail-poster.jpg`;
+    await storage.put(path, output, 'image/jpeg');
+    return path;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

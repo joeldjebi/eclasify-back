@@ -30,6 +30,7 @@ import { AdminAuditLogsService } from './admin-audit-logs.service';
 import { AdminOrganizationInsightsService } from './admin-organization-insights.service';
 import { AdminStatsService } from './admin-stats.service';
 import { AdminTeachingsService } from './admin-teachings.service';
+import { RejectFilmDto } from '../teachings/dto/teaching.dto';
 import { AdminUsersService } from './admin-users.service';
 import { AdminFinanceReportService } from './admin-finance-report.service';
 import { AdminTransactionsService } from './admin-transactions.service';
@@ -187,6 +188,27 @@ export class AdminTeachingsController {
     @Body() dto: ModerateTeachingDto,
   ) {
     return this.teachings.moderate(user.id, id, dto);
+  }
+
+  /** Valider le premier film du ministère (ses films en attente deviennent visibles). */
+  @Post(':id/film-review/approve')
+  @HttpCode(200)
+  approveFilm(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.teachings.approveFilm(user.id, id);
+  }
+
+  /** Refuser un film (motif transmis au ministère) : il revient en brouillon. */
+  @Post(':id/film-review/reject')
+  @HttpCode(200)
+  rejectFilm(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RejectFilmDto,
+  ) {
+    return this.teachings.rejectFilm(user.id, id, dto.note);
   }
 }
 

@@ -616,6 +616,22 @@ export const EN_MESSAGES: Record<string, string> = {
     'This YouTube link is not a video: paste the link of a specific video (youtube.com/watch?v=… or youtu.be/…), not a channel or playlist.',
   'Ajoutez un fichier audio avant de publier.':
     'Add an audio file before publishing.',
+  // ── Films, documentaires, dramas ──
+  'Un film, un documentaire ou un drama doit être une vidéo.':
+    'A film, documentary or drama must be a video.',
+  "Choisissez la mention d'âge avant de publier.":
+    'Choose the age rating before publishing.',
+  'Attestez que votre ministère détient les droits de diffusion avant de publier.':
+    'Confirm that your ministry holds the broadcasting rights before publishing.',
+  'Un épisode de drama doit appartenir à un drama.':
+    'A drama episode must belong to a drama.',
+  'Les films, documentaires et dramas sont réservés aux ministères.':
+    'Films, documentaries and dramas are reserved for ministries.',
+  "Image de l'affiche invalide.": 'Invalid poster image.',
+  "Image de l'affiche illisible ou corrompue : choisissez-en une autre.":
+    'The poster image is unreadable or corrupted: choose another one.',
+  "Ce contenu n'attend pas de validation.":
+    'This content is not awaiting review.',
   // ── Import d'enseignements ──
   'Seul un podcast se vérifie.': 'Only a podcast can be verified.',
   'Confirmez que votre ministère détient les droits sur ces enseignements.':

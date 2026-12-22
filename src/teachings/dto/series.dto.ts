@@ -14,7 +14,11 @@ import {
   MinLength,
 } from 'class-validator';
 import { SORT_ORDERS, type SortOrder } from '../../common/dto/sort-query';
-import { SeriesType } from '../../generated/prisma/client';
+import {
+  AgeRating,
+  ContentAccess,
+  SeriesType,
+} from '../../generated/prisma/client';
 import {
   CONTENT_LANGUAGES,
   type ContentLanguage,
@@ -31,7 +35,7 @@ export class CreateSeriesDto {
   @MaxLength(2000)
   description?: string;
 
-  /** SERIES (série de prédications) ou PODCAST */
+  /** SERIES (série de prédications), PODCAST ou DRAMA (fiction en épisodes, ministères seulement) */
   @IsOptional()
   @IsEnum(SeriesType)
   type?: SeriesType;
@@ -45,6 +49,21 @@ export class CreateSeriesDto {
   @IsOptional()
   @IsUUID()
   coverId?: string | null;
+
+  /** Drama : mention d'âge ; null pour l'effacer */
+  @IsOptional()
+  @IsEnum(AgeRating)
+  ageRating?: AgeRating | null;
+
+  /** Drama : affiche verticale (média IMAGE, recadrée en 2:3) ; null pour la retirer */
+  @IsOptional()
+  @IsUUID()
+  posterId?: string | null;
+
+  /** Modèle d'accès : gratuit seulement pour l'instant */
+  @IsOptional()
+  @IsEnum(ContentAccess)
+  access?: ContentAccess;
 
   /**
    * Série préparée dans l'envoi groupé : invisible dans l'app tant que ses épisodes ne sont pas

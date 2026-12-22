@@ -2,7 +2,11 @@ import {
   HlsPlaylistService,
   hlsPlaybackSelect,
 } from '../media/hls/hls-playlist.service';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   asServantPreacher,
   organizationServantSelect,
@@ -48,6 +52,11 @@ export const adminTeachingSelect = {
   adminHiddenAt: true,
   youtubeVideoId: true,
   externalDurationSec: true,
+  genre: true,
+  ageRating: true,
+  access: true,
+  awaitingFilmReview: true,
+  rightsAttestedAt: true,
   preacher: { select: preacherSelect },
   branch: {
     select: {
@@ -98,6 +107,7 @@ function hiddenReasons(t: AdminTeachingRow): string[] {
   else if (!t.publishedAt || t.publishedAt > new Date())
     reasons.push('SCHEDULED');
   if (t.hiddenByAdmin) reasons.push('HIDDEN_BY_ADMIN');
+  if (t.awaitingFilmReview) reasons.push('FILM_REVIEW');
   if (t.media?.status !== MediaStatus.READY && !t.youtubeVideoId)
     reasons.push('MEDIA_NOT_READY');
   if (!t.branch.isActive) reasons.push('BRANCH_INACTIVE');
@@ -210,6 +220,10 @@ export class AdminTeachingsService {
     if (query.kind) and.push({ media: { kind: MediaKind[query.kind] } });
     if (query.hidden !== undefined) {
       and.push({ hiddenByAdmin: query.hidden });
+    }
+    if (query.genre) and.push({ genre: query.genre });
+    if (query.filmReview !== undefined) {
+      and.push({ awaitingFilmReview: query.filmReview });
     }
     if (query.featured !== undefined) {
       const featured: Prisma.TeachingWhereInput = {
@@ -380,6 +394,75 @@ export class AdminTeachingsService {
         reason: dto.reason ?? null,
         organizationId: teaching.branch.organizationId,
       },
+    });
+    return this.findOne(id);
+  }
+
+  /**
+   * Valider le premier film d'un ministère : ses films, documentaires et dramas en attente
+   * deviennent visibles, et les suivants seront publiés sans validation.
+   */
+  async approveFilm(adminId: string, id: string) {
+    const teaching = await this.prisma.teaching.findUnique({
+      where: { id },
+      select: {
+        awaitingFilmReview: true,
+        branch: { select: { organizationId: true } },
+      },
+    });
+    if (!teaching) throw new NotFoundException('Enseignement introuvable.');
+    if (!teaching.awaitingFilmReview) {
+      throw new BadRequestException("Ce contenu n'attend pas de validation.");
+    }
+    const organizationId = teaching.branch.organizationId;
+    const now = new Date();
+    const [, released] = await this.prisma.$transaction([
+      this.prisma.organization.update({
+        where: { id: organizationId },
+        data: { filmsApprovedAt: now },
+      }),
+      this.prisma.teaching.updateMany({
+        where: { awaitingFilmReview: true, branch: { organizationId } },
+        data: { awaitingFilmReview: false },
+      }),
+    ]);
+    await this.audit.log({
+      actorId: adminId,
+      action: 'teaching.film_approve',
+      entityType: 'teaching',
+      entityId: id,
+      data: { organizationId, released: released.count },
+    });
+    return this.findOne(id);
+  }
+
+  /** Refuser un film : il revient en brouillon avec le motif, visible par le ministère. */
+  async rejectFilm(adminId: string, id: string, note: string) {
+    const teaching = await this.prisma.teaching.findUnique({
+      where: { id },
+      select: {
+        awaitingFilmReview: true,
+        branch: { select: { organizationId: true } },
+      },
+    });
+    if (!teaching) throw new NotFoundException('Enseignement introuvable.');
+    if (!teaching.awaitingFilmReview) {
+      throw new BadRequestException("Ce contenu n'attend pas de validation.");
+    }
+    await this.prisma.teaching.update({
+      where: { id },
+      data: {
+        awaitingFilmReview: false,
+        status: TeachingStatus.DRAFT,
+        reviewNote: note,
+      },
+    });
+    await this.audit.log({
+      actorId: adminId,
+      action: 'teaching.film_reject',
+      entityType: 'teaching',
+      entityId: id,
+      data: { note, organizationId: teaching.branch.organizationId },
     });
     return this.findOne(id);
   }

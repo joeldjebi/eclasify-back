@@ -119,3 +119,21 @@ export async function resolveCover(
   }
   return NO_COVER;
 }
+
+/** Champs d'une affiche verticale (films, documentaires, dramas). */
+export const posterImageSelect = {
+  thumbnailPosterPath: true,
+} satisfies Prisma.MediaFileSelect;
+
+type PosterImage = { thumbnailPosterPath: string | null };
+
+/** Affiche verticale (2:3) : celle du contenu, sinon celle de sa série (drama), sinon null. */
+export async function resolvePoster(
+  storage: StorageService,
+  candidates: { teaching?: PosterImage | null; series?: PosterImage | null },
+): Promise<string | null> {
+  const path =
+    candidates.teaching?.thumbnailPosterPath ??
+    candidates.series?.thumbnailPosterPath;
+  return path ? storage.signedUrl(path) : null;
+}

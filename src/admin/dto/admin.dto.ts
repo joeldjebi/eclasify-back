@@ -26,6 +26,7 @@ import {
 } from '../../common/dto/sort-query';
 import {
   BranchRoleType,
+  ContentGenre,
   PaymentStatus,
   PaymentType,
   SeriesType,
@@ -188,6 +189,17 @@ export class AdminTeachingsQueryDto extends PaginationQueryDto {
   @QueryBoolean()
   @IsBoolean()
   hidden?: boolean;
+
+  /** Genre : MESSAGE, FILM, DOCUMENTARY ou DRAMA */
+  @IsOptional()
+  @IsEnum(ContentGenre)
+  genre?: ContentGenre;
+
+  /** Premier film d'un ministère en attente de validation (true) */
+  @IsOptional()
+  @QueryBoolean()
+  @IsBoolean()
+  filmReview?: boolean;
 
   /** createdAt (par défaut), publishedAt, title */
   @IsOptional()

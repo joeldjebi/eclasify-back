@@ -48,11 +48,14 @@ import { preacherSelect, presentPreacher } from '../users/preacher';
 import {
   coverImageSelect,
   hasVideoThumbnail,
+  posterImageSelect,
   resolveCover,
+  resolvePoster,
   videoThumbnailSelect,
 } from './cover';
 import {
   PublicOrganizationsQueryDto,
+  PublicSeriesQueryDto,
   PublicTeachingsQueryDto,
 } from './dto/teachings-query.dto';
 
@@ -95,6 +98,8 @@ export const visibleSeries = (): Prisma.SeriesWhereInput => ({
 export const visibleTeaching = (): Prisma.TeachingWhereInput => ({
   status: TeachingStatus.PUBLISHED,
   hiddenByAdmin: false,
+  // Premier film d'un ministère pas encore validé par le Super Admin
+  awaitingFilmReview: false,
   publishedAt: { lte: new Date() },
   // Fichier traité, ou vidéo YouTube lue avec le lecteur intégré
   OR: [
@@ -139,6 +144,10 @@ export const publicTeachingSelect = {
   commentsEnabled: true,
   youtubeVideoId: true,
   externalDurationSec: true,
+  genre: true,
+  ageRating: true,
+  access: true,
+  poster: { select: posterImageSelect },
   preacher: { select: preacherSelect },
   themes: teachingThemesSelect,
   _count: { select: { likes: true, comments: { where: countedComments } } },
@@ -149,6 +158,7 @@ export const publicTeachingSelect = {
       type: true,
       language: true,
       cover: { select: coverImageSelect },
+      poster: { select: posterImageSelect },
     },
   },
   branch: {
@@ -268,6 +278,7 @@ export class CatalogService {
       preacher,
       youtubeVideoId,
       externalDurationSec,
+      poster,
       ...rest
     } = row;
     const lang = currentLanguage();
@@ -316,6 +327,14 @@ export class CatalogService {
       commentCount: rest.commentsEnabled ? _count.comments : 0,
       series: seriesInfo,
       branch: { ...rest.branch, organization },
+      /**
+       * Genre (MESSAGE, FILM, DOCUMENTARY, DRAMA), mention d'âge (ALL, AGE_12, AGE_16 ; null
+       * pour un message), accès (FREE) et affiche verticale 2:3 (celle du drama à défaut)
+       */
+      posterUrl: await resolvePoster(this.storage, {
+        teaching: poster,
+        series: series?.poster,
+      }),
       mediaKind: youtubeVideoId ? 'VIDEO' : (media?.kind ?? 'AUDIO'),
       durationSec: media?.durationSec ?? externalDurationSec ?? null,
       /**
@@ -605,6 +624,7 @@ export class CatalogService {
         },
         withTheme(query.theme),
         withLanguage(query.language),
+        query.genre ? { genre: query.genre } : {},
       ],
     };
     let rows: PublicTeachingRow[];
@@ -649,6 +669,96 @@ export class CatalogService {
     return item;
   }
 
+  /**
+   * Séries publiques (ex : `type=DRAMA` pour l'étagère « Dramas ») : au moins un épisode visible,
+   * avec pochette, affiche verticale, mention d'âge et nombre d'épisodes visibles.
+   */
+  async listSeries(query: PublicSeriesQueryDto) {
+    const where: Prisma.SeriesWhereInput = {
+      AND: [
+        visibleSeries(),
+        {
+          type: query.type,
+          branch: query.organizationId
+            ? { organizationId: query.organizationId }
+            : undefined,
+          language: query.language,
+          teachings: { some: visibleTeaching() },
+        },
+      ],
+    };
+    const select = {
+      id: true,
+      title: true,
+      description: true,
+      type: true,
+      language: true,
+      ageRating: true,
+      access: true,
+      cover: { select: coverImageSelect },
+      poster: { select: posterImageSelect },
+      teachings: firstVideoEpisode(),
+      _count: { select: { teachings: { where: visibleTeaching() } } },
+      branch: {
+        select: {
+          id: true,
+          name: true,
+          organization: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              ...organizationDisplaySelect,
+            },
+          },
+        },
+      },
+    } satisfies Prisma.SeriesSelect;
+    type Row = Prisma.SeriesGetPayload<{ select: typeof select }>;
+    let rows: Row[];
+    let total: number;
+    if (query.seed) {
+      const ids = await this.prisma.series.findMany({
+        where,
+        select: { id: true },
+      });
+      total = ids.length;
+      rows = await seededPage(ids, query.seed, paginate(query), (page) =>
+        this.prisma.series.findMany({ where: { id: { in: page } }, select }),
+      );
+    } else {
+      [rows, total] = await this.prisma.$transaction([
+        this.prisma.series.findMany({
+          where,
+          select,
+          orderBy: { createdAt: 'desc' },
+          ...paginate(query),
+        }),
+        this.prisma.series.count({ where }),
+      ]);
+    }
+    const items = await Promise.all(
+      rows.map(async ({ cover, poster, teachings, _count, branch, ...s }) => {
+        const organization = await presentOrganizationLogo(
+          this.storage,
+          branch.organization,
+        );
+        return {
+          ...s,
+          episodeCount: _count.teachings,
+          branch: { id: branch.id, name: branch.name, organization },
+          posterUrl: await resolvePoster(this.storage, { series: poster }),
+          ...(await resolveCover(this.storage, {
+            series: cover,
+            video: teachings[0]?.media,
+            logoUrl: organization.logoUrl,
+          })),
+        };
+      }),
+    );
+    return { items, total, page: query.page, limit: query.limit };
+  }
+
   async findSeries(id: string, viewerId?: string) {
     const series = await this.prisma.series.findFirst({
       // Série en cours de préparation (envoi groupé pas encore envoyé) : introuvable dans l'app
@@ -659,7 +769,10 @@ export class CatalogService {
         description: true,
         type: true,
         language: true,
+        ageRating: true,
+        access: true,
         cover: { select: coverImageSelect },
+        poster: { select: posterImageSelect },
         branch: {
           select: {
             id: true,
@@ -683,7 +796,8 @@ export class CatalogService {
       select: publicTeachingSelect,
       orderBy: [{ episodeNumber: 'asc' }, { publishedAt: 'asc' }],
     });
-    const { cover, ...rest } = series;
+    const { cover, poster, ...rest } = series;
+    const posterUrl = await resolvePoster(this.storage, { series: poster });
     const { servantChannel, ...orgFields } = rest.branch.organization;
     const servant = await presentServant(
       this.storage,
@@ -697,6 +811,8 @@ export class CatalogService {
     return {
       ...rest,
       servant,
+      /** Affiche verticale (drama) ; null sans affiche */
+      posterUrl,
       shareCount: (await this.counters.shareCountBySeries([id])).get(id) ?? 0,
       branch: { ...rest.branch, organization },
       // Série : sa couverture → l'image du premier épisode vidéo → le logo du ministère
