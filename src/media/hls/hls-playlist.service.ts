@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { Env } from '../../config/env.validation';
 import { DubStatus, HlsStatus, MediaKind } from '../../generated/prisma/client';
@@ -66,6 +67,11 @@ export interface PlaylistBody {
 const MAX_CACHE_ENTRIES = 120;
 /** Les URL des segments sont arrondies à l'heure : mêmes URL pendant une heure, donc cache navigateur et lecteur. */
 const URL_WINDOW_SECONDS = 3600;
+/**
+ * Segments servis par le cache du serveur au début de chaque variante (avec le fichier
+ * d'initialisation) : ~12 s de lecture, le temps que le lecteur charge la suite depuis le stockage.
+ */
+const CACHED_FIRST_SEGMENTS = 2;
 
 /**
  * Lecture HLS avec un bucket privé : l'API sert elle-même les playlists, derrière un jeton
@@ -341,7 +347,7 @@ export class HlsPlaylistService {
     }
     let raw: string;
     try {
-      raw = await this.storage.readText(key);
+      raw = await this.readStored(key);
     } catch {
       throw new NotFoundException();
     }
@@ -426,7 +432,7 @@ export class HlsPlaylistService {
     }
     let raw: string;
     try {
-      raw = await this.storage.readText(key);
+      raw = await this.readStored(key);
     } catch {
       throw new NotFoundException();
     }
@@ -435,22 +441,45 @@ export class HlsPlaylistService {
     return body;
   }
 
-  /** Réécrit les URI (segments, fichier d'initialisation) d'une playlist en URL signées. */
+  /**
+   * Playlist stockée : par le cache des médias du serveur quand il est actif (une playlist ne
+   * change jamais une fois écrite ; un redémarrage de l'API ne repasse plus par le stockage),
+   * sinon directement depuis le stockage.
+   */
+  private async readStored(key: string): Promise<string> {
+    const cache = this.storage.mediaCache;
+    if (cache?.handles(key)) {
+      try {
+        return await readFile(await cache.file(key), 'utf8');
+      } catch {
+        // Cache indisponible : lecture directe
+      }
+    }
+    return this.storage.readText(key);
+  }
+
+  /**
+   * Réécrit les URI (segments, fichier d'initialisation) d'une playlist en URL signées. Le
+   * fichier d'initialisation et les [CACHED_FIRST_SEGMENTS] premiers segments passent par le
+   * cache du serveur (démarrage de la lecture sans attendre le stockage), la suite par le stockage.
+   */
   private async signUris(text: string, dirKey: string): Promise<string> {
-    const sign = (rel: string) =>
-      this.storage.signedUrl(
-        `${dirKey}${rel}`,
-        this.segmentTtl,
-        URL_WINDOW_SECONDS,
-      );
+    const cache = this.storage.mediaCache;
+    const sign = (rel: string, early: boolean) => {
+      const key = `${dirKey}${rel}`;
+      return early && cache?.handles(key)
+        ? Promise.resolve(cache.url(key, this.segmentTtl, URL_WINDOW_SECONDS))
+        : this.storage.signedUrl(key, this.segmentTtl, URL_WINDOW_SECONDS);
+    };
     const lines = text.split(/\r?\n/);
     const out: string[] = [];
+    let segments = 0;
     for (const line of lines) {
       const map = /^(#EXT-X-MAP:.*URI=")([^"]+)(".*)$/.exec(line);
       if (map) {
-        out.push(`${map[1]}${await sign(map[2])}${map[3]}`);
+        out.push(`${map[1]}${await sign(map[2], true)}${map[3]}`);
       } else if (line && !line.startsWith('#')) {
-        out.push(await sign(line.trim()));
+        out.push(await sign(line.trim(), segments++ < CACHED_FIRST_SEGMENTS));
       } else {
         out.push(line);
       }

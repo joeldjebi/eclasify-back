@@ -383,6 +383,15 @@ class EnvironmentVariables {
   @Min(50)
   IMAGE_CACHE_MAX_MB: number = 5120;
 
+  /** Dossier du cache des débuts de lecture (playlists, fichier d'initialisation, premiers segments HLS) ; actif comme IMAGE_CACHE */
+  @IsString()
+  MEDIA_CACHE_PATH: string = './var/media-cache';
+
+  /** Taille maximale du cache des débuts de lecture, en Mo */
+  @IsInt()
+  @Min(50)
+  MEDIA_CACHE_MAX_MB: number = 5120;
+
   // Mode local (développement)
   @IsString()
   STORAGE_LOCAL_PATH: string = './storage';

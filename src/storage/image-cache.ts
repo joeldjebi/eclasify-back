@@ -13,8 +13,20 @@ const IMAGE_TYPES: Record<string, string> = {
   '.gif': 'image/gif',
 };
 
-/** Jamais gardés sur le disque du serveur : pièces d'identité (KYC), documents, flux HLS. */
-const EXCLUDED = /\/(kyc|documents|hls)\//;
+/** Types des fichiers de lecture HLS servis par le cache des médias. */
+const MEDIA_TYPES: Record<string, string> = {
+  '.m3u8': 'application/vnd.apple.mpegurl',
+  '.m4s': 'video/iso.segment',
+  '.mp4': 'video/mp4',
+  '.m4a': 'audio/mp4',
+  '.ts': 'video/mp2t',
+  '.aac': 'audio/aac',
+};
+
+/** Jamais gardés sur le disque du serveur : pièces d'identité (KYC), documents. */
+const SENSITIVE = /\/(kyc|documents)\//;
+/** Images : les fichiers du HLS (affiches comprises) passent par le cache des médias. */
+const HLS = /\/hls\//;
 
 /**
  * Largeurs proposées aux applis, en pixels : peu de tailles, pour que chaque variante serve à
@@ -32,6 +44,11 @@ export interface ImageVariant {
 const TOUCH_EVERY_MS = 60 * 60 * 1000;
 
 export interface ImageCacheOptions {
+  /**
+   * « image » (pochettes, logos… : `/api/v1/img/…`) ou « media » (début des flux HLS : fichier
+   * d'initialisation et premiers segments, playlists : `/api/v1/seg/…`). Par défaut « image ».
+   */
+  kind?: 'image' | 'media';
   /** Dossier du cache (créé au besoin). */
   path: string;
   /** Taille maximale du dossier, en octets : les images les moins utilisées partent en premier. */
@@ -54,6 +71,8 @@ export class ImageCache {
   private readonly logger = new Logger(ImageCache.name);
   private readonly root: string;
   private readonly secret: Buffer;
+  private readonly kind: 'image' | 'media';
+  private readonly types: Record<string, string>;
   private readonly inFlight = new Map<string, Promise<string>>();
   private writesSinceSweep = 0;
   private sweeping: Promise<void> | null = null;
@@ -63,18 +82,23 @@ export class ImageCache {
     private readonly options: ImageCacheOptions,
   ) {
     this.root = resolve(options.path);
+    this.kind = options.kind ?? 'image';
+    this.types = this.kind === 'image' ? IMAGE_TYPES : MEDIA_TYPES;
+    // Secret propre à chaque cache : un lien d'un cache ne vaut rien pour l'autre
     this.secret = createHash('sha256')
-      .update(`image-cache:${options.secret}`)
+      .update(`${this.kind}-cache:${options.secret}`)
       .digest();
     // Bibliothèque d'images chargée dès le démarrage (~1 s la première fois), pas à la 1re image
-    import('sharp').catch(() => undefined);
+    if (this.kind === 'image') import('sharp').catch(() => undefined);
   }
 
-  /** Cette clé passe-t-elle par le cache ? (image, hors données sensibles) */
+  /** Cette clé passe-t-elle par ce cache ? (bon type de fichier, hors données sensibles) */
   handles(key: string): boolean {
-    return (
-      extname(key).toLowerCase() in IMAGE_TYPES && !EXCLUDED.test(`/${key}`)
-    );
+    const path = `/${key}`;
+    if (!(extname(key).toLowerCase() in this.types) || SENSITIVE.test(path)) {
+      return false;
+    }
+    return this.kind === 'media' || !HLS.test(path);
   }
 
   private sign(token: string, expires: number): string {
@@ -91,8 +115,9 @@ export class ImageCache {
       ? Math.floor(now / stableWindowSeconds) * stableWindowSeconds
       : now;
     const expires = start + ttlSeconds;
-    const name = encodeURIComponent(key.split('/').pop() ?? 'image');
-    return `${this.options.publicApiUrl}/api/v1/img/${token}/${name}?e=${expires}&s=${this.sign(token, expires)}`;
+    const name = encodeURIComponent(key.split('/').pop() ?? 'fichier');
+    const route = this.kind === 'image' ? 'img' : 'seg';
+    return `${this.options.publicApiUrl}/api/v1/${route}/${token}/${name}?e=${expires}&s=${this.sign(token, expires)}`;
   }
 
   /** Vérifie un lien ; renvoie la clé de l'image, ou null si invalide, expiré ou hors cache. */
@@ -111,9 +136,7 @@ export class ImageCache {
   }
 
   contentType(key: string): string {
-    return (
-      IMAGE_TYPES[extname(key).toLowerCase()] ?? 'application/octet-stream'
-    );
+    return this.types[extname(key).toLowerCase()] ?? 'application/octet-stream';
   }
 
   /** Lien direct vers le stockage (repli quand le cache échoue). */

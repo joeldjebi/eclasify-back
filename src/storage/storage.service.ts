@@ -12,6 +12,11 @@ export class StorageService implements StorageDriver {
   readonly driver: StorageDriver;
   /** Cache des images sur le disque du serveur (null : liens directs vers le stockage). */
   readonly imageCache: ImageCache | null;
+  /**
+   * Cache des débuts de lecture HLS (playlists, initialisation, premiers segments) sur le disque
+   * du serveur : la lecture démarre sans attendre le stockage. Actif comme le cache d'images.
+   */
+  readonly mediaCache: ImageCache | null;
   private readonly ttlSeconds: number;
 
   constructor(config: ConfigService<Env, true>) {
@@ -33,22 +38,34 @@ export class StorageService implements StorageDriver {
     }
     const mode = config.get('IMAGE_CACHE', { infer: true }) ?? 'auto';
     const s3 = config.get('STORAGE_DRIVER', { infer: true }) === 's3';
-    this.imageCache =
-      mode === 'on' || (mode === 'auto' && s3)
-        ? new ImageCache(this.driver, {
-            path:
-              config.get('IMAGE_CACHE_PATH', { infer: true }) ??
-              './var/image-cache',
-            maxBytes:
-              (config.get('IMAGE_CACHE_MAX_MB', { infer: true }) ?? 5120) *
-              1024 *
-              1024,
-            publicApiUrl: config.get('PUBLIC_API_URL', { infer: true }),
-            secret:
-              config.get('STORAGE_SIGNING_SECRET', { infer: true }) ||
-              config.getOrThrow('JWT_ACCESS_SECRET'),
-          })
-        : null;
+    const enabled = mode === 'on' || (mode === 'auto' && s3);
+    const shared = {
+      publicApiUrl: config.get('PUBLIC_API_URL', { infer: true }),
+      secret:
+        config.get('STORAGE_SIGNING_SECRET', { infer: true }) ||
+        config.getOrThrow<string>('JWT_ACCESS_SECRET'),
+    };
+    const mb = (v: number | undefined) => (v ?? 5120) * 1024 * 1024;
+    this.imageCache = enabled
+      ? new ImageCache(this.driver, {
+          ...shared,
+          kind: 'image',
+          path:
+            config.get('IMAGE_CACHE_PATH', { infer: true }) ??
+            './var/image-cache',
+          maxBytes: mb(config.get('IMAGE_CACHE_MAX_MB', { infer: true })),
+        })
+      : null;
+    this.mediaCache = enabled
+      ? new ImageCache(this.driver, {
+          ...shared,
+          kind: 'media',
+          path:
+            config.get('MEDIA_CACHE_PATH', { infer: true }) ??
+            './var/media-cache',
+          maxBytes: mb(config.get('MEDIA_CACHE_MAX_MB', { infer: true })),
+        })
+      : null;
   }
 
   put(

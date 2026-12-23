@@ -1,8 +1,14 @@
 import { imageCacheTestDir } from './image-cache-env';
 import { INestApplication } from '@nestjs/common';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 import * as sharpModule from 'sharp';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
@@ -158,6 +164,33 @@ describe("Cache d'images (e2e)", () => {
       .expect(200);
     expect(smallJpeg.headers['content-type']).toBe('image/jpeg');
     expect((await meta(smallJpeg.body as Buffer)).width).toBe(160);
+  });
+
+  it('sert le début des flux HLS par le cache des médias (/seg), ouvert à hls.js', async () => {
+    const storage = app.get(StorageService);
+    const media = storage.mediaCache!;
+    const key = 'organizations/o/media/m/hls/video/360p/seg_00001.m4s';
+    const original = (storage.driver as LocalStorageDriver).pathFor(key);
+    mkdirSync(dirname(original), { recursive: true });
+    writeFileSync(original, Buffer.alloc(4096, 7));
+    const url = media.url(key, 3600, 3600);
+    expect(url).toContain('/api/v1/seg/');
+    const res = await api()
+      .get(pathOf(url))
+      .set('Origin', 'https://eclesify.com')
+      .buffer(true)
+      .expect(200);
+    expect(res.headers['content-type']).toBe('video/iso.segment');
+    expect(res.headers['access-control-allow-origin']).toBe('*');
+    expect((res.body as Buffer).length).toBe(4096);
+    // Lien du cache d'images refusé par /seg (secrets distincts) ; lien altéré refusé
+    const forged = new URL(url);
+    forged.searchParams.set('s', 'faux');
+    await api()
+      .get(forged.pathname + forged.search)
+      .expect(403);
+    const asImage = pathOf(url).replace('/api/v1/seg/', '/api/v1/img/');
+    await api().get(asImage).expect(403);
   });
 
   it("renvoie vers le stockage quand l'image n'est pas encore en cache et que la récupération échoue", async () => {
