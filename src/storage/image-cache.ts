@@ -1,6 +1,5 @@
 import { Logger } from '@nestjs/common';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat, utimes } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { StorageDriver } from './storage-driver';
@@ -16,6 +15,18 @@ const IMAGE_TYPES: Record<string, string> = {
 
 /** Jamais gardés sur le disque du serveur : pièces d'identité (KYC), documents, flux HLS. */
 const EXCLUDED = /\/(kyc|documents|hls)\//;
+
+/**
+ * Largeurs proposées aux applis, en pixels : peu de tailles, pour que chaque variante serve à
+ * beaucoup de fidèles. Une demande hors de cette liste reçoit l'image à sa taille d'origine.
+ */
+export const IMAGE_WIDTHS = [160, 320, 480, 720, 1080] as const;
+
+/** Variante demandée : WebP (plus léger) et/ou largeur réduite. */
+export interface ImageVariant {
+  webp: boolean;
+  width?: number;
+}
 
 /** Délai minimal entre deux mises à jour de la date d'usage d'une image (éviction LRU). */
 const TOUCH_EVERY_MS = 60 * 60 * 1000;
@@ -55,6 +66,8 @@ export class ImageCache {
     this.secret = createHash('sha256')
       .update(`image-cache:${options.secret}`)
       .digest();
+    // Bibliothèque d'images chargée dès le démarrage (~1 s la première fois), pas à la 1re image
+    import('sharp').catch(() => undefined);
   }
 
   /** Cette clé passe-t-elle par le cache ? (image, hors données sensibles) */
@@ -154,9 +167,70 @@ export class ImageCache {
     return path;
   }
 
-  /** Flux de lecture d'une image du cache. */
-  stream(path: string) {
-    return createReadStream(path);
+  /**
+   * Image à servir pour cette variante : convertie en WebP et/ou réduite à la largeur demandée
+   * (jamais agrandie), gardée sur le disque à côté de l'originale. Les GIF (animés) restent tels
+   * quels. Si la conversion échoue, l'originale est servie.
+   */
+  async variant(
+    key: string,
+    variant: ImageVariant,
+  ): Promise<{ path: string; type: string }> {
+    const original = await this.file(key);
+    const ext = extname(key).toLowerCase();
+    const plain = { path: original, type: this.contentType(key) };
+    if ((!variant.webp && !variant.width) || ext === '.gif') return plain;
+
+    const format = variant.webp ? 'webp' : ext === '.png' ? 'png' : 'jpeg';
+    const out = `${original.slice(0, -ext.length)}-${variant.width ?? 'o'}.${format === 'jpeg' ? 'jpg' : format}`;
+    const type = format === 'webp' ? 'image/webp' : this.contentType(key);
+    try {
+      await stat(out);
+      return { path: out, type };
+    } catch {
+      // Variante pas encore produite
+    }
+    let pending = this.inFlight.get(out);
+    if (!pending) {
+      pending = this.render(original, out, format, variant.width).finally(() =>
+        this.inFlight.delete(out),
+      );
+      this.inFlight.set(out, pending);
+    }
+    try {
+      return { path: await pending, type };
+    } catch (e) {
+      this.logger.warn(`Variante de ${key} impossible : ${String(e)}`);
+      return plain;
+    }
+  }
+
+  private async render(
+    original: string,
+    out: string,
+    format: 'webp' | 'png' | 'jpeg',
+    width?: number,
+  ): Promise<string> {
+    // Chargé à la demande (bibliothèque native) ; module CommonJS sans « default » ici
+    const mod = await import('sharp');
+    const sharp = mod.default ?? (mod as unknown as typeof mod.default);
+    const tmp = `${out}.${process.pid}.${Date.now()}.tmp`;
+    try {
+      let img = sharp(original, { failOn: 'none' }).rotate();
+      if (width) img = img.resize({ width, withoutEnlargement: true });
+      img =
+        format === 'webp'
+          ? img.webp({ quality: 75, effort: 4 })
+          : format === 'png'
+            ? img.png({ compressionLevel: 9 })
+            : img.jpeg({ quality: 80, mozjpeg: true });
+      await img.toFile(tmp);
+      await rename(tmp, out);
+      return out;
+    } catch (e) {
+      await rm(tmp, { force: true });
+      throw e;
+    }
   }
 
   /** Ramène le dossier sous sa taille maximale (images les moins utilisées d'abord). */

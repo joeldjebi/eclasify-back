@@ -2,6 +2,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Headers,
   Logger,
   NotFoundException,
   Param,
@@ -12,6 +13,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { Public } from '../common/decorators/public.decorator';
+import { IMAGE_WIDTHS } from './image-cache';
 import { StorageService } from './storage.service';
 
 /** Durée de conservation des images par le navigateur et l'app (le lien change chaque heure). */
@@ -36,6 +38,9 @@ export class ImagesController {
     @Param('token') token: string,
     @Query('e') expires: string,
     @Query('s') signature: string,
+    @Query('w') width: string | undefined,
+    @Headers('accept') accept: string | undefined,
+    @Headers('user-agent') userAgent: string | undefined,
     @Res() res: Response,
   ) {
     const cache = this.storage.imageCache;
@@ -43,9 +48,20 @@ export class ImagesController {
     const key = cache.verify(token, Number(expires), signature ?? '');
     if (!key) throw new ForbiddenException('Lien invalide ou expiré.');
 
-    let path: string;
+    // WebP pour les navigateurs qui l'annoncent et pour l'app (Flutter le lit, sans l'annoncer) ;
+    // JPEG/PNG d'origine pour les autres (aperçus de liens WhatsApp/Facebook, messageries…)
+    const webp =
+      (accept ?? '').includes('image/webp') ||
+      (userAgent ?? '').startsWith('Dart/');
+    const w = Number(width);
+    const variant = {
+      webp,
+      width: (IMAGE_WIDTHS as readonly number[]).includes(w) ? w : undefined,
+    };
+
+    let image: { path: string; type: string };
     try {
-      path = await cache.file(key);
+      image = await cache.variant(key, variant);
     } catch (e) {
       // Image introuvable ou stockage injoignable : le lien direct du stockage décide
       this.logger.warn(`Image ${key} non mise en cache : ${String(e)}`);
@@ -55,10 +71,11 @@ export class ImagesController {
       );
       return res.redirect(302, await cache.directUrl(key, remaining));
     }
-    res.sendFile(path, {
+    res.sendFile(image.path, {
       maxAge: BROWSER_MAX_AGE * 1000,
       headers: {
-        'Content-Type': cache.contentType(key),
+        'Content-Type': image.type,
+        Vary: 'Accept, User-Agent',
         'Cache-Control': `private, max-age=${BROWSER_MAX_AGE}`,
       },
     });

@@ -3,6 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import * as sharpModule from 'sharp';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
 import { LocalStorageDriver } from '../src/storage/local-storage.driver';
@@ -92,6 +93,71 @@ describe("Cache d'images (e2e)", () => {
     await api()
       .get(old.pathname + old.search)
       .expect(403);
+  });
+
+  it('sert du WebP aux navigateurs et à l’app, réduit à la largeur demandée', async () => {
+    const token = await loginWithOtp(app, randomCiPhone());
+    const res = await api()
+      .post('/api/v1/auth/me/avatar')
+      .set(bearer(token))
+      .attach('file', photo, { contentType: 'image/png' })
+      .expect(200);
+    const path = pathOf(res.body.avatarUrl as string);
+    const sharp = ((sharpModule as unknown as { default?: typeof sharpModule })
+      .default ?? sharpModule) as unknown as (b: Buffer) => sharpModule.Sharp;
+    const meta = async (body: Buffer) => sharp(body).metadata();
+
+    const jpeg = await api()
+      .get(path)
+      .set('Accept', '*/*')
+      .buffer(true)
+      .expect(200);
+    expect(jpeg.headers['content-type']).toBe('image/jpeg');
+    expect(jpeg.headers.vary).toContain('Accept');
+
+    const browser = await api()
+      .get(path)
+      .set('Accept', 'image/avif,image/webp,image/apng,*/*')
+      .buffer(true)
+      .expect(200);
+    expect(browser.headers['content-type']).toBe('image/webp');
+    expect((await meta(browser.body as Buffer)).format).toBe('webp');
+    expect((browser.body as Buffer).length).toBeLessThan(
+      (jpeg.body as Buffer).length,
+    );
+
+    // L'app Flutter (« Dart/… ») lit le WebP sans l'annoncer
+    const appRes = await api()
+      .get(`${path}&w=320`)
+      .set('User-Agent', 'Dart/3.9 (dart:io)')
+      .buffer(true)
+      .expect(200);
+    expect(appRes.headers['content-type']).toBe('image/webp');
+    const small = await meta(appRes.body as Buffer);
+    expect([small.format, small.width]).toEqual(['webp', 320]);
+
+    // Largeur hors liste : taille d'origine (512 px) ; jamais agrandie
+    const odd = await api()
+      .get(`${path}&w=333`)
+      .set('Accept', '*/*')
+      .buffer(true)
+      .expect(200);
+    expect((await meta(odd.body as Buffer)).width).toBe(512);
+    const big = await api()
+      .get(`${path}&w=1080`)
+      .set('Accept', 'image/webp')
+      .buffer(true)
+      .expect(200);
+    expect((await meta(big.body as Buffer)).width).toBe(512);
+
+    // Réduite en JPEG pour un client sans WebP
+    const smallJpeg = await api()
+      .get(`${path}&w=160`)
+      .set('Accept', '*/*')
+      .buffer(true)
+      .expect(200);
+    expect(smallJpeg.headers['content-type']).toBe('image/jpeg');
+    expect((await meta(smallJpeg.body as Buffer)).width).toBe(160);
   });
 
   it("renvoie vers le stockage quand l'image n'est pas encore en cache et que la récupération échoue", async () => {
