@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Env } from '../config/env.validation';
+import { ImageCache } from './image-cache';
 import { LocalStorageDriver } from './local-storage.driver';
 import { S3StorageDriver } from './s3-storage.driver';
 import { StorageDriver } from './storage-driver';
@@ -9,6 +10,8 @@ import { StorageDriver } from './storage-driver';
 @Injectable()
 export class StorageService implements StorageDriver {
   readonly driver: StorageDriver;
+  /** Cache des images sur le disque du serveur (null : liens directs vers le stockage). */
+  readonly imageCache: ImageCache | null;
   private readonly ttlSeconds: number;
 
   constructor(config: ConfigService<Env, true>) {
@@ -28,6 +31,24 @@ export class StorageService implements StorageDriver {
         config.get('PUBLIC_API_URL', { infer: true }),
       );
     }
+    const mode = config.get('IMAGE_CACHE', { infer: true }) ?? 'auto';
+    const s3 = config.get('STORAGE_DRIVER', { infer: true }) === 's3';
+    this.imageCache =
+      mode === 'on' || (mode === 'auto' && s3)
+        ? new ImageCache(this.driver, {
+            path:
+              config.get('IMAGE_CACHE_PATH', { infer: true }) ??
+              './var/image-cache',
+            maxBytes:
+              (config.get('IMAGE_CACHE_MAX_MB', { infer: true }) ?? 5120) *
+              1024 *
+              1024,
+            publicApiUrl: config.get('PUBLIC_API_URL', { infer: true }),
+            secret:
+              config.get('STORAGE_SIGNING_SECRET', { infer: true }) ||
+              config.getOrThrow('JWT_ACCESS_SECRET'),
+          })
+        : null;
   }
 
   put(
@@ -59,6 +80,12 @@ export class StorageService implements StorageDriver {
     ttlSeconds = this.ttlSeconds,
     stableWindowSeconds = defaultStableWindow(ttlSeconds),
   ) {
+    // Images : lien vers le cache du serveur, plus rapide que le stockage
+    if (this.imageCache?.handles(key)) {
+      return Promise.resolve(
+        this.imageCache.url(key, ttlSeconds, stableWindowSeconds),
+      );
+    }
     return this.driver.signedUrl(key, ttlSeconds, stableWindowSeconds);
   }
 

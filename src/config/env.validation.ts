@@ -367,6 +367,22 @@ class EnvironmentVariables {
   @Min(1)
   MEDIA_URL_TTL_MINUTES: number = 360;
 
+  /**
+   * Cache des images (pochettes, affiches, logos, avatars) sur le disque du serveur, devant le
+   * stockage S3 lent à répondre. « auto » : actif avec STORAGE_DRIVER=s3 ; « off » : liens directs.
+   */
+  @IsIn(['auto', 'on', 'off'])
+  IMAGE_CACHE: 'auto' | 'on' | 'off' = 'auto';
+
+  /** Dossier du cache d'images */
+  @IsString()
+  IMAGE_CACHE_PATH: string = './var/image-cache';
+
+  /** Taille maximale du cache d'images, en Mo (les moins utilisées partent en premier) */
+  @IsInt()
+  @Min(50)
+  IMAGE_CACHE_MAX_MB: number = 5120;
+
   // Mode local (développement)
   @IsString()
   STORAGE_LOCAL_PATH: string = './storage';

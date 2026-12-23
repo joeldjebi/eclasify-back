@@ -22,3 +22,6 @@ coverage/
 
 # Fichiers du stockage local (développement)
 /storage
+
+# Cache des images (serveur)
+/var
