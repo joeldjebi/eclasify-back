@@ -91,7 +91,15 @@ export class S3StorageDriver implements StorageDriver {
       : undefined;
     return getSignedUrl(
       this.client,
-      new GetObjectCommand({ Bucket: this.bucket, Key: this.prefix + key }),
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: this.prefix + key,
+        // Lien stable (hors HLS, qui fixe ses propres en-têtes à l'envoi) : le navigateur
+        // peut garder le fichier pendant la fenêtre, y compris pour les fichiers déjà stockés
+        ...(stableWindowSeconds && !key.includes('/hls/')
+          ? { ResponseCacheControl: `private, max-age=${stableWindowSeconds}` }
+          : {}),
+      }),
       { expiresIn: ttlSeconds, signingDate },
     );
   }

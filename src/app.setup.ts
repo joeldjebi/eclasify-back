@@ -2,6 +2,7 @@ import { INestApplication, RequestMethod } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import * as compression from 'compression';
 import { json, NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { validationExceptionFactory } from './common/errors/friendly-validation';
@@ -34,6 +35,17 @@ export function configureApp(app: INestApplication) {
   }
 
   app.use(requestIdMiddleware);
+
+  // Réponses JSON compressées (gzip) : une liste de 20 enseignements passe de ~70 Ko à ~10 Ko,
+  // ce qui compte sur les réseaux mobiles. Les petites réponses (< 1 Ko) et les lectures
+  // partielles de fichiers (Range : audio/vidéo en local) ne sont pas compressées.
+  app.use(
+    compression({
+      threshold: 1024,
+      filter: (req: Request, res: Response) =>
+        !req.headers.range && compression.filter(req, res),
+    }),
+  );
 
   // Sous-titres édités par l'église (jusqu'à 5000 lignes) : plus que les 100 Ko par défaut
   const subtitlesBody = json({ limit: '3mb' });

@@ -47,11 +47,17 @@ export class StorageService implements StorageDriver {
     return this.driver.download(key, destPath);
   }
 
-  /** Lien de lecture temporaire (durée : MEDIA_URL_TTL_MINUTES par défaut). */
+  /**
+   * Lien de lecture temporaire (durée : MEDIA_URL_TTL_MINUTES par défaut).
+   * Sans fenêtre donnée, le lien reste le même pendant un sixième de sa durée (1 h au plus) :
+   * les navigateurs et les apps gardent alors les images en cache au lieu de les
+   * retélécharger à chaque réponse, et les réponses identiques gardent le même ETag.
+   * Le lien reste toujours valable au moins 5/6 de sa durée.
+   */
   signedUrl(
     key: string,
     ttlSeconds = this.ttlSeconds,
-    stableWindowSeconds?: number,
+    stableWindowSeconds = defaultStableWindow(ttlSeconds),
   ) {
     return this.driver.signedUrl(key, ttlSeconds, stableWindowSeconds);
   }
@@ -63,4 +69,10 @@ export class StorageService implements StorageDriver {
   delete(key: string) {
     return this.driver.delete(key);
   }
+}
+
+/** Fenêtre de stabilité par défaut d'un lien : ttl / 6, entre 1 min et 1 h (aucune sous 1 min). */
+export function defaultStableWindow(ttlSeconds: number): number | undefined {
+  const window = Math.min(3600, Math.floor(ttlSeconds / 6));
+  return window >= 60 ? window : undefined;
 }

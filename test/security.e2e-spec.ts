@@ -47,6 +47,21 @@ describe('Sécurité HTTP (e2e)', () => {
     expect(res.headers['x-powered-by']).toBeUndefined();
   });
 
+  it('compresse les réponses JSON volumineuses (gzip), pas les petites', async () => {
+    const big = await api()
+      .get('/api/v1/countries')
+      .set('Accept-Encoding', 'gzip')
+      .expect(200);
+    expect(big.headers['content-encoding']).toBe('gzip');
+    expect(Array.isArray(big.body) || typeof big.body === 'object').toBe(true);
+
+    const small = await api()
+      .get('/api/v1/health')
+      .set('Accept-Encoding', 'gzip')
+      .expect(200);
+    expect(small.headers['content-encoding']).toBeUndefined();
+  });
+
   it('donne un identifiant à chaque requête et reprend un identifiant sûr', async () => {
     const generated = await api().get('/api/v1/countries').expect(200);
     expect(generated.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
